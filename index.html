@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#211a17" />
+    <title>Sirocco — The Great Erg</title>
+    <link rel="icon" href="/sigil.svg" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="world" aria-label="First-person desert landscape"></canvas>
+    <div id="veil"></div>
+    <div id="menu" hidden>
+      <div id="location">
+        <img width="50" height="50" src="/sigil.svg" alt="" />
+        <div>The Great Erg <span id="coordinates">23° 26′ N &nbsp; 14° 18′ E</span></div>
+      </div>
+      <div class="tools">
+        <button id="audio" class="icon" title="Mute sound" aria-label="Mute sound">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 9h4l5-4v14l-5-4H3z" />
+            <path class="on" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+            <path class="off" d="m16 9 6 6m0-6-6 6" />
+          </svg>
+        </button>
+        <button id="fullscreen" class="icon" title="Fullscreen" aria-label="Fullscreen">
+          <svg viewBox="0 0 24 24">
+            <path class="on" d="M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5" />
+            <path class="off" d="M8 4v5H3m18 0h-5V4m0 16v-5h5M3 15h5v5" />
+          </svg>
+        </button>
+      </div>
+      <main>
+        <div id="paused" class="mono" hidden>Paused</div>
+        <h1>
+          <svg
+            viewBox="0 0 624 76"
+            aria-label="Sirocco"
+            role="img"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="4.4"
+          >
+            <path
+              d="M52 14C41-3 6-1 6 18c0 23 48 14 48 37 0 22-38 24-51 5M97 3v70M146 73V5h30c29 0 29 37 0 37h-16m12 0 29 31"
+            />
+            <circle cx="277" cy="38" r="34.7" />
+            <path d="M409 15a34.7 34.7 0 1 0 0 46M506 15a34.7 34.7 0 1 0 0 46" />
+            <circle cx="585" cy="38" r="34.7" />
+          </svg>
+        </h1>
+        <nav>
+          <button class="enter" id="enter">
+            <span>Enter desert</span><svg viewBox="0 0 32 16"><path d="M0 8h30m-7-7 7 7-7 7" /></svg>
+          </button>
+          <button class="secondary" id="tune">
+            <svg viewBox="0 0 24 24">
+              <path d="M2 5h4m4 0h12M2 12h12m4 0h4M2 19h6m4 0h10" />
+              <circle cx="8" cy="5" r="2" />
+              <circle cx="16" cy="12" r="2" />
+              <circle cx="10" cy="19" r="2" /></svg
+            >Settings
+          </button>
+          <button class="secondary" id="help">
+            <svg viewBox="0 0 24 24">
+              <rect x="1" y="5" width="22" height="14" rx="2" />
+              <path d="M5 9h1m3 0h1m3 0h1m3 0h1M5 12h1m3 0h1m3 0h1m3 0h1M8 15h8" /></svg
+            >Controls
+          </button>
+        </nav>
+      </main>
+      <div id="phones" class="mono">
+        <svg viewBox="0 0 24 24">
+          <path d="M3 17v-5a9 9 0 1 1 18 0v5" />
+          <rect x="3" y="12" width="5" height="9" rx="2" />
+          <rect x="16" y="12" width="5" height="9" rx="2" /></svg
+        >Headphones recommended
+      </div>
+    </div>
+    <dialog id="panel">
+      <div class="bar">
+        <h2 id="panelTitle"></h2>
+        <button class="icon" id="close" aria-label="Close">
+          <svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5" /></svg>
+        </button>
+      </div>
+      <section id="settings">
+        <label
+          >Render resolution<select id="res">
+            <option value="0">Auto</option>
+            <option value="1080">1080p</option>
+            <option value="1440">1440p</option>
+            <option value="2160">4K</option>
+          </select></label
+        >
+        <label
+          >Sun elevation<input id="sun" type="range" min="3" max="62" value="10" /><output></output
+        ></label>
+        <label
+          >Wind<input id="wind" type="range" min="0" max="180" value="100" /><output></output
+        ></label>
+        <label
+          >Volume<input id="volume" type="range" min="0" max="100" value="68" /><output></output
+        ></label>
+        <label
+          >Look speed<input id="look" type="range" min="20" max="200" value="90" /><output></output
+        ></label>
+        <label
+          >Head motion<input id="motion" type="range" min="0" max="100" value="70" /><output></output
+        ></label>
+        <label>Show performance<input id="perf" type="checkbox" /></label>
+        <div class="row">
+          <button class="link" id="defaults">Reset settings</button
+          ><button class="link" id="spawn">Return to start</button>
+        </div>
+      </section>
+      <section id="controls">
+        <dl>
+          <dt>Move</dt>
+          <dd>W A S D</dd>
+          <dt>Look around</dt>
+          <dd>Mouse / arrows</dd>
+          <dt>Sprint</dt>
+          <dd>Shift</dd>
+          <dt>Crouch</dt>
+          <dd>C</dd>
+          <dt>Toggle free camera</dt>
+          <dd>F</dd>
+          <dt>Rise / descend in free camera</dt>
+          <dd>Space / C</dd>
+          <dt>Save screenshot</dt>
+          <dd>P</dd>
+          <dt>Toggle sound</dt>
+          <dd>M</dd>
+          <dt>Pause</dt>
+          <dd>Esc</dd>
+        </dl>
+        <p>Explore the open desert on foot. There are no survival penalties in this first build.</p>
+      </section>
+      <button class="enter" id="back">Done</button>
+    </dialog>
+    <button class="icon" hidden id="touchPause" aria-label="Pause">II</button>
+    <div id="hint" role="status"></div>
+    <div id="stats" class="mono" hidden></div>
+    <div id="boot">
+      <img width="70" src="/sigil.svg" alt="" /><span class="mono">Forming dunes</span>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,391 @@
+import { Terrain, clamp, LIMIT, mix } from './terrain.ts'
+import { createEngine, createWorld } from './world.ts'
+import { Player } from './player.ts'
+import { Soundscape } from './sound.ts'
+
+const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+const canvas = el<HTMLCanvasElement>('world')
+const menu = el('menu'),
+  boot = el('boot'),
+  panel = el<HTMLDialogElement>('panel')
+const hint = el('hint'),
+  stats = el('stats')
+const audio = new Soundscape()
+const keys = new Set<string>()
+const slider = (name: string) => el<HTMLInputElement>(name)
+const range = (name: string) => slider(name).valueAsNumber
+const res = el<HTMLSelectElement>('res')
+const pref = Array.from(
+  document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('#settings input,#settings select'),
+)
+let timer: number
+function message(text: string, ms = 3100) {
+  clearTimeout(timer)
+  hint.textContent = text
+  hint.classList.toggle('show', !!text)
+  timer = window.setTimeout(() => hint.classList.remove('show'), ms)
+}
+
+async function main() {
+  const engine = await createEngine(canvas)
+  const seed = Number(new URLSearchParams(location.search).get('seed') ?? 7109)
+  const terrain = new Terrain(Number.isSafeInteger(seed) ? seed : 7109)
+  const world = createWorld(engine, terrain)
+  let player = new Player(terrain)
+  let playing = false,
+    started = false,
+    dragging = false,
+    touching = false
+  let clock = 0,
+    windTime = 0,
+    capture = false
+  let autoHeight = 2160,
+    count = 0,
+    elapsed = 0,
+    frames = 0,
+    margin = 0,
+    measure = 0,
+    first = true
+  let targetSun = 10,
+    lastSun = -1,
+    unmuted = 68
+  const touch = matchMedia('(pointer:coarse)').matches
+  const touchMenu = el('touchPause')
+  function resize() {
+    const aspect = innerWidth / innerHeight
+    const desired = Number(res.value) || Math.min(autoHeight, innerHeight * devicePixelRatio)
+    const height = Math.round(
+      Math.min(desired, engine.getCaps().maxTextureSize / Math.max(aspect, 1), 4320 / aspect),
+    )
+    engine.setSize(Math.round(height * aspect), height)
+    measure = 0
+    frames = 0
+    margin = 0
+  }
+  addEventListener('resize', resize)
+  const defaults = pref.map((field) => field.value)
+  function refresh() {
+    for (const input of pref) {
+      if (input.type === 'range')
+        input.nextElementSibling!.textContent = input.value + (input.id === 'sun' ? '°' : '%')
+    }
+    targetSun = range('sun')
+    const volume = range('volume')
+    if (volume) unmuted = volume
+    audio.level(volume / 100)
+    el('audio').classList.toggle('alternate', !volume)
+    el('audio').ariaLabel = el('audio').title = volume ? 'Mute sound' : 'Enable sound'
+    stats.hidden = !slider('perf').checked
+  }
+  function save() {
+    try {
+      localStorage.setItem(
+        'sirocco-1',
+        JSON.stringify(
+          pref.map((input) => (input.type === 'checkbox' ? slider(input.id).checked : input.value)),
+        ),
+      )
+    } catch {
+      /* storage can be disabled in private windows */
+    }
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem('sirocco-1') || '[]')
+    pref.forEach((field, i) => {
+      if (typeof saved[i] === 'string' && field.type !== 'checkbox') field.value = saved[i]
+      if (field.type === 'checkbox') slider(field.id).checked = saved[i] === true
+    })
+  } catch {
+    /* use defaults */
+  }
+  for (const input of pref)
+    input.oninput = () => {
+      if (input === res) resize()
+      if (input.id === 'volume' || input.id === 'wind') audio.start()
+      refresh()
+      save()
+    }
+  el('defaults').onclick = () => {
+    pref.forEach((field, i) => (field.value = defaults[i]))
+    slider('perf').checked = false
+    refresh()
+    resize()
+    save()
+  }
+  refresh()
+  resize()
+  function openTab(settings: boolean) {
+    el('settings').hidden = !settings
+    el('controls').hidden = settings
+    el('panelTitle').textContent = settings ? 'Settings' : 'Controls'
+    panel.showModal()
+  }
+  el('tune').onclick = () => openTab(true)
+  el('help').onclick = () => openTab(false)
+  el('back').onclick = el('close').onclick = () => panel.close()
+  panel.onclick = (e) => {
+    if (e.target === panel && !(e.target as HTMLElement).matches(':hover')) panel.close()
+  }
+  el('spawn').onclick = () => {
+    player = new Player(terrain)
+    started = false
+    world.tracks.clear()
+    el('enter').querySelector('span')!.textContent = 'Enter desert'
+    el('paused').hidden = true
+    panel.close()
+  }
+  el('audio').onclick = () => {
+    slider('volume').value = String(range('volume') ? 0 : unmuted)
+    refresh()
+    save()
+    if (range('volume')) audio.start()
+    if (playing) message(range('volume') ? 'Sound on' : 'Sound off', 1300)
+  }
+  if (!document.fullscreenEnabled) el('fullscreen').hidden = true
+  el('fullscreen').onclick = async () => {
+    if (document.fullscreenElement) await document.exitFullscreen()
+    else await document.documentElement.requestFullscreen()
+  }
+  document.onfullscreenchange = () => {
+    el('fullscreen').classList.toggle('alternate', !!document.fullscreenElement)
+    el('fullscreen').ariaLabel = el('fullscreen').title = document.fullscreenElement
+      ? 'Exit fullscreen'
+      : 'Fullscreen'
+  }
+  function pause() {
+    if (!playing) return
+    playing = false
+    if (document.pointerLockElement) document.exitPointerLock()
+    document.body.classList.remove('play')
+    menu.hidden = false
+    touchMenu.hidden = true
+    el('paused').hidden = false
+    el('enter').querySelector('span')!.textContent = 'Resume'
+    keys.clear()
+    dragging = false
+    touching = false
+    message('')
+    audio.pause()
+  }
+  function lock() {
+    if (!canvas.requestPointerLock) return
+    try {
+      canvas.requestPointerLock()?.catch(() => {})
+    } catch {
+      message('Drag to look around  ·  Esc to pause')
+    }
+  }
+  function play() {
+    if (playing || panel.open || first) return
+    if (!touch) lock()
+    audio.start()
+    playing = true
+    menu.hidden = true
+    touchMenu.hidden = !touch
+    document.body.classList.add('play')
+    if (!started)
+      message(
+        touch
+          ? 'Drag left to move  ·  Swipe right to look'
+          : 'WASD   Move     ·     Mouse   Look     ·     Shift   Sprint     ·     C   Crouch     ·     Esc   Pause',
+        5800,
+      )
+    started = true
+  }
+  el('enter').onclick = play
+  touchMenu.onclick = pause
+  document.onpointerlockchange = () => {
+    if (!document.pointerLockElement && playing) pause()
+  }
+  document.onpointerlockerror = () => {
+    if (playing) message('Drag to look around  ·  Esc to pause')
+  }
+  window.onblur = () => {
+    pause()
+    audio.pause()
+  }
+  const look = (dx: number, dy: number) => player.look(dx, dy, range('look') * 0.000022)
+  canvas.onmousedown = () => {
+    if (playing && !document.pointerLockElement) {
+      dragging = true
+      lock()
+    }
+  }
+  window.onmouseup = () => (dragging = false)
+  window.onmousemove = (e) => {
+    if (playing && (document.pointerLockElement || dragging)) look(e.movementX, e.movementY)
+  }
+  let left = -1,
+    tx = 0,
+    ty = 0,
+    rx = 0,
+    ry = 0
+  canvas.ontouchstart = (e) => {
+    e.preventDefault()
+    for (const pt of e.changedTouches) {
+      if (pt.clientX < innerWidth * 0.46) {
+        left = pt.identifier
+        tx = pt.clientX
+        ty = pt.clientY
+        touching = true
+      } else {
+        rx = pt.clientX
+        ry = pt.clientY
+      }
+    }
+  }
+  canvas.ontouchmove = (e) => {
+    e.preventDefault()
+    for (const pt of e.changedTouches) {
+      if (touching && pt.identifier === left) {
+        const x = pt.clientX - tx,
+          y = pt.clientY - ty
+        keys.clear()
+        if (Math.abs(x) > 18) keys.add(x > 0 ? 'KeyD' : 'KeyA')
+        if (Math.abs(y) > 13) keys.add(y > 0 ? 'KeyS' : 'KeyW')
+        if (y < -70) keys.add('ShiftLeft')
+      } else {
+        look((pt.clientX - rx) * 2.2, (pt.clientY - ry) * 2.2)
+        rx = pt.clientX
+        ry = pt.clientY
+      }
+    }
+  }
+  canvas.ontouchend = canvas.ontouchcancel = (e: TouchEvent) => {
+    for (const pt of e.changedTouches)
+      if (pt.identifier === left) {
+        touching = false
+        keys.clear()
+      }
+  }
+  addEventListener('keydown', (e) => {
+    if (e.metaKey || e.altKey || e.ctrlKey || panel.open || e.repeat) return
+    if (e.code === 'KeyM') el('audio').click()
+    if (!playing) {
+      if (e.code === 'Enter' && document.activeElement === document.body) play()
+      return
+    }
+    if (e.code === 'Escape') {
+      pause()
+      return
+    }
+    if (e.code === 'KeyP') capture = true
+    if (e.code === 'KeyF') {
+      player.toggleFlight()
+      message(player.free ? 'Free camera   ·   Space / C   Rise / descend   ·   F   Walk' : 'On foot')
+    }
+    keys.add(e.code)
+  })
+  addEventListener('keyup', (e) => keys.delete(e.code))
+  function download() {
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        message('Capture unavailable')
+        return
+      }
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(blob)
+      link.download = 'Sirocco-' + Date.now() + '.png'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 2500)
+      message('Screenshot saved', 1400)
+    })
+  }
+  let edge = false
+  function tick(dt: number) {
+    if (playing) {
+      player.move(
+        dt,
+        keys,
+        (x, z, yaw, side, speed) => {
+          world.tracks.add(x, z, yaw)
+          audio.step(side, speed)
+        },
+        range('motion') * 0.01,
+      )
+      const far = Math.max(Math.abs(player.x), Math.abs(player.z)) > LIMIT - 2
+      if (!edge && far) message('Edge of the explored desert')
+      edge = far
+    }
+    const wind = range('wind') * 0.01
+    audio.update(dt, wind, player.yaw, player.sprint, player.exposure)
+    if (playing || !started) {
+      world.tracks.fade(dt, wind)
+      clock += dt
+      windTime += dt * wind
+    }
+    if (targetSun !== lastSun) {
+      world.sunlight(targetSun)
+      lastSun = targetSun
+    }
+    const camera = world.camera
+    const breathing = ((0.008 + 0.009 * player.sprint) * Math.sin(clock * 1.43) * range('motion')) / 100
+    camera.position.set(player.x, player.y + player.eye + player.bob + breathing, player.z)
+    camera.rotation.set(player.pitch, player.yaw, player.roll)
+    camera.fov = mix(camera.fov, 1.08 + 0.055 * player.sprint, dt * 5)
+    const stride = Math.sin(player.phase * Math.PI)
+    world.walker.set(
+      player.eye + player.bob,
+      0.105 * Math.cos(player.yaw + 0.464) + stride * player.sprint * 0.25,
+      player.free ? 0 : 1,
+    )
+    world.render(windTime, wind)
+    if (capture) {
+      capture = false
+      engine.onEndFrameObservable.addOnce(download)
+    }
+  }
+  let idle = 0
+  engine.runRenderLoop(() => {
+    const delta = engine.getDeltaTime() / 1000
+    // Keep the animated menu light on battery. Bypass the idle cap for
+    // live tuning and profiling, and freeze the landscape when paused.
+    if (!playing && !first && stats.hidden && !panel.open) {
+      idle += delta
+      if (idle < 0.031) return
+      tick(Math.min(idle, 0.06))
+      idle = 0
+      return
+    }
+    tick(clamp(delta, 0.001, 0.06))
+    if (first && world.scene.isReady()) {
+      first = false
+      menu.hidden = false
+      boot.classList.add('loaded')
+      setTimeout(() => (boot.hidden = true), 560)
+    }
+    elapsed += delta
+    count++
+    if (elapsed >= 0.55) {
+      stats.textContent = [
+        engine.isWebGPU ? 'WebGPU' : 'WebGL 2',
+        engine.getRenderWidth() + ' × ' + engine.getRenderHeight(),
+        Math.round(count / elapsed) + ' fps',
+        ((1000 * elapsed) / count).toFixed(1) + ' ms',
+      ].join('   ·   ')
+      count = elapsed = 0
+    }
+    if (!first && res.value === '0' && delta > 0 && delta < 0.15) {
+      measure += delta
+      frames++
+      if (measure > 2) {
+        const fps = frames / measure
+        const prev = autoHeight
+        if (fps < 52) {
+          autoHeight = Math.max(720, Math.round(Math.min(engine.getRenderHeight(), autoHeight) * 0.85))
+          margin = 0
+        } else if (fps > 58 && ++margin >= 3) {
+          autoHeight = Math.min(2160, Math.round(autoHeight * 1.08))
+          margin = 0
+        }
+        if (prev !== autoHeight) resize()
+        frames = measure = 0
+      }
+    }
+  })
+}
+main().catch((error) => {
+  console.error(error)
+  boot.innerHTML =
+    '<span>Could not start the desert.</span><a style="color:inherit" href="?webgl">Try WebGL 2</a>'
+})
