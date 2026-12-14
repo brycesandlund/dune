@@ -68,3 +68,23 @@ test('free camera respects map boundaries and returns to the surface', () => {
   p.look(0, 1e6, 1)
   assert.ok(p.pitch < Math.PI / 2)
 })
+
+test('jump is ballistic, ignores midair presses and lands with one footfall', () => {
+  for (const rate of [30, 60, 120]) {
+    const p = new Player({ sample: () => 0 })
+    const contacts = []
+    const step = () => contacts.push(p.y)
+    p.jump()
+    travel(p, ['KeyW'], 0.3, rate, step)
+    assert.ok(p.y > 0.55 && p.airborne)
+    p.jump()
+    travel(p, ['KeyW'], 0.3, rate, step)
+    assert.deepEqual(contacts, [])
+    travel(p, ['KeyW'], 0.2, rate, step)
+    assert.deepEqual(contacts, [0])
+    assert.equal(p.airborne, false)
+    p.toggleFlight()
+    p.jump()
+    assert.equal(p.airborne, false)
+  }
+})

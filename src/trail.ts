@@ -1,5 +1,5 @@
 import { patch, type Surface } from './impression.ts'
-import { Stamp, exposureLife } from './sole.ts'
+import { Stamp, exposureLife, trailCapacity } from './sole.ts'
 
 export type Face = { tile: number; k: number }
 export type Contact = Face & { surface: Surface }
@@ -35,11 +35,15 @@ export class Trail {
       }
     }
     if (clear) this.live = []
-    while (this.live.length && (time - this.live[0].born >= exposureLife || this.live.length > 32))
+    while (
+      this.live.length &&
+      (time - this.live[0].born >= exposureLife || this.live.length > trailCapacity)
+    )
       this.live.shift()
+    const active = new Set(this.live)
     for (const [key, region] of this.regions) {
-      if (this.live.includes(region.marks[0])) continue
-      region.marks = region.marks.filter((mark) => this.live.includes(mark))
+      if (region.marks.every((mark) => active.has(mark))) continue
+      region.marks = region.marks.filter((mark) => active.has(mark))
       if (!region.marks.length) this.regions.delete(key)
       changed.add(region)
     }

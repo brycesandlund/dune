@@ -3,8 +3,9 @@ import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { HALF, N, STEP, Terrain } from './terrain.ts'
+import { RIPPLE_RADIUS, Ripples } from './ripples.ts'
 import { TILE } from './mesh.ts'
-import { type Surface, touches } from './impression.ts'
+import { type Surface, touches, combineOverlaps } from './impression.ts'
 import { exposureLife } from './sole.ts'
 import type { Contact, Change, Task } from './trail.ts'
 
@@ -15,16 +16,28 @@ interface Tile {
   patches: Map<number, Mesh>
 }
 
+const tileOrigin = (p: number) => Math.floor((p + HALF) / (STEP * TILE)) * TILE
+
 export class Tracks {
+  private ripples: Ripples
+  private dirty = new Set<Tile>()
+  private nearby = new Map<Tile, number[]>()
+  private centerX = Infinity
+  private centerZ = Infinity
   private tiles = new Map<number, Tile>()
   private worker = new Worker(new URL('./trail.worker.ts', import.meta.url), { type: 'module' })
   private time = 0
+  private sequence = 0
+  private progress = 0
+  private blended = new Map<Mesh, NonNullable<Change['data']>>()
   private expiry: number[] = []
   constructor(
     private scene: Scene,
     private terrain: Terrain,
     private material: ShaderMaterial,
+    detail: ShaderMaterial,
   ) {
+    this.ripples = new Ripples(scene, detail)
     this.worker.onmessage = ({ data }: MessageEvent<Change[]>) => this.apply(data)
     scene.onDisposeObservable.addOnce(() => this.worker.terminate())
   }
@@ -33,39 +46,93 @@ export class Tracks {
   }
   // Swap entire batches between frames so no holes open between neighbours.
   private apply(changes: Change[]) {
-    const dirty = new Set<Tile>()
     for (const { tile: id, k, data } of changes) {
       const tile = this.tiles.get(id)!
-      dirty.add(tile)
-      const indices = (tile.visible ??= tile.base.indices.slice())
-      tile.patches.get(k)?.dispose()
+      this.dirty.add(tile)
+      const old = tile.patches.get(k)
+      if (old) {
+        this.blended.delete(old)
+        old.dispose()
+      }
       if (data) {
         const mesh = new Mesh('deformed sand', this.scene)
         const attributes = new VertexData()
-        Object.assign(attributes, data)
-        attributes.applyToMesh(mesh)
+        const { overlaps, ...geometry } = data
+        if (overlaps.length) {
+          combineOverlaps(data, this.time, this.progress)
+          this.blended.set(mesh, data)
+        }
+        Object.assign(attributes, geometry)
+        attributes.applyToMesh(mesh, overlaps.length > 0)
         mesh.material = this.material
         mesh.freezeWorldMatrix()
         tile.patches.set(k, mesh)
-        indices.fill(0, k, k + 3)
       } else {
-        indices.set(tile.base.indices.subarray(k, k + 3), k)
         tile.patches.delete(k)
       }
     }
-    for (const tile of dirty) {
-      tile.mesh.updateIndices(tile.visible!, 0, true)
-      if (!tile.patches.size) tile.visible = undefined
+  }
+  // Choose exactly one representation for each face, in priority order:
+  // boot patch, instanced ripple mesh, or distant terrain. Keep a guard
+  // band so the vertex displacement is already zero at every outside edge.
+  updateSurface(x: number, z: number) {
+    const margin = 1
+    if ((x - this.centerX) ** 2 + (z - this.centerZ) ** 2 >= margin ** 2) {
+      this.centerX = x
+      this.centerZ = z
+      for (const tile of this.nearby.keys()) this.dirty.add(tile)
+      this.nearby.clear()
+      const r = RIPPLE_RADIUS + margin + STEP
+      for (let a = tileOrigin(x - r); a <= tileOrigin(x + r); a += TILE)
+        for (let b = tileOrigin(z - r); b <= tileOrigin(z + r); b += TILE) {
+          const tile = this.tiles.get(a + b * N)
+          if (!tile) continue
+          const { positions: p, indices: t } = tile.base
+          const faces: number[] = []
+          for (let k = 0; k < t.length; k += 3) {
+            const i = 3 * t[k],
+              j = 3 * t[k + 1],
+              l = 3 * t[k + 2]
+            const dx = (p[i] + p[j] + p[l]) / 3 - x
+            const dz = (p[i + 2] + p[j + 2] + p[l + 2]) / 3 - z
+            if (dx * dx + dz * dz <= r * r) faces.push(k)
+          }
+          this.nearby.set(tile, faces)
+          this.dirty.add(tile)
+        }
     }
+    if (!this.dirty.size) return
+    for (const tile of this.dirty) {
+      const visible = (tile.visible ??= tile.base.indices.slice())
+      visible.set(tile.base.indices)
+      for (const k of tile.patches.keys()) visible.fill(0, k, k + 3)
+      const faces = this.nearby.get(tile)
+      if (faces) for (const k of faces) visible.fill(0, k, k + 3)
+      tile.mesh.updateIndices(visible, 0, true)
+      if (!faces && !tile.patches.size) tile.visible = undefined
+    }
+    this.ripples.clear()
+    for (const [tile, faces] of this.nearby) {
+      for (const k of faces) if (!tile.patches.has(k)) this.ripples.add(tile.base, k)
+    }
+    this.dirty.clear()
   }
   add(x: number, z: number, yaw: number, side: number, speed: number) {
+    if (side === 0) {
+      // Land in a stable stance. Walking jitter would leave several
+      // slightly offset outlines when jumping repeatedly in one spot.
+      for (const foot of [-1, 1]) {
+        const offset = foot * 0.135
+        this.add(x + Math.cos(yaw) * offset, z - Math.sin(yaw) * offset, yaw, foot, speed)
+      }
+      return
+    }
     const g = this.terrain
     const i = Math.round((x + HALF) / STEP),
       j = Math.round((z + HALF) / STEP)
     if (g.light[(i + j * N) * 4 + 2] > 100) return
     const dx = (g.sample(x + 0.07, z) - g.sample(x - 0.07, z)) / 0.14
     const dz = (g.sample(x, z + 0.07) - g.sample(x, z - 0.07)) / 0.14
-    const tileOrigin = (p: number) => Math.floor((p + HALF) / (STEP * TILE)) * TILE
     const faces: Contact[] = []
     // Pass only neighbouring triangles to the worker, never a copy of the world.
     for (let a = tileOrigin(x - 3); a <= tileOrigin(x + 3); a += TILE)
@@ -96,15 +163,24 @@ export class Tracks {
     this.expiry.push(this.time + exposureLife)
     this.worker.postMessage({
       time: this.time,
-      step: { args: [x, z, yaw, side, speed, this.time, dx, dz], faces },
+      step: { args: [x, z, yaw, side, speed, this.time, dx, dz, ++this.sequence], faces },
     } satisfies Task)
   }
   clear() {
     this.expiry = []
+    this.progress = this.sequence = 0
     this.worker.postMessage({ time: this.time, clear: true })
   }
   fade(dt: number, wind: number) {
     this.time += dt * (0.24 + wind * 0.76)
+    // Interpolate over each stride so older prints fill continuously.
+    this.progress = Math.min(this.sequence, this.progress + dt * 6)
+    for (const [mesh, data] of this.blended) {
+      combineOverlaps(data, this.time, this.progress)
+      mesh.updateVerticesData('color', data.colors)
+      mesh.updateVerticesData('uv', data.uvs)
+    }
+    this.material.setFloat('trailProgress', this.progress)
     this.material.setFloat('trailTime', this.time)
     if (this.expiry.length && this.time >= this.expiry[0]) {
       while (this.expiry.length && this.time >= this.expiry[0]) this.expiry.shift()

@@ -20,6 +20,11 @@ float visibility(vec2 p){
   return mix(mix(texture2D(shadows,a).r,texture2D(shadows,vec2(b.x,a.y)).r,high.x),
              mix(texture2D(shadows,vec2(a.x,b.y)).r,texture2D(shadows,b).r,high.x),high.y);
 }
+// Use an explicit footprint so rock-only texture reads can be skipped on
+// pure sand without taking screen derivatives in a divergent branch.
+float rockNoise(vec2 p, float texels){
+  return textureLod(grain,(p+.5)/512.,log2(max(1.,texels))).r;
+}
 void main(){
   vec3 rd=normalize(point-eye);
   float dist=length(point-eye);
@@ -44,15 +49,22 @@ void main(){
 #endif
   vec3 sand=duneMaterial(p,n,rd,shadow,day,dist,track);
   // Sandstone bands and exposed cliff faces.
-  float strata=point.y*.83+noise(p*.046)*2.4+point.x*.05;
-  vec2 wall=vec2(point.x-point.z*.47,point.y);
-  float chips=clouds(wall*vec2(.52,2.)+noise(p*.52));
-  float layers=.27*noise(vec2(strata*.38,2.))+.26*noise(p*.45)+.47*chips;
-  vec3 face=normalize(cross(dFdx(point),dFdy(point)));
-  if(dot(face,n)<0.) face=-face;
-  float lit=sat(dot(sun,normalize(mix(n,face,.62))))*shadow;
-  vec3 stone=(vec3(.162,.087,.09)+vec3(.81,.50,.31)*lit)*(.31+layers*1.1+.044*sin(strata*5.)+(noise(wall*7.)-.5)*.23);
-  vec3 col=mix(sand,stone,smoothstep(.18,.94,rock));
+  vec3 col=sand;
+  vec3 dx=dFdx(point), dy=dFdy(point);
+  if(rock>.18){
+    float span=max(length(dx),length(dy));
+    float strata=point.y*.83+rockNoise(p*.046,.046*span)*2.4+point.x*.05;
+    vec2 wall=vec2(point.x-point.z*.47,point.y);
+    vec2 chipsUV=wall*vec2(.52,2.)+rockNoise(p*.52,.52*span);
+    float chips=rockNoise(chipsUV,span)*.48+rockNoise(chipsUV*2.13,2.13*span)*.27
+               +rockNoise(chipsUV*4.47,4.47*span)*.16+rockNoise(chipsUV*9.28,9.28*span)*.09;
+    float layers=.27*rockNoise(vec2(strata*.38,2.),.38*span)+.26*rockNoise(p*.45,.45*span)+.47*chips;
+    vec3 face=normalize(cross(dx,dy));
+    if(dot(face,n)<0.) face=-face;
+    float lit=sat(dot(sun,normalize(mix(n,face,.62))))*shadow;
+    vec3 stone=(vec3(.162,.087,.09)+vec3(.81,.50,.31)*lit)*(.31+layers*1.1+.044*sin(strata*5.)+(rockNoise(wall*7.,7.*span)-.5)*.23);
+    col=mix(sand,stone,smoothstep(.18,.94,rock));
+  }
   col*=1.-.48*field.g;
   // Low wind-driven sheets of airborne sand.
   vec2 drift=p*vec2(.041,.29)-clockTime*vec2(.45,.18);

@@ -1,6 +1,6 @@
 // Project a simple articulated figure into the plane perpendicular to the sun.
 // Capsules overlap at joints, including when the figure crouches or turns.
-uniform vec3 walker; // eye height (zero in free camera), heading, step swing
+uniform vec4 walker; // eye height (zero in free camera), heading, step swing, jump height
 float limb(vec2 p,vec2 a,vec2 b,float thickness){
   vec2 d=b-a;
   return length(p-a-d*sat(dot(p-a,d)/max(dot(d,d),.000001)))-thickness;
@@ -10,7 +10,7 @@ float silhouette(vec3 pos){
   vec2 axis=normalize(sun.xz);
   float along=-dot(pos.xz,axis);
   float rise=sun.y/length(sun.xz);
-  vec2 q=vec2(dot(pos.xz,vec2(axis.y,-axis.x)),pos.y+along*rise+walker.x);
+  vec2 q=vec2(dot(pos.xz,vec2(axis.y,-axis.x)),pos.y+along*rise+walker.x+walker.w);
   if(abs(q.x)>1.||q.y<-.55||q.y>2.5||along<-.52||along>29.)return 0.;
   float theta=walker.y+.463648;
   vec2 front=vec2(sin(theta),-cos(theta)*rise);

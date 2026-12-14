@@ -298,6 +298,10 @@ async function main() {
       pause()
       return
     }
+    if (e.code === 'Space') {
+      e.preventDefault()
+      player.jump()
+    }
     if (e.code === 'KeyP') capture = true
     if (e.code === 'KeyF') {
       player.toggleFlight()
@@ -314,7 +318,7 @@ async function main() {
       }
       const link = document.createElement('a')
       link.href = URL.createObjectURL(blob)
-      link.download = 'Sirocco-' + Date.now() + '.png'
+      link.download = 'Capture-' + Date.now() + '.png'
       link.click()
       setTimeout(() => URL.revokeObjectURL(link.href), 2500)
       message('Screenshot saved', 1400)
@@ -357,6 +361,7 @@ async function main() {
       player.free ? 0 : player.eye + player.bob + breathing,
       player.yaw,
       stride * clamp(Math.hypot(player.vx, player.vz) * 0.27),
+      player.airborne ? player.y - terrain.sample(player.x, player.z) : 0,
     )
     world.render(windTime, wind)
     if (capture) {

@@ -1,5 +1,6 @@
 import { Terrain, LIMIT, clamp, mix } from './terrain.ts'
 
+// Side zero denotes a single landing impact centred between both boots.
 export type Step = (x: number, z: number, yaw: number, side: number, speed: number) => void
 
 export class Player {
@@ -17,6 +18,8 @@ export class Player {
   sprint = 0
   exposure = 1
   free = false
+  private vy = 0
+  airborne = false
   readonly ground: Terrain
   constructor(ground: Terrain) {
     this.ground = ground
@@ -26,7 +29,15 @@ export class Player {
     this.yaw += dx * sensitivity
     this.pitch = clamp(this.pitch + dy * sensitivity, -1.54, 1.54)
   }
+  jump() {
+    if (this.free || this.airborne) return
+    this.airborne = true
+    this.y = this.ground.sample(this.x, this.z)
+    this.vy = 3.65
+  }
   toggleFlight() {
+    this.airborne = false
+    this.vy = 0
     this.free = !this.free
     if (!this.free) this.y = this.ground.sample(this.x, this.z)
   }
@@ -62,7 +73,7 @@ export class Player {
       }
       const dist = Math.hypot(dx, dz)
       const rise = g.sample(this.x + dx, this.z + dz) - current
-      const drag = dist > 0 ? clamp(1 - (0.42 * rise) / dist, 0.42, 1.08) : 1
+      const drag = !this.airborne && dist > 0 ? clamp(1 - (0.42 * rise) / dist, 0.42, 1.08) : 1
       dx *= drag
       dz *= drag
       if (rise > dist * 1.5) {
@@ -83,16 +94,31 @@ export class Player {
         210,
       )
     } else {
-      this.y = clamp(mix(this.y, h, 1 - Math.exp(-dt * 19)), h - 0.22, h + 0.36)
       const prev = Math.floor(this.phase)
-      this.phase += length / (run && !crouch ? 1.39 : crouch ? 0.62 : 0.88)
-      if (Math.floor(this.phase) > prev) {
+      const jumping = this.airborne
+      if (this.airborne) {
+        const gravity = 10.5
+        this.y += this.vy * dt - 0.5 * gravity * dt * dt
+        this.vy -= gravity * dt
+        if (this.y <= h) {
+          this.y = h
+          this.airborne = false
+          const impact = Math.max(length / dt, -this.vy)
+          this.vy = 0
+          this.phase = prev + 1
+          step(x, z, this.yaw, 0, impact)
+        }
+      } else {
+        this.y = clamp(mix(this.y, h, 1 - Math.exp(-dt * 19)), h - 0.22, h + 0.36)
+        this.phase += length / (run && !crouch ? 1.39 : crouch ? 0.62 : 0.88)
+      }
+      if (!jumping && Math.floor(this.phase) > prev) {
         const side = prev % 2 ? 1 : -1
         const stance = side * (0.099 + 0.016 * Math.sin(prev * 2.4))
         step(x + cos * stance, z - sin * stance, this.yaw + strafe * 0.31, side, length / dt)
       }
     }
-    const effort = this.free ? 0 : clamp(length / dt / 3)
+    const effort = this.free || this.airborne ? 0 : clamp(length / dt / 3)
     this.eye = mix(this.eye, crouch && !this.free ? 1.02 : 1.7, smooth)
     this.bob = mix(
       this.bob,

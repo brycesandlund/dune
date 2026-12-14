@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#211a17" />
-    <title>Sirocco — The Great Erg</title>
+    <title>First-person desert</title>
     <link rel="icon" href="/sigil.svg" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
@@ -14,7 +14,7 @@
     <div id="menu" hidden>
       <div id="location">
         <img width="50" height="50" src="/sigil.svg" alt="" />
-        <div>The Great Erg <span id="coordinates">23° 26′ N &nbsp; 14° 18′ E</span></div>
+        <span id="coordinates">23° 26′ N &nbsp; 14° 18′ E</span>
       </div>
       <div class="tools">
         <button id="audio" class="icon" title="Mute sound" aria-label="Mute sound">
@@ -33,23 +33,6 @@
       </div>
       <main>
         <div id="paused" class="mono" hidden>Paused</div>
-        <h1>
-          <svg
-            viewBox="0 0 624 76"
-            aria-label="Sirocco"
-            role="img"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="4.4"
-          >
-            <path
-              d="M52 14C41-3 6-1 6 18c0 23 48 14 48 37 0 22-38 24-51 5M97 3v70M146 73V5h30c29 0 29 37 0 37h-16m12 0 29 31"
-            />
-            <circle cx="277" cy="38" r="34.7" />
-            <path d="M409 15a34.7 34.7 0 1 0 0 46M506 15a34.7 34.7 0 1 0 0 46" />
-            <circle cx="585" cy="38" r="34.7" />
-          </svg>
-        </h1>
         <nav>
           <button class="enter" id="enter">
             <span>Enter desert</span><svg viewBox="0 0 32 16"><path d="M0 8h30m-7-7 7 7-7 7" /></svg>
@@ -131,6 +114,8 @@
           <dd>Mouse / arrows</dd>
           <dt>Sprint</dt>
           <dd>Shift</dd>
+          <dt>Jump</dt>
+          <dd>Space</dd>
           <dt>Crouch</dt>
           <dd>C</dd>
           <dt>Toggle free camera</dt>

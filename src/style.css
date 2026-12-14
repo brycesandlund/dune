@@ -119,7 +119,6 @@ output {
 }
 #coordinates {
   display: block;
-  margin-top: 4px;
   font-size: 10px;
   opacity: 0.89;
 }
@@ -147,15 +146,6 @@ main {
   position: absolute;
   left: calc(var(--edge) * 1.45);
   bottom: 13vh;
-}
-h1 {
-  margin: 0 0 clamp(33px, 5.8vh, 78px);
-  width: clamp(470px, 46vw, 1050px);
-  filter: drop-shadow(0 2px 12px #2c110f42);
-}
-h1 svg {
-  display: block;
-  width: 100%;
 }
 #paused {
   margin-bottom: 21px;
@@ -393,9 +383,6 @@ p {
     left: 6vw;
     bottom: 15vh;
   }
-  h1 {
-    width: min(86vw, 560px);
-  }
   nav {
     gap: 19px;
   }
@@ -432,9 +419,6 @@ p {
   #enter {
     grid-column: 1/3;
   }
-  h1 {
-    margin-bottom: 26px;
-  }
   #location,
   #phones {
     left: 6vw;
@@ -457,10 +441,6 @@ p {
   }
   main {
     bottom: 8vh;
-  }
-  h1 {
-    width: min(65vw, 60vh);
-    margin-bottom: 18px;
   }
 }
 #touchPause {

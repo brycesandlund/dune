@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Stamp, exposureLife } from '../src/sole.ts'
-import { patch, touches } from '../src/impression.ts'
+import { combineOverlaps, patch, touches } from '../src/impression.ts'
 import { Trail } from '../src/trail.ts'
 import { Terrain, N, LANES } from '../src/terrain.ts'
 
@@ -73,7 +73,7 @@ test('a shared face persists until its last print fills, then returns to its ori
   const trail = new Trail()
   const step = (t) => ({
     time: t,
-    step: { args: [0, 0, 0, -1, 3, t], faces: [{ tile: 6, k: 9, surface: base }] },
+    step: { args: [t === 5 ? -0.26 : 0, -0.1, 0, -1, 3, t], faces: [{ tile: 6, k: 9, surface: base }] },
   })
   trail.update(step(0))
   trail.update(step(5))
@@ -99,4 +99,57 @@ test('loose sand falls to the downhill side of a print without building a high r
     assert.ok(Math.max(...stamp.surface) < 0.011)
     assert.ok(Math.min(...stamp.surface) < -0.02)
   }
+})
+
+test('a print retains its original stride number when a shared patch is rebuilt', () => {
+  const trail = new Trail()
+  const add = (x, sequence) =>
+    trail.update({
+      time: sequence,
+      step: {
+        args: [x, -0.24, 0, 1, 3, sequence, 0, 0, sequence],
+        faces: [{ tile: 1, k: 0, surface: base }],
+      },
+    })
+  add(-0.23, 1)
+  const colors = add(0.1, 2)[0].data.colors
+  const ids = new Set()
+  for (let i = 0; i < colors.length; i += 4) if (colors[i] < -0.01) ids.add(colors[i + 3])
+  assert.deepEqual(ids, new Set([1, 2]))
+})
+
+test('offset landings add height and slope, then erode independently without erasing the older heel', () => {
+  const trail = new Trail()
+  const add = (x, t) =>
+    trail.update({
+      time: t,
+      step: { args: [x, -0.18, 0, 1, 3, t, 0, 0, t], faces: [{ tile: 1, k: 0, surface: base }] },
+    })
+  add(0, 1)
+  const data = add(0.025, 2)[0].data
+  const a = new Stamp(0, -0.18, 0, 1, 3, 1),
+    b = new Stamp(0.025, -0.18, 0, 1, 3, 2)
+  const old = new Float32Array(4),
+    fresh = new Float32Array(4)
+  let tested = 0,
+    edges = 0
+  for (const time of [2, 1 + exposureLife]) {
+    combineOverlaps(data, time, 2)
+    const fade = (born) => {
+      const u = (time - born) / exposureLife
+      return 1 - u * u * (3 - 2 * u)
+    }
+    for (let i = 0; i < data.positions.length; i += 3) {
+      const x = data.positions[i],
+        z = data.positions[i + 2] + 0.18
+      if (!a.read(x, z, old) || !b.read(x - 0.025, z, fresh)) continue
+      if (old[0] < -0.005 && Math.abs(fresh[0]) < 0.001) edges++
+      const v = i / 3
+      const actual = [data.colors[4 * v], data.uvs[2 * v], data.uvs[2 * v + 1]]
+      for (let j = 0; j < 3; j++)
+        assert.ok(Math.abs(actual[j] - old[j] * fade(1) - fresh[j] * fade(2)) < 0.00001)
+      tested++
+    }
+  }
+  assert.ok(tested > 100 && edges > 0)
 })

@@ -18,6 +18,7 @@ Open the local URL printed by Vite. Choose **Enter desert** to start the soundsc
 | W A S D | Walk |
 | Mouse or arrow keys | Look |
 | Shift | Sprint |
+| Space | Jump |
 | C | Crouch |
 | Esc | Pause and release the mouse |
 | F | Toggle free camera |
@@ -36,9 +37,10 @@ Enable the performance overlay to read the actual internal size and frame timing
 - `src/terrain.ts` generates the 1.92 km square landscape using a deterministic noise table. The playable interior measures 1.32 km on each side. Use `/?seed=42` to try a different dune field. The default seed is 7109.
 - `src/world.ts` sets up Babylon.js and loads its shader compilers locally. WebGPU uses 4× multisample antialiasing by default. Use `/?noaa` to save GPU memory. Use `/?webgl` to test WebGL 2. Serve from localhost or HTTPS for WebGPU.
 - `src/mesh.ts` refines curved crests from 1.25 m spacing to 31.25 cm and stitches the surrounding terrain to those finer edges.
+- `src/ripples.ts` refines nearby sand on a grid of about 2 cm using instanced triangles. The wind field in `src/shaders/ripples.glsl` drives both surface height and lighting. Displacement is strongest within 6 m of the eye and fades to filtered shading at 11 m. Boot impressions share the same edges and compress the ridges. This fine relief leaves the collision surface and camera motion unchanged.
 - `src/shaders` handles sand, rock, the moon, atmospheric light and airborne dust. Terrain shadows follow half-cell rays in light space. The penumbra widens with caster distance, and cubic filtering smooths the receivers. The sun has a fixed azimuth. Heat distortion and blowing sand are visual approximations.
 - `src/player.ts` uses the terrain height field for traversal. The free camera is a development tool. It can bypass steep slopes. The walker shadow uses an articulated projection that responds to strides and crouching.
-- `src/tracks.ts` sends local triangles to a worker for subdivision beneath each foot. `src/sole.ts` models a loose sand bed. The heel and ball press into the surface, then the worker shifts loose grains between neighbouring samples according to slope before estimating self-shadowing. The shader gradually fills the deformation. At default wind, prints last up to 32 seconds, with the newest 32 retained. The original mesh is restored when the last contact expires. This is a visual effect and does not alter player collision.
+- `src/tracks.ts` sends local triangles to a worker for subdivision beneath each foot. `src/sole.ts` models a loose sand bed. The heel and ball press into the surface, then the worker shifts loose grains between neighbouring samples according to slope before estimating self-shadowing. The shader gradually fills the deformation. At default wind, prints last up to 32 seconds, with the newest 32 retained. Older impressions also fade over successive strides so they fill before eviction. The original mesh is restored when the last contact expires. This is a visual effect and does not alter player collision.
 - `src/sound.ts` synthesizes the wind, distant tones, breathing, footsteps and underground sounds using Web Audio. No recorded samples or remote services are needed.
 - The emblem, wordmark, terrain and materials are original. Fonts are Jost and IBM Plex Mono via Fontsource.
 
@@ -50,4 +52,4 @@ npm run build
 npm run preview
 ```
 
-Tests cover terrain generation, shadow response and alignment, boot deformation and seams, track expiration, movement, footfalls, camera limits and resolution. The build type-checks the TypeScript and emits the static application in `dist/`. Open the preview URL and verify entry, mouse capture, movement, pause, free camera and screenshot capture on the target GPU.
+Tests cover terrain generation, ripple geometry and transitions, shadow response and alignment, boot deformation and seams, track expiration, movement, footfalls, camera limits and resolution. The build type-checks the TypeScript and emits the static application in `dist/`. Open the preview URL and verify entry, mouse capture, movement, pause, free camera and screenshot capture on the target GPU.
