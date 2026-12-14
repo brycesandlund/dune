@@ -25,14 +25,20 @@ Open the local URL printed by Vite. Choose **Enter desert** to start the soundsc
 | P | Download a PNG at the current internal resolution |
 | M | Mute / unmute |
 
-**Settings** changes sun elevation, wind intensity, sound, look speed, head motion and rendering resolution. Auto adapts to measured performance and the display size. At 16:9, 4K renders 3840 × 2160. Other aspect ratios preserve the view. Enable the performance overlay to read the actual internal size and frame timing. The idle menu limits frames to save power when the overlay is off. Use **Return to start** to get back to the original ridge.
+**Settings** changes sun elevation, wind intensity, sound, look speed, head motion and rendering resolution. Footsteps have their own gain control, initially 50% of the original level.
+
+Settings shows the internal render dimensions directly under the resolution label. Auto starts at the window’s backing resolution and adapts to performance. Native tracks the window without frame-based scaling. At 16:9 the 4K, 5K, 6K and 8K presets render 3840 × 2160, 5120 × 2880, 6144 × 3456 and 7680 × 4320. All modes preserve the view and respect the device texture limit and a total pixel budget equivalent to 8K. A larger render than the window is downsampled for display. Open `/?res=4320` to preview 8K without changing the saved resolution.
+
+Enable the performance overlay to read the actual internal size and frame timing. The idle menu limits frames to save power when the overlay is off. Use **Return to start** to get back to the original ridge.
 
 ## World and renderer
 
 - `src/terrain.ts` generates the 1.92 km square landscape using a deterministic noise table. The playable interior measures 1.32 km on each side. Use `/?seed=42` to try a different dune field. The default seed is 7109.
-- `src/world.ts` sets up Babylon.js and loads its shader compilers locally. WebGPU is preferred. Use `/?webgl` to test WebGL 2. Serve from localhost or HTTPS for WebGPU.
-- `src/shaders` handles sand, rock, the moon, atmospheric light and airborne dust. Lighting uses a terrain skyline sweep at a fixed solar azimuth. Heat distortion and blowing sand are visual approximations.
-- `src/player.ts` uses the terrain height field for traversal. The free camera is a development tool. It can bypass steep slopes. Footprints and the walker shadow are projected effects.
+- `src/world.ts` sets up Babylon.js and loads its shader compilers locally. WebGPU uses 4× multisample antialiasing by default. Use `/?noaa` to save GPU memory. Use `/?webgl` to test WebGL 2. Serve from localhost or HTTPS for WebGPU.
+- `src/mesh.ts` refines curved crests from 1.25 m spacing to 31.25 cm and stitches the surrounding terrain to those finer edges.
+- `src/shaders` handles sand, rock, the moon, atmospheric light and airborne dust. Terrain shadows follow half-cell rays in light space. The penumbra widens with caster distance, and cubic filtering smooths the receivers. The sun has a fixed azimuth. Heat distortion and blowing sand are visual approximations.
+- `src/player.ts` uses the terrain height field for traversal. The free camera is a development tool. It can bypass steep slopes. The walker shadow uses an articulated projection that responds to strides and crouching.
+- `src/tracks.ts` sends local triangles to a worker for subdivision beneath each foot. `src/sole.ts` models a loose sand bed. The heel and ball press into the surface, then the worker shifts loose grains between neighbouring samples according to slope before estimating self-shadowing. The shader gradually fills the deformation. At default wind, prints last up to 32 seconds, with the newest 32 retained. The original mesh is restored when the last contact expires. This is a visual effect and does not alter player collision.
 - `src/sound.ts` synthesizes the wind, distant tones, breathing, footsteps and underground sounds using Web Audio. No recorded samples or remote services are needed.
 - The emblem, wordmark, terrain and materials are original. Fonts are Jost and IBM Plex Mono via Fontsource.
 
@@ -44,4 +50,4 @@ npm run build
 npm run preview
 ```
 
-Tests cover terrain generation, shadow response, movement, footfalls and camera limits. The build type-checks the TypeScript and emits the static application in `dist/`. Open the preview URL and verify entry, mouse capture, movement, pause, free camera and screenshot capture on the target GPU.
+Tests cover terrain generation, shadow response and alignment, boot deformation and seams, track expiration, movement, footfalls, camera limits and resolution. The build type-checks the TypeScript and emits the static application in `dist/`. Open the preview URL and verify entry, mouse capture, movement, pause, free camera and screenshot capture on the target GPU.

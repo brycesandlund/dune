@@ -1,5 +1,6 @@
 import { Terrain, clamp, LIMIT, mix } from './terrain.ts'
 import { createEngine, createWorld } from './world.ts'
+import { renderSize, MAX_HEIGHT } from './resolution.ts'
 import { Player } from './player.ts'
 import { Soundscape } from './sound.ts'
 
@@ -15,8 +16,9 @@ const keys = new Set<string>()
 const slider = (name: string) => el<HTMLInputElement>(name)
 const range = (name: string) => slider(name).valueAsNumber
 const res = el<HTMLSelectElement>('res')
-const pref = Array.from(
-  document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('#settings input,#settings select'),
+// Keep the original storage slots stable when the visible controls move.
+const pref = ['res', 'sun', 'wind', 'volume', 'look', 'motion', 'perf', 'steps'].map((id) =>
+  el<HTMLInputElement | HTMLSelectElement>(id),
 )
 let timer: number
 function message(text: string, ms = 3100) {
@@ -28,7 +30,8 @@ function message(text: string, ms = 3100) {
 
 async function main() {
   const engine = await createEngine(canvas)
-  const seed = Number(new URLSearchParams(location.search).get('seed') ?? 7109)
+  const params = new URLSearchParams(location.search)
+  const seed = Number(params.get('seed') ?? 7109)
   const terrain = new Terrain(Number.isSafeInteger(seed) ? seed : 7109)
   const world = createWorld(engine, terrain)
   let player = new Player(terrain)
@@ -39,7 +42,7 @@ async function main() {
   let clock = 0,
     windTime = 0,
     capture = false
-  let autoHeight = 2160,
+  let autoHeight = MAX_HEIGHT,
     count = 0,
     elapsed = 0,
     frames = 0,
@@ -52,12 +55,16 @@ async function main() {
   const touch = matchMedia('(pointer:coarse)').matches
   const touchMenu = el('touchPause')
   function resize() {
-    const aspect = innerWidth / innerHeight
-    const desired = Number(res.value) || Math.min(autoHeight, innerHeight * devicePixelRatio)
-    const height = Math.round(
-      Math.min(desired, engine.getCaps().maxTextureSize / Math.max(aspect, 1), 4320 / aspect),
+    const size = renderSize(
+      res.value,
+      innerWidth,
+      innerHeight,
+      devicePixelRatio,
+      autoHeight,
+      engine.getCaps().maxTextureSize,
     )
-    engine.setSize(Math.round(height * aspect), height)
+    engine.setSize(size.width, size.height)
+    el('pixels').textContent = engine.getRenderWidth() + ' × ' + engine.getRenderHeight() + ' px'
     measure = 0
     frames = 0
     margin = 0
@@ -73,16 +80,26 @@ async function main() {
     const volume = range('volume')
     if (volume) unmuted = volume
     audio.level(volume / 100)
+    audio.stepLevel = range('steps') / 100
     el('audio').classList.toggle('alternate', !volume)
     el('audio').ariaLabel = el('audio').title = volume ? 'Mute sound' : 'Enable sound'
     stats.hidden = !slider('perf').checked
   }
+  // A shared resolution link previews a preset without overwriting the
+  // player's saved choice when they edit a different setting.
+  let preferredSize = res.value
   function save() {
     try {
       localStorage.setItem(
         'sirocco-1',
         JSON.stringify(
-          pref.map((input) => (input.type === 'checkbox' ? slider(input.id).checked : input.value)),
+          pref.map((input) =>
+            input === res
+              ? preferredSize
+              : input.type === 'checkbox'
+                ? slider(input.id).checked
+                : input.value,
+          ),
         ),
       )
     } catch {
@@ -98,9 +115,21 @@ async function main() {
   } catch {
     /* use defaults */
   }
+  preferredSize = res.value || '0'
+  const preset = params.get('res')
+  if (preset && Array.from(res.options).some((option) => option.value === preset)) res.value = preset
+  function selectSize() {
+    preferredSize = res.value
+    if (params.has('res')) {
+      const url = new URL(location.href)
+      url.searchParams.delete('res')
+      history.replaceState(history.state, '', url)
+    }
+    resize()
+  }
   for (const input of pref)
     input.oninput = () => {
-      if (input === res) resize()
+      if (input === res) selectSize()
       if (input.id === 'volume' || input.id === 'wind') audio.start()
       refresh()
       save()
@@ -109,7 +138,7 @@ async function main() {
     pref.forEach((field, i) => (field.value = defaults[i]))
     slider('perf').checked = false
     refresh()
-    resize()
+    selectSize()
     save()
   }
   refresh()
@@ -298,7 +327,7 @@ async function main() {
         dt,
         keys,
         (x, z, yaw, side, speed) => {
-          world.tracks.add(x, z, yaw)
+          world.tracks.add(x, z, yaw, side, speed)
           audio.step(side, speed)
         },
         range('motion') * 0.01,
@@ -325,9 +354,9 @@ async function main() {
     camera.fov = mix(camera.fov, 1.08 + 0.055 * player.sprint, dt * 5)
     const stride = Math.sin(player.phase * Math.PI)
     world.walker.set(
-      player.eye + player.bob,
-      0.105 * Math.cos(player.yaw + 0.464) + stride * player.sprint * 0.25,
-      player.free ? 0 : 1,
+      player.free ? 0 : player.eye + player.bob + breathing,
+      player.yaw,
+      stride * clamp(Math.hypot(player.vx, player.vz) * 0.27),
     )
     world.render(windTime, wind)
     if (capture) {
@@ -365,7 +394,7 @@ async function main() {
       ].join('   ·   ')
       count = elapsed = 0
     }
-    if (!first && res.value === '0' && delta > 0 && delta < 0.15) {
+    if (playing && res.value === '0' && delta > 0 && delta < 0.15) {
       measure += delta
       frames++
       if (measure > 2) {
@@ -375,7 +404,7 @@ async function main() {
           autoHeight = Math.max(720, Math.round(Math.min(engine.getRenderHeight(), autoHeight) * 0.85))
           margin = 0
         } else if (fps > 58 && ++margin >= 3) {
-          autoHeight = Math.min(2160, Math.round(autoHeight * 1.08))
+          autoHeight = Math.min(MAX_HEIGHT, Math.round(autoHeight * 1.08))
           margin = 0
         }
         if (prev !== autoHeight) resize()

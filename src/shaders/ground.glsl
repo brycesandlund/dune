@@ -1,24 +1,24 @@
 varying vec3 slope;
 uniform sampler2D lightMap;
+uniform sampler2D shadows;
 uniform vec2 grid;
-uniform sampler2D marks;
-uniform vec2 trackCenter;
-// Cast a soft walker silhouette along the light vector onto the actual dune.
-uniform vec3 walker;
-float silhouette(vec3 pos){
-  vec2 axis=normalize(sun.xz);
-  vec2 perp=vec2(axis.y,-axis.x);
-  float len=-dot(pos.xz,axis);
-  float z=pos.y+len*sun.y/length(sun.xz)+walker.x;
-  float u=dot(pos.xz,perp);
-  float spread=walker.y;
-  float legs=min(abs(u-spread),abs(u+spread))-.092;
-  float body=abs(u)-(.195+.048*sin(z*6.))-.062*smoothstep(.87,1.37,z);
-  float head=length(vec2(u,(z-walker.x)*.89))-.147;
-  float coat=mix(legs,body,smoothstep(.23,.42,z));
-  float d=min(max(coat,z-walker.x+.10),head);
-  float pen=.023+max(0.,len)*.014;
-  return (1.-smoothstep(-pen,pen,d))*smoothstep(-.10,.01,z)*step(-.1,len)*(1.-smoothstep(17.,28.,len))*walker.z;
+#ifdef PRINTS
+varying vec4 impression;
+#endif
+// Tensor cubic B-spline with four bilinear reads. The independent lateral
+// and longitudinal weights avoid a visible slope break at sample boundaries.
+float visibility(vec2 p){
+  vec2 size=vec2(3.*grid.y-2.,grid.y);
+  vec2 lane=vec2(2.*p.x+p.y,p.y)*(grid.y/grid.x);
+  vec2 f=fract(lane),g=1.-f;
+  vec2 w0=g*g*g/6.,w3=f*f*f/6.;
+  vec2 w1=(4.+f*f*(3.*f-6.))/6.;
+  vec2 low=w0+w1,high=1.-low;
+  vec2 base=floor(lane);
+  vec2 a=(base-w0/low)/size+.5;
+  vec2 b=(base+1.+w3/high)/size+.5;
+  return mix(mix(texture2D(shadows,a).r,texture2D(shadows,vec2(b.x,a.y)).r,high.x),
+             mix(texture2D(shadows,vec2(a.x,b.y)).r,texture2D(shadows,b).r,high.x),high.y);
 }
 void main(){
   vec3 rd=normalize(point-eye);
@@ -26,37 +26,23 @@ void main(){
   vec2 p=point.xz;
   vec3 n=normalize(slope);
   vec3 field=texture2D(lightMap,p/grid.x+.5).rgb;
-  float shadow=field.r, rock=field.b;
+  float shadow=visibility(p), rock=field.b;
   shadow*=1.-silhouette(point-eye);
   float day=smoothstep(.06,.58,sun.y);
-  float a=noise(p*.22), b=noise(p*.67), c=noise(p*2.72);
-  vec3 scuff=texture2D(grain,p*.33).rgb;
-  float grit=scuff.g+scuff.b-1.;
-  float variation=noise(p*.032)*.6+.26*a+.14*b;
-  // Locally bent sand ripples. Filter high frequencies as they recede.
-  vec2 crosswind=vec2(.59,.808);
-  float t=dot(p,crosswind)*24.+10.*a+3.*b+.54*c+grit*.04;
-  float fade=1.-smoothstep(.6,3.8,fwidth(t));
-  float ridges=(sin(t)+.38*sin(2.*t-.8))*(.17+.79*b)*fade;
-  float detail=grit*.17 + (c-.5)*.02;
-  vec3 micro=normalize(n+vec3(crosswind.x,.0,crosswind.y)*ridges*.27 + vec3(detail,0.,detail*.6));
-  float diffuse=dot(n,sun);
-  float facing=dot(micro,sun);
-  float lum=sat((.32+.92*diffuse+.45*(facing-diffuse))*shadow);
-  vec3 umbra=mix(vec3(.225,.102,.107),vec3(.48,.265,.185),day);
-  umbra+=vec3(.18,.111,.065)*sat(.5+diffuse);
-  vec3 light=mix(vec3(1.055,.491,.163),vec3(1.04,.735,.39),day);
-  vec3 sand=mix(umbra,light,sqrt(lum)) + vec3(.13,.205,.135)*lum*lum;
-  sand *= 1.+(variation-.52)*.15 + grit*.21 + ridges*.06;
-  sand += vec3(.23,.17,.13)*pow(1.-sat(dot(n,-rd)),6.)*shadow;
-  float facet=dot(rd,normalize(scuff*2.-1.+vec3(.001)));
-  sand+=.61*smoothstep(.62,.84,grit)*shadow*sat(facet*4.+.4);
-  float windLace=noise(p*vec2(.48,3.9)-clockTime*vec2(1.9,.34));
-  sand+=vec3(.12,.091,.065)*smoothstep(.62,1.,windLace)*wind*shadow*fade*(.25+c);
-  sand*=.964+.065*noise(p*6.5);
-  vec2 uv=(p-trackCenter)/16.;
-  vec2 track=texture2D(marks,uv+.5).rg*(1.-smoothstep(.47,.5,max(abs(uv.x),abs(uv.y))));
-  sand*=1.-track.r*.54+track.g*.24;
+  float a=noise(p*.22), b=noise(p*.67);
+  vec2 track=vec2(0.);
+#ifdef PRINTS
+  // Local terrain gradient plus sand compression. The horizon is measured
+  // relative to the undisturbed bed, in the direction of the sun.
+  float incidence=dot(n,sun)/max(.1,n.y*length(sun.xz));
+  float dent=max(0.,-impression.w);
+  float rim=max(0.,impression.w);
+  float obstruction=smoothstep(.0,.135,impression.z)*(1.-smoothstep(-.09,.16,incidence-impression.z));
+  shadow*=1.-.67*obstruction;
+  n=normalize(slope-vec3(impression.x,0.,impression.y));
+  track=vec2(sat(dent*46.),sat(rim*178.));
+#endif
+  vec3 sand=duneMaterial(p,n,rd,shadow,day,dist,track);
   // Sandstone bands and exposed cliff faces.
   float strata=point.y*.83+noise(p*.046)*2.4+point.x*.05;
   vec2 wall=vec2(point.x-point.z*.47,point.y);
@@ -65,7 +51,7 @@ void main(){
   vec3 face=normalize(cross(dFdx(point),dFdy(point)));
   if(dot(face,n)<0.) face=-face;
   float lit=sat(dot(sun,normalize(mix(n,face,.62))))*shadow;
-  vec3 stone=(vec3(.162,.087,.09)+vec3(.81,.50,.31)*lit)*(.31+layers*1.1+.044*sin(strata*5.)+grit*.2);
+  vec3 stone=(vec3(.162,.087,.09)+vec3(.81,.50,.31)*lit)*(.31+layers*1.1+.044*sin(strata*5.)+(noise(wall*7.)-.5)*.23);
   vec3 col=mix(sand,stone,smoothstep(.18,.94,rock));
   col*=1.-.48*field.g;
   // Low wind-driven sheets of airborne sand.

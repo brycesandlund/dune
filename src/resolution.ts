@@ -1,0 +1,27 @@
+// Preserve aspect ratio. Presets name the 16:9 resolution; Native follows
+// the current window in backing pixels. Only Auto changes with frame time.
+export const MAX_HEIGHT = 4320
+export function renderSize(
+  mode: string,
+  width: number,
+  height: number,
+  dpr: number,
+  autoHeight: number,
+  maxSide: number,
+) {
+  const aspect = width / Math.max(1, height)
+  const native = height * dpr
+  const requested = mode === 'native' ? native : Number(mode) || Math.min(autoHeight, native)
+  const h = Math.max(
+    1,
+    Math.floor(
+      Math.min(
+        requested,
+        maxSide,
+        maxSide / Math.max(aspect, 0.01),
+        Math.sqrt((7680 * 4320) / Math.max(aspect, 0.01)),
+      ),
+    ),
+  )
+  return { width: Math.min(maxSide, Math.max(1, Math.round(h * aspect))), height: h }
+}

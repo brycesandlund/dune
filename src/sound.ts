@@ -1,5 +1,6 @@
 // Layered air, suit and sand sounds. All noise is generated locally.
 export class Soundscape {
+  stepLevel = 0.5
   private ctx?: AudioContext
   private bus!: GainNode
   private buffer!: AudioBuffer
@@ -91,9 +92,9 @@ export class Soundscape {
   }
   // Different transients for heel, breaking crust, grit and fabric.
   step(side: number, speed: number) {
-    if (!this.ctx || !this.playing || !this.volume) return
+    if (!this.ctx || !this.playing || !this.volume || !this.stepLevel) return
     const ctx = this.ctx,
-      gain = Math.min(1.24, 0.36 + speed * 0.135)
+      gain = this.stepLevel * Math.min(1.24, 0.36 + speed * 0.135)
     for (const [frequency, level, delay, tail, q] of [
       [116, 2.9, 0, 0.18, 0.6],
       [520, 0.45, 0.017, 0.17, 0.79],

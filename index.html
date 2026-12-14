@@ -87,11 +87,16 @@
       </div>
       <section id="settings">
         <label
-          >Render resolution<select id="res">
+          ><span>Render resolution<small id="pixels"></small></span
+          ><select id="res" aria-label="Render resolution">
             <option value="0">Auto</option>
+            <option value="native">Native</option>
             <option value="1080">1080p</option>
             <option value="1440">1440p</option>
             <option value="2160">4K</option>
+            <option value="2880">5K</option>
+            <option value="3456">6K</option>
+            <option value="4320">8K</option>
           </select></label
         >
         <label
@@ -102,6 +107,9 @@
         ></label>
         <label
           >Volume<input id="volume" type="range" min="0" max="100" value="68" /><output></output
+        ></label>
+        <label
+          >Footsteps<input id="steps" type="range" min="0" max="100" value="50" /><output></output
         ></label>
         <label
           >Look speed<input id="look" type="range" min="20" max="200" value="90" /><output></output

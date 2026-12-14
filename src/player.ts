@@ -85,10 +85,11 @@ export class Player {
     } else {
       this.y = clamp(mix(this.y, h, 1 - Math.exp(-dt * 19)), h - 0.22, h + 0.36)
       const prev = Math.floor(this.phase)
-      this.phase += length / (run && !crouch ? 1.55 : crouch ? 0.72 : 1.1)
+      this.phase += length / (run && !crouch ? 1.39 : crouch ? 0.62 : 0.88)
       if (Math.floor(this.phase) > prev) {
         const side = prev % 2 ? 1 : -1
-        step(x + cos * 0.115 * side, z - sin * 0.115 * side, this.yaw, side, length / dt)
+        const stance = side * (0.099 + 0.016 * Math.sin(prev * 2.4))
+        step(x + cos * stance, z - sin * stance, this.yaw + strafe * 0.31, side, length / dt)
       }
     }
     const effort = this.free ? 0 : clamp(length / dt / 3)

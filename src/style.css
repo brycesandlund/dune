@@ -468,3 +468,22 @@ p {
   right: 18px;
   top: 18px;
 }
+#pixels {
+  display: block;
+  font:
+    12px 'IBM Plex Mono',
+    monospace;
+  letter-spacing: 0.04em;
+  color: #f6c389;
+}
+#settings label:first-child {
+  height: 61px;
+}
+@media (max-height: 720px) {
+  #settings label {
+    height: 43px;
+  }
+  .bar {
+    margin-bottom: 10px;
+  }
+}

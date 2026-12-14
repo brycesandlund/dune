@@ -26,7 +26,7 @@ test('raising the sun reduces shadows without changing the surface', () => {
   function sunlit(angle) {
     ground.illuminate(angle)
     let total = 0
-    for (let i = 0; i < ground.light.length; i += 4) total += ground.light[i]
+    for (let i = 0; i < ground.shadows.length; i++) total += ground.shadows[i]
     return total
   }
   const surface = ground.height.slice()

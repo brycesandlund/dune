@@ -1,3 +1,5 @@
+import { Constants } from '@babylonjs/core/Engines/constants'
+import { exposureLife } from './sole.ts'
 import { Tracks } from './tracks.ts'
 import { drift } from './dust.ts'
 import { Engine } from '@babylonjs/core/Engines/engine'
@@ -16,14 +18,20 @@ import glslangWasm from '@babylonjs/core/assets/glslang/glslang.wasm?url'
 import twgslJS from '@babylonjs/core/assets/twgsl/twgsl.js?url'
 import twgslWasm from '@babylonjs/core/assets/twgsl/twgsl.wasm?url'
 import shared from './shaders/shared.glsl?raw'
+import sandSrc from './shaders/sand.glsl?raw'
+import walkerSrc from './shaders/walker.glsl?raw'
 import groundSrc from './shaders/ground.glsl?raw'
 import skySrc from './shaders/sky.glsl?raw'
-import { HALF, N, SIZE, STEP, Terrain, rand } from './terrain.ts'
+import { meshBuilder, TILE } from './mesh.ts'
+import { LANES, N, SIZE, STEP, Terrain, rand } from './terrain.ts'
 
 export async function createEngine(canvas: HTMLCanvasElement) {
   if (!location.search.includes('webgl') && (await WebGPUEngine.IsSupportedAsync)) {
     try {
-      const gpu = new WebGPUEngine(canvas, { antialias: false, audioEngine: false })
+      const gpu = new WebGPUEngine(canvas, {
+        antialias: !new URLSearchParams(location.search).has('noaa'),
+        audioEngine: false,
+      })
       await gpu.initAsync(
         { jsPath: glslangJS, wasmPath: glslangWasm },
         { jsPath: twgslJS, wasmPath: twgslWasm },
@@ -37,43 +45,15 @@ export async function createEngine(canvas: HTMLCanvasElement) {
   return new Engine(canvas, false, { audioEngine: false, stencil: false })
 }
 
-function landscape(scene: Scene, terrain: Terrain, shader: ShaderMaterial) {
-  const width = 128,
-    side = width + 1
-  const indices = new Uint16Array(width * width * 6)
-  let t = 0
-  for (let j = 0; j < width; j++)
-    for (let i = 0; i < width; i++) {
-      const k = j * side + i
-      indices[t++] = k
-      indices[t++] = k + 1
-      indices[t++] = k + side
-      indices[t++] = k + side
-      indices[t++] = k + 1
-      indices[t++] = k + side + 1
-    }
-  const h = terrain.height
-  for (let z = 0; z < SIZE; z += width)
-    for (let x = 0; x < SIZE; x += width) {
+function landscape(scene: Scene, terrain: Terrain, shader: ShaderMaterial, tracks: Tracks) {
+  const build = meshBuilder(terrain)
+  for (let z = 0; z < SIZE; z += TILE)
+    for (let x = 0; x < SIZE; x += TILE) {
       const tile = new Mesh('erg', scene)
       const data = new VertexData()
-      const pos = new Float32Array(side * side * 3),
-        normals = new Float32Array(pos.length)
-      let v = 0
-      for (let j = z; j <= z + width; j++)
-        for (let i = x; i <= x + width; i++) {
-          const k = i + j * N
-          pos[v] = i * STEP - HALF
-          pos[v + 1] = h[k]
-          pos[v + 2] = j * STEP - HALF
-          normals[v] = h[k - (i > 0 ? 1 : 0)] - h[k + (i < SIZE ? 1 : 0)]
-          normals[v + 1] = 2 * STEP
-          normals[v + 2] = h[k - (j > 0 ? N : 0)] - h[k + (j < SIZE ? N : 0)]
-          v += 3
-        }
-      data.positions = pos
-      data.normals = normals
-      data.indices = indices
+      const base = build(x, z)
+      tracks.register(x, z, tile, base)
+      Object.assign(data, base)
       data.applyToMesh(tile)
       tile.material = shader
       tile.freezeWorldMatrix()
@@ -107,9 +87,20 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
     Texture.BILINEAR_SAMPLINGMODE,
   )
   light.wrapU = light.wrapV = Texture.CLAMP_ADDRESSMODE
+  const shadows = RawTexture.CreateRTexture(
+    terrain.shadows,
+    LANES,
+    N,
+    scene,
+    false,
+    false,
+    Texture.BILINEAR_SAMPLINGMODE,
+    Constants.TEXTURETYPE_UNSIGNED_BYTE,
+  )
+  shadows.wrapU = shadows.wrapV = Texture.CLAMP_ADDRESSMODE
   const sun = new Vector3(),
     screen = new Vector2()
-  function shader(name: string, fragment: string, land: boolean) {
+  function shader(name: string, fragment: string, land: boolean, print = false) {
     const vertexSource = `
       precision highp float;
       attribute vec3 position;
@@ -118,16 +109,35 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
       varying vec3 point;
       uniform float clockTime;
       ${land ? 'attribute vec3 normal; varying vec3 slope;' : ''}
+      ${
+        print
+          ? `attribute vec4 color;
+        attribute vec2 uv;
+        uniform float trailTime;
+        varying vec4 impression;
+      `
+          : ''
+      }
       void main(){
         point=position;
         ${land ? 'slope=normal;' : 'point+=eye;'}
-        gl_Position=worldViewProjection*vec4(position,1.);
+        ${
+          print
+            ? `
+          float wear=(trailTime-color.z)/${exposureLife.toFixed(1)};
+          float strength=color.w*(1.-smoothstep(0.,1.,wear));
+          point.y+=color.x*strength;
+          impression=vec4(uv*strength,color.y*strength,color.x*strength);
+        `
+            : ''
+        }
+        gl_Position=worldViewProjection*vec4(${print ? 'point' : 'position'},1.);
         ${
           land
             ? `
         // Only shimmer in the distance. Keep the displacement subpixel.
         float haze=smoothstep(85.,470.,gl_Position.w);
-        gl_Position.y+=gl_Position.w*.00065*haze*sin(1.7*position.x+clockTime*4.5+sin(position.z*.24-clockTime*1.75));
+        gl_Position.y+=gl_Position.w*.00032*haze*sin(.62*position.x+clockTime*4.5+sin(position.z*.24-clockTime*1.75));
         `
             : ''
         }
@@ -137,7 +147,11 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
       scene,
       { vertexSource, fragmentSource: shared + fragment },
       {
-        attributes: land ? ['position', 'normal'] : ['position'],
+        attributes: print
+          ? ['position', 'normal', 'color', 'uv']
+          : land
+            ? ['position', 'normal']
+            : ['position'],
         uniforms: [
           'worldViewProjection',
           'eye',
@@ -145,9 +159,10 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
           'screenSize',
           'wind',
           'clockTime',
-          ...(land ? ['grid', 'trackCenter', 'walker'] : []),
+          ...(print ? ['trailTime'] : []),
+          ...(land ? ['grid', 'walker'] : []),
         ],
-        samplers: land ? ['grain', 'lightMap', 'marks'] : ['grain'],
+        samplers: land ? ['grain', 'lightMap', 'shadows'] : ['grain'],
       },
     )
     mat.backFaceCulling = false
@@ -155,32 +170,35 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
     return mat
   }
   const walker = new Vector3()
-  const tracks = new Tracks(scene)
   const dust = drift(scene, terrain)
   const right = new Vector3()
   dust.setTexture('grain', grain)
   const sky = CreateBox('sky', { size: 3900 }, scene)
   const air = shader('sky', skySrc, false)
   sky.material = air
-  const sand = shader('sand', groundSrc, true)
-  sand.setTexture('lightMap', light)
-  sand.setVector2('grid', new Vector2(N * STEP, N))
-  sand.setTexture('marks', tracks.texture)
-  landscape(scene, terrain, sand)
+  const sand = shader('sand', walkerSrc + sandSrc + groundSrc, true)
+  const prints = shader('boot tracks', '#define PRINTS\n' + walkerSrc + sandSrc + groundSrc, true, true)
+  const tracks = new Tracks(scene, terrain, prints)
+  for (const mat of [sand, prints]) {
+    mat.setTexture('lightMap', light)
+    mat.setTexture('shadows', shadows)
+    mat.setVector2('grid', new Vector2(N * STEP, N))
+  }
+  landscape(scene, terrain, sand, tracks)
   function sunlight(degrees: number) {
     const a = (degrees * Math.PI) / 180
     sun.set(-1, Math.tan(a) * Math.sqrt(5), 2).normalize()
     terrain.illuminate(a)
-    light.update(terrain.light)
+    shadows.update(terrain.shadows)
   }
   function render(time: number, wind: number) {
     screen.set(engine.getRenderWidth(), engine.getRenderHeight())
     sky.position.copyFrom(camera.position)
     right.set(Math.cos(camera.rotation.y), 0, -Math.sin(camera.rotation.y))
     dust.setVector3('rightDir', right)
-    sand.setVector2('trackCenter', tracks.center)
     sand.setVector3('walker', walker)
-    for (const mat of [air, sand, dust]) {
+    prints.setVector3('walker', walker)
+    for (const mat of [air, sand, dust, prints]) {
       mat.setVector3('eye', camera.position)
       mat.setVector2('screenSize', screen)
       mat.setVector3('sun', sun)

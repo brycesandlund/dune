@@ -3,6 +3,7 @@ export const SIZE = 1536,
   N = SIZE + 1,
   STEP = 1.25,
   HALF = (SIZE * STEP) / 2
+export const LANES = 3 * SIZE + 1
 export const LIMIT = 660
 export const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x))
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t
@@ -12,7 +13,7 @@ export const rand = (seed: number) => () => {
   return seed / 4294967296
 }
 
-function makeNoise(seed: number) {
+export function noiseSeed(seed: number) {
   const random = rand(seed)
   const values = Float32Array.from({ length: 65536 }, () => random() * 2 - 1)
   return function noise(x: number, z: number) {
@@ -30,16 +31,21 @@ function makeNoise(seed: number) {
 
 // Rounded troughs, sharp wind-swept crests. Distort two crossing dune trains.
 function ridge(t: number) {
-  return 1 - Math.sqrt(0.50007 - 0.5 * Math.cos(t))
+  return 1 - Math.sqrt(0.50019 - 0.5 * Math.cos(t))
 }
-function dune(x: number, z: number, noise: ReturnType<typeof makeNoise>) {
+function dune(x: number, z: number, noise: ReturnType<typeof noiseSeed>) {
   const a = noise(x * 0.004 + 19, z * 0.004),
     b = noise(x * 0.008, z * 0.008 + 5)
   const warp = a * 1.95 + b * 0.73 + 0.24 * noise(x * 0.019, z * 0.019)
   const longitudinal = ridge(x * 0.039 - z * 0.024 + warp + 0.5)
   const cross = ridge(z * 0.051 + x * 0.021 - warp * 1.6 + 2.3)
   const small = ridge(x * 0.106 - z * 0.065 + b * 2 + a * 4)
+  // Wind scallops and asymmetric lobe edges break up long planar slopes.
+  const furrows = noise((x * 0.84 - z * 0.53) * 0.087, (z * 0.84 + x * 0.53) * 0.031)
+  const lobe = noise(x * 0.036 + 4, z * 0.036 + furrows * 0.14)
   return (
+    0.39 * furrows +
+    1.23 * lobe +
     23 * noise(x * 0.0027 + 41, z * 0.0027) +
     8 * a +
     6 * b +
@@ -51,11 +57,12 @@ function dune(x: number, z: number, noise: ReturnType<typeof makeNoise>) {
 
 export class Terrain {
   height = new Float32Array(N * N)
-  // R = direct sunlight, G = shelter, B = exposed sandstone
+  shadows = new Uint8Array(LANES * N)
+  // G = shelter, B = exposed sandstone
   light = new Uint8Array(N * N * 4)
-  private noise: ReturnType<typeof makeNoise>
+  private noise: ReturnType<typeof noiseSeed>
   constructor(seed = 7109) {
-    this.noise = makeNoise(seed)
+    this.noise = noiseSeed(seed)
     for (let j = 0; j < N; j++)
       for (let i = 0; i < N; i++) {
         this.height[j * N + i] = dune(i * STEP - HALF, j * STEP - HALF, this.noise)
@@ -127,6 +134,9 @@ export class Terrain {
         this.light[k * 4 + 1] = clamp(shade * 0.11) * 255
       }
   }
+  sand(x: number, z: number) {
+    return dune(x, z, this.noise)
+  }
   private rock(x0: number, z0: number, rx: number, rz: number, top: number) {
     const noise = this.noise
     const cell = (v: number) => clamp(Math.floor((v + HALF) / STEP), 0, SIZE)
@@ -153,17 +163,46 @@ export class Terrain {
       }
     }
   }
-  // Sweep each diagonal from the sun. The skyline falls by one row's
-  // vertical light travel each iteration. Sun azimuth is fixed at atan(-1/2).
+  // Light-space scan lines. For sun azimuth atan(-1/2), 2*x+z stays
+  // constant along the entire ray. Keep both half-cell lanes all the way
+  // to the shader instead of resampling them onto a square ground grid.
   illuminate(angle: number) {
-    const drop = STEP * Math.sqrt(1.25) * Math.tan(angle)
-    const horizon = new Float32Array(N).fill(-1000)
+    const stride = STEP * Math.sqrt(1.25)
+    const drop = stride * Math.tan(angle)
+    const horizon = new Float32Array(LANES).fill(-1000)
+    const source = new Uint16Array(LANES)
+    const row = new Float32Array(LANES)
+    const h = this.height
     for (let j = SIZE; j >= 0; j--) {
-      for (let i = SIZE; i >= 0; i--) {
-        const k = j * N + i
-        const shade = i > 0 ? horizon[i - (j & 1)] - drop : -1000
-        horizon[i] = Math.max(this.height[k], shade)
-        this.light[4 * k] = 255 * clamp(0.84 + (this.height[k] - shade) / 1.5)
+      const end = j + 2 * SIZE
+      for (let lane = j; lane <= end; lane++) {
+        const half = lane - j,
+          k = j * N + (half >> 1)
+        let y = h[k]
+        if (half & 1) {
+          // Cubic half-step on smooth dunes; keep sharp rocks monotone.
+          y = (y + h[k + 1]) * 0.5
+          if (half > 1 && half < 2 * SIZE - 1 && !this.light[k * 4 + 2] && !this.light[k * 4 + 6])
+            y += (2 * y - h[k - 1] - h[k + 2]) * 0.0625
+        }
+        const blocker = horizon[lane] - drop
+        const distance = Math.max(0, source[lane] - j) * stride
+        // Project the solar disc onto the receiver. A nearby contact edge
+        // stays defined while a faraway mesa casts a wider penumbra.
+        const softness = 0.24 + distance * 0.011
+        row[lane] = smooth(clamp(0.82 + (y - blocker) / (2 * softness)))
+        if (y >= blocker) {
+          source[lane] = j
+          horizon[lane] = y
+        } else horizon[lane] = blocker
+      }
+      const offset = j * LANES
+      for (let lane = j; lane <= end; lane++) {
+        const left = Math.max(j, lane - 1),
+          right = Math.min(end, lane + 1)
+        this.shadows[offset + lane] = Math.round(
+          255 * (0.25 * (row[left] + row[right]) + 0.5 * row[lane]),
+        )
       }
     }
   }
@@ -174,6 +213,17 @@ export class Terrain {
       j = Math.floor(v),
       k = i + j * N,
       h = this.height
+    // Follow the continuous sand profile at crests, preserving the height
+    // field at shared grid vertices and where exposed rock displaces the sand.
+    if (
+      (u !== i || v !== j) &&
+      !this.light[k * 4 + 2] &&
+      !this.light[(k + 1) * 4 + 2] &&
+      !this.light[(k + N) * 4 + 2] &&
+      !this.light[(k + N + 1) * 4 + 2]
+    ) {
+      return this.sand(u * STEP - HALF, v * STEP - HALF)
+    }
     return mix(mix(h[k], h[k + 1], u - i), mix(h[k + N], h[k + N + 1], u - i), v - j)
   }
 }
