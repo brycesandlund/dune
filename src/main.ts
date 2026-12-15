@@ -412,7 +412,7 @@ async function main() {
       edge = far
     }
     const wind = range('wind') * 0.01
-    audio.update(dt, wind, player.yaw, player.sprint, player.exposure)
+    audio.update(dt, wind, player)
     if (playing || !started) {
       world.tracks.fade(dt, wind)
       clock += dt

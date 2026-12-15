@@ -1,4 +1,39 @@
-// Layered air, suit and sand sounds. All noise is generated locally.
+import type { Player } from './player.ts'
+import { HALF, N, STEP, clamp } from './terrain.ts'
+
+// Accumulate actual descent on loose sand. A crest crossing or a jump
+// alone shouldn't set off a whole dune.
+export class DuneSong {
+  private descent = 0
+  private cooldown = 0
+  private remaining = 0
+  update(dt: number, downhill: number) {
+    this.cooldown = Math.max(0, this.cooldown - dt)
+    this.remaining = Math.max(0, this.remaining - dt)
+    this.descent =
+      this.cooldown > 0 ? 0 : Math.max(0, this.descent + dt * (downhill > 0.85 ? downhill : -2))
+    if (this.descent >= 2.4) {
+      this.remaining = 5
+      this.cooldown = 40
+      this.descent = 0
+    }
+    return Math.sin((Math.PI * this.remaining) / 5) ** 2
+  }
+}
+
+export function sandDescent(p: Player) {
+  const speed = Math.hypot(p.vx, p.vz)
+  if (p.free || p.airborne || speed < 0.5) return 0
+  const g = p.ground
+  const cell = Math.round((p.x + HALF) / STEP) + N * Math.round((p.z + HALF) / STEP)
+  if (g.light[cell * 4 + 2] > 60) return 0
+  const dx = (0.5 * p.vx) / speed,
+    dz = (0.5 * p.vz) / speed
+  const slope = g.sample(p.x - dx, p.z - dz) - g.sample(p.x + dx, p.z + dz)
+  return slope > 0.31 ? slope * speed : 0
+}
+
+// Layered air, cloth and sand sounds. All noise is generated locally.
 export class Soundscape {
   stepLevel = 0.5
   private ctx?: AudioContext
@@ -14,6 +49,11 @@ export class Soundscape {
   private exertion = 0
   private distant = 16
   private playing = false
+  private sand!: ReturnType<Soundscape['layer']>
+  private cloth!: ReturnType<Soundscape['layer']>
+  private resonance!: GainNode
+  private song = new DuneSong()
+  private traveller?: Player
 
   start() {
     if (!this.ctx) this.build()
@@ -48,6 +88,24 @@ export class Soundscape {
       [3050, 0.55],
     ]) {
       this.winds.push(this.layer(freq, q))
+    }
+    this.sand = this.layer(5450, 0.92)
+    this.cloth = this.layer(1120, 0.86)
+    this.resonance = ctx.createGain()
+    this.resonance.gain.value = 0
+    this.resonance.connect(this.bus)
+    for (const [frequency, gain] of [
+      [91, 1],
+      [91.65, 0.42],
+      [182, 0.23],
+      [273, 0.085],
+    ]) {
+      const tone = ctx.createOscillator(),
+        level = ctx.createGain()
+      tone.frequency.value = frequency
+      level.gain.value = gain
+      tone.connect(level).connect(this.resonance)
+      tone.start()
     }
     const mask = this.layer(790, 1.15)
     this.breath = mask.amp
@@ -122,7 +180,8 @@ export class Soundscape {
       s.stop(t + tail)
     }
   }
-  update(dt: number, wind: number, yaw: number, sprint: number, exposure: number) {
+  update(dt: number, wind: number, player: Player) {
+    const { yaw, sprint, exposure } = player
     if (!this.ctx || !this.playing || !this.volume) return
     const time = this.ctx.currentTime
     const gust =
@@ -133,6 +192,22 @@ export class Soundscape {
       exposure
     const intensity = wind * gust
     const pan = Math.cos(yaw + 0.25)
+    // Fine grains sweep across the listener only in exposed gusts.
+    const spray = clamp((intensity - 0.28) * 1.6)
+    this.sand.amp.gain.setTargetAtTime(0.058 * spray * spray, time, 0.14)
+    this.sand.pan.pan.setTargetAtTime(0.8 * pan * Math.sin(time * 1.8), time, 0.2)
+    this.sand.filter.frequency.setTargetAtTime(4200 + 1800 * spray, time, 0.18)
+    const stride = Math.sin(player.phase * Math.PI)
+    const motion = player.airborne ? 0 : clamp(Math.hypot(player.vx, player.vz) / 4)
+    const rustle = motion * (0.008 + 0.062 * stride ** 4) + 0.024 * spray
+    this.cloth.amp.gain.setTargetAtTime(player.free ? 0 : rustle, time, 0.046)
+    this.cloth.pan.pan.setTargetAtTime(0.38 * stride * motion, time, 0.055)
+    if (this.traveller !== player) {
+      this.traveller = player
+      this.song = new DuneSong()
+    }
+    const boom = this.song.update(dt, sandDescent(player))
+    this.resonance.gain.setTargetAtTime(0.061 * boom, time, 0.12)
     const levels = [0.95, 0.32, 0.095, 0.034]
     for (let i = 0; i < 4; i++) {
       const layer = this.winds[i]
