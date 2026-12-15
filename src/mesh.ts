@@ -5,6 +5,15 @@ const F = 4,
   span = TILE * F + 1,
   fine = STEP / F
 
+// Every parent triangle lies in one terrain cell. The bilinear rock mask
+// stays above the shader's 0.94 cutoff only if all four corners do.
+export function solidRock(light: Uint8Array, x: number, z: number) {
+  const i = Math.floor((x + HALF) / STEP),
+    j = Math.floor((z + HALF) / STEP)
+  const k = 4 * (i + N * j) + 2
+  return light[k] >= 240 && light[k + 4] >= 240 && light[k + 4 * N] >= 240 && light[k + 4 * N + 4] >= 240
+}
+
 // A single world-space mask keeps refinement decisions identical at tile boundaries.
 // Only subdivide sand around ridges. Rock samples are not analytic dune heights.
 export function refinement(terrain: Terrain) {

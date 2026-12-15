@@ -9,6 +9,6 @@ void main(){
   vec3 col=mix(vec3(.83,.486,.227),vec3(1.,.84,.56),sat(dot(normalize(point-eye),sun)));
   if(strength<0.){
     float fleck=(.23+.21*sin(clockTime*2.6+seed*60.))*a*(-strength)*wind;
-    gl_FragColor=vec4(mix(vec3(.28,.128,.064),vec3(1.,.87,.58),step(.3,seed)),fleck);
-  }else gl_FragColor=vec4(col,.38*amount);
+    gl_FragColor=vec4(desertGrade(mix(vec3(.28,.128,.064),vec3(1.,.87,.58),step(.3,seed))),fleck);
+  }else gl_FragColor=vec4(desertGrade(col),.38*amount);
 }

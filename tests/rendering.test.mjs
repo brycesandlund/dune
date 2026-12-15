@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Terrain, STEP, SIZE } from '../src/terrain.ts'
-import { meshBuilder, TILE } from '../src/mesh.ts'
+import { Terrain, STEP, SIZE, N } from '../src/terrain.ts'
+import { meshBuilder, TILE, solidRock } from '../src/mesh.ts'
 import { renderSize } from '../src/resolution.ts'
 
 test('resolution follows the backing pixels, requested size and device cap', () => {
@@ -56,4 +56,17 @@ test('crest geometry samples the dune function and stitches across tiles', () =>
         (p[a + 2] === p[b + 2] && (p[a + 2] === 0 || p[a + 2] === length)),
     )
   }
+})
+
+test('solid stone skips ripple geometry while mixed cells retain it', () => {
+  const light = new Uint8Array(4 * N * N)
+  const k = (SIZE / 2 - 1) * (N + 1)
+  const sample = () => solidRock(light, -0.1, -0.7)
+  for (const offset of [0, 1, N, N + 1]) {
+    assert.equal(sample(), false)
+    light[(k + offset) * 4 + 2] = 240
+  }
+  assert.equal(sample(), true)
+  light[4 * k + 2] = 239
+  assert.equal(sample(), false)
 })

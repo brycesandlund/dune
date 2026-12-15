@@ -1,10 +1,11 @@
+import { stance } from './gait.ts'
 import type { Scene } from '@babylonjs/core/scene'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { HALF, N, STEP, Terrain } from './terrain.ts'
 import { RIPPLE_RADIUS, Ripples } from './ripples.ts'
-import { TILE } from './mesh.ts'
+import { TILE, solidRock } from './mesh.ts'
 import { type Surface, touches, combineOverlaps } from './impression.ts'
 import { exposureLife } from './sole.ts'
 import type { Contact, Change, Task } from './trail.ts'
@@ -96,7 +97,8 @@ export class Tracks {
               l = 3 * t[k + 2]
             const dx = (p[i] + p[j] + p[l]) / 3 - x
             const dz = (p[i + 2] + p[j + 2] + p[l + 2]) / 3 - z
-            if (dx * dx + dz * dz <= r * r) faces.push(k)
+            if (dx * dx + dz * dz <= r * r && !solidRock(this.terrain.light, x + dx, z + dz))
+              faces.push(k)
           }
           this.nearby.set(tile, faces)
           this.dirty.add(tile)
@@ -123,8 +125,14 @@ export class Tracks {
       // Land in a stable stance. Walking jitter would leave several
       // slightly offset outlines when jumping repeatedly in one spot.
       for (const foot of [-1, 1]) {
-        const offset = foot * 0.135
-        this.add(x + Math.cos(yaw) * offset, z - Math.sin(yaw) * offset, yaw, foot, speed)
+        const rest = stance(foot)
+        this.add(
+          x + Math.cos(yaw) * rest.x + Math.sin(yaw) * rest.z,
+          z - Math.sin(yaw) * rest.x + Math.cos(yaw) * rest.z,
+          yaw + rest.yaw,
+          foot,
+          speed,
+        )
       }
       return
     }

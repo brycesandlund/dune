@@ -1,3 +1,4 @@
+import { footfall } from './gait.ts'
 import { Terrain, LIMIT, clamp, mix } from './terrain.ts'
 
 // Side zero denotes a single landing impact centred between both boots.
@@ -15,6 +16,7 @@ export class Player {
   bob = 0
   roll = 0
   phase = 0
+  strideWeight = 1
   sprint = 0
   exposure = 1
   free = false
@@ -38,6 +40,7 @@ export class Player {
   toggleFlight() {
     this.airborne = false
     this.vy = 0
+    this.strideWeight = 1
     this.free = !this.free
     if (!this.free) this.y = this.ground.sample(this.x, this.z)
   }
@@ -81,6 +84,8 @@ export class Player {
         dz = 0
       }
     }
+    const oldX = this.x,
+      oldZ = this.z
     const x = clamp(this.x + dx, -LIMIT, LIMIT),
       z = clamp(this.z + dz, -LIMIT, LIMIT)
     const length = Math.hypot(x - this.x, z - this.z)
@@ -94,8 +99,12 @@ export class Player {
         210,
       )
     } else {
-      const prev = Math.floor(this.phase)
+      const oldPhase = this.phase
+      const prev = Math.floor(oldPhase)
       const jumping = this.airborne
+      // Bring both feet under the hips before the landing resets the step
+      // phase, then ease back into the running stride.
+      this.strideWeight = clamp(this.strideWeight + dt * (jumping ? -4 : 6))
       if (this.airborne) {
         const gravity = 10.5
         this.y += this.vy * dt - 0.5 * gravity * dt * dt
@@ -114,8 +123,16 @@ export class Player {
       }
       if (!jumping && Math.floor(this.phase) > prev) {
         const side = prev % 2 ? 1 : -1
-        const stance = side * (0.099 + 0.016 * Math.sin(prev * 2.4))
-        step(x + cos * stance, z - sin * stance, this.yaw + strafe * 0.31, side, length / dt)
+        const foot = footfall(this, side, prev + 1)
+        // Emit at the actual phase crossing, even at low frame rates.
+        const overshoot = (this.phase - prev - 1) / (this.phase - oldPhase)
+        step(
+          mix(x, oldX, overshoot) + cos * foot.x + sin * foot.z,
+          mix(z, oldZ, overshoot) - sin * foot.x + cos * foot.z,
+          this.yaw + foot.yaw,
+          side,
+          length / dt,
+        )
       }
     }
     const effort = this.free || this.airborne ? 0 : clamp(length / dt / 3)

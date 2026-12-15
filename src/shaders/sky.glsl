@@ -6,15 +6,9 @@ void main(){
   vec3 top=mix(vec3(.10,.257,.335),vec3(.082,.286,.476),day);
   vec3 col=mix(top,air(rd),e);
   col+=vec3(.17,.116,.095)*exp(-abs(y-.15)*5.)*(1.-day);
-  // A nearby moon. Attenuate the disc through dust at the horizon.
-  vec3 axis=normalize(vec3(.365,.341,1.));
-  vec3 q=cross(axis,rd)/.079;
-  float r=dot(q,q);
-  vec3 normalMoon=cross(q,axis)-axis*sqrt(max(0.,1.-r));
-  float stone=clouds(normalMoon.xy*vec2(5.,12.)+normalMoon.z*3.);
-  float phase=pow(sat(dot(sun,normalMoon)),.7);
-  vec3 moon=mix(col*.91,vec3(1.,.92,.78),phase*(.63+stone*.6));
-  col=mix(col,moon,(1.-smoothstep(.977,1.013,r))*step(0.,dot(axis,rd))*(1.-e)*.84);
+  float pixel=max(length(dFdx(rd)),length(dFdy(rd)));
+  col=satellite(col,rd,normalize(vec3(.408,.325,1.)),.099,false,pixel,e);
+  col=satellite(col,rd,normalize(vec3(.154,.4,1.)),.052,true,pixel,e);
   // Streaks of high-altitude dust.
   vec2 uv=rd.xz/(y+.07);
   vec2 p=uv*vec2(1.2,4.2)+clockTime*vec2(-.009,.003);

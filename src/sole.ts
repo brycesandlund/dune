@@ -83,7 +83,7 @@ export class Stamp {
     this.z = z
     this.born = born
     this.sequence = sequence
-    const angle = yaw + side * 0.085 + noise(x * 5, z * 5) * 0.042
+    const angle = yaw + noise(x * 5, z * 5) * 0.042
     const c = Math.cos(angle),
       s = Math.sin(angle)
     const force = clamp(0.8 + speed * 0.067 + noise(x, z) * 0.115, 0.76, 1.32)

@@ -1,45 +1,59 @@
-// Project a simple articulated figure into the plane perpendicular to the sun.
-// Capsules overlap at joints, including when the figure crouches or turns.
-uniform vec4 walker; // eye height (zero in free camera), heading, step swing, jump height
+// Project the same joints used by the skin into the sun's image plane.
+uniform vec4 joints[18];
 float limb(vec2 p,vec2 a,vec2 b,float thickness){
   vec2 d=b-a;
   return length(p-a-d*sat(dot(p-a,d)/max(dot(d,d),.000001)))-thickness;
 }
-float silhouette(vec3 pos){
-  if(walker.x<=0.)return 0.;
-  vec2 axis=normalize(sun.xz);
-  float along=-dot(pos.xz,axis);
-  float rise=sun.y/length(sun.xz);
-  vec2 q=vec2(dot(pos.xz,vec2(axis.y,-axis.x)),pos.y+along*rise+walker.x+walker.w);
-  if(abs(q.x)>1.||q.y<-.55||q.y>2.5||along<-.52||along>29.)return 0.;
-  float theta=walker.y+.463648;
-  vec2 front=vec2(sin(theta),-cos(theta)*rise);
-  vec2 side=vec2(cos(theta),sin(theta)*rise);
-  float crouch=sat((1.69-walker.x)*1.5);
-  float swing=walker.z;
-  vec2 hips=vec2(0.,.93-.44*crouch)-front*.13*crouch;
-  vec2 chest=vec2(0.,walker.x-.29)+front*.026;
-  vec2 hood=vec2(0.,walker.x-.025)+front*.052;
-  float d=limb(q,hips,chest,.202);
-  d=min(d,limb(q,chest,hood,.118));
-  d=min(d,limb(q,hood-vec2(0.,.065),hood+vec2(0.,.015),.144));
-  d=min(d,limb(q,chest+vec2(0.,.07)-side*.102,chest+vec2(0.,.07)+side*.102,.121));
-  d=min(d,limb(q,chest-front*.194,chest-front*.194-vec2(0.,.27),.147));
-  for(int i=0;i<2;i++){
-    float signSide=float(i)*2.-1.;
-    float gait=swing*signSide;
-    vec2 ankle=side*signSide*.115+front*gait*.31+vec2(0.,.081);
-    vec2 knee=mix(ankle,hips,.49)+front*(.056+.27*crouch)+side*signSide*.07;
-    d=min(d,limb(q,ankle,knee,.084));
-    d=min(d,limb(q,knee,hips+side*signSide*.094,.111));
-    d=min(d,limb(q,ankle-front*.051,ankle+front*.149,.082));
-    vec2 shoulder=chest+side*signSide*.208;
-    vec2 elbow=shoulder+side*signSide*.051-vec2(0.,.295)-front*(.063+gait*.153);
-    vec2 hand=elbow+front*(.156+.156*crouch-gait*.105)-vec2(0.,.226-.13*crouch);
-    d=min(d,limb(q,shoulder,elbow,.088));
-    d=min(d,limb(q,elbow,hand,.067));
-    d=min(d,limb(q,hand,hand-vec2(0.,.052),.056));
+vec2 projectJoint(int i,vec3 across,vec3 up){
+  vec3 v=joints[i].xyz-joints[0].xyz;
+  return vec2(dot(v,across),dot(v,up));
+}
+// The robe spans the moving legs. Cover the projected fabric between
+// the outer edges even when the feet are far apart in a long stride.
+float wedge(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}
+bool covered(vec2 p,vec2 a,vec2 b,vec2 c){
+  float x=wedge(b-a,p-a), y=wedge(c-b,p-b), z=wedge(a-c,p-c);
+  return min(min(x,y),z)>0. || max(max(x,y),z)<0.;
+}
+float silhouette(vec3 p){
+  if(joints[0].w<.5)return 0.;
+  vec3 pos=p-joints[0].xyz;
+  vec3 across=normalize(vec3(sun.z,0.,-sun.x));
+  vec3 up=cross(sun,across);
+  vec2 q=vec2(dot(pos,across),dot(pos,up));
+  float along=-dot(pos,sun);
+  if(abs(q.x)>1.1||q.y<-.86||q.y>2.25||along<-.72||along>29.)return 0.;
+  vec2 hips=projectJoint(1,across,up);
+  vec2 chest=projectJoint(2,across,up);
+  vec2 head=projectJoint(3,across,up);
+  float d=limb(q,hips,chest,.208);
+  vec2 left=projectJoint(4,across,up),right=projectJoint(11,across,up);
+  vec2 hemL=mix(left,projectJoint(5,across,up),.73);
+  vec2 hemR=mix(right,projectJoint(12,across,up),.73);
+  d=min(d,limb(q,hemL,hemR,.092));
+  d=min(d,limb(q,left,right,.124));
+  if(covered(q,hips,left,right)||covered(q,left,right,hemL)||covered(q,right,hemL,hemR))
+    d=min(d,-.14);
+  d=min(d,limb(q,chest,head,.09));
+  d=min(d,limb(q,head-vec2(0.,.057),head+vec2(0.,.023),.116));
+  for(int k=4;k<18;k+=7){
+    vec2 knee=projectJoint(k,across,up);
+    vec2 ankle=projectJoint(k+1,across,up);
+    vec2 toe=projectJoint(k+2,across,up);
+    vec2 shoulder=projectJoint(k+3,across,up);
+    vec2 elbow=projectJoint(k+4,across,up);
+    vec2 wrist=projectJoint(k+5,across,up);
+    vec2 hand=projectJoint(k+6,across,up);
+    d=min(d,limb(q,ankle,knee,.081));
+    d=min(d,limb(q,knee,mix(knee,ankle,.67),.119));
+    d=min(d,limb(q,knee,hips+(shoulder-chest)*.49,.127));
+    d=min(d,limb(q,ankle,toe,.075));
+    d=min(d,limb(q,chest,shoulder,.104));
+    d=min(d,limb(q,shoulder,elbow,.117));
+    d=min(d,limb(q,elbow,mix(elbow,wrist,.64),.116));
+    d=min(d,limb(q,mix(elbow,wrist,.65),wrist,.059));
+    d=min(d,limb(q,wrist,hand,.046));
   }
-  float pen=.015+max(0.,along)*.014;
-  return (1.-smoothstep(-pen,pen,d))*smoothstep(-.13,.01,q.y)*smoothstep(-.5,-.05,along)*(1.-smoothstep(17.,28.,along));
+  float pen=.011+max(0.,along)*.014;
+  return (1.-smoothstep(-pen,pen,d))*smoothstep(-.53,-.08,along)*(1.-smoothstep(17.,28.,along));
 }

@@ -6,7 +6,7 @@ import { Engine } from '@babylonjs/core/Engines/engine'
 import { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import { Scene } from '@babylonjs/core/scene'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
-import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
+import { Vector2, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -17,6 +17,13 @@ import glslangJS from '@babylonjs/core/assets/glslang/glslang.js?url'
 import glslangWasm from '@babylonjs/core/assets/glslang/glslang.wasm?url'
 import twgslJS from '@babylonjs/core/assets/twgsl/twgsl.js?url'
 import twgslWasm from '@babylonjs/core/assets/twgsl/twgsl.wasm?url'
+import { travelClothes } from './outfit.ts'
+import { Robe } from './robe.ts'
+import { Pose } from './pose.ts'
+import type { Player } from './player.ts'
+import clothingVertex from './shaders/outfit.vert.glsl?raw'
+import clothingFragment from './shaders/outfit.glsl?raw'
+import visibility from './shaders/visibility.glsl?raw'
 import shared from './shaders/shared.glsl?raw'
 import surfaceSrc from './shaders/surface.vert.glsl?raw'
 import rippleSrc from './shaders/ripples.glsl?raw'
@@ -24,6 +31,7 @@ import { RIPPLE_RADIUS } from './ripples.ts'
 import sandSrc from './shaders/sand.glsl?raw'
 import walkerSrc from './shaders/walker.glsl?raw'
 import groundSrc from './shaders/ground.glsl?raw'
+import moons from './shaders/moons.glsl?raw'
 import skySrc from './shaders/sky.glsl?raw'
 import { meshBuilder, TILE } from './mesh.ts'
 import { LANES, N, SIZE, STEP, Terrain, rand } from './terrain.ts'
@@ -112,7 +120,7 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
       ...(print ? ['#define PRINTS', '#define EXPOSURE_LIFE ' + exposureLife.toFixed(1)] : []),
       ...(print || mode === 'detail' ? ['#define DETAIL'] : []),
     ]
-    const fragment = land ? walkerSrc + waves + sandSrc + groundSrc : skySrc
+    const fragment = land ? visibility + walkerSrc + waves + sandSrc + groundSrc : moons + skySrc
     const vertexSource = land
       ? surface
       : `
@@ -144,7 +152,7 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
           'wind',
           'clockTime',
           ...(print ? ['trailTime'] : []),
-          ...(land ? ['grid', 'walker'] : []),
+          ...(land ? ['grid', 'joints'] : []),
         ],
         samplers: land ? ['grain', 'lightMap', 'shadows'] : ['grain'],
       },
@@ -153,7 +161,37 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
     mat.setTexture('grain', grain)
     return mat
   }
-  const walker = new Vector4()
+  const pose = new Pose()
+  const body = new Mesh('traveller', scene)
+  const skin = new VertexData()
+  Object.assign(skin, travelClothes())
+  skin.applyToMesh(body)
+  body.isPickable = false
+  body.alwaysSelectAsActiveMesh = true
+  const clothes = new ShaderMaterial(
+    'travel clothes',
+    scene,
+    { vertexSource: clothingVertex, fragmentSource: shared + visibility + clothingFragment },
+    {
+      attributes: ['position', 'normal', 'color', 'uv', 'uv2'],
+      uniforms: ['world', 'worldViewProjection', 'pose', 'joints', 'eye', 'sun', 'screenSize', 'grid'],
+      samplers: ['grain', 'shadows'],
+    },
+  )
+  clothes.backFaceCulling = false
+  clothes.setTexture('grain', grain)
+  clothes.setTexture('shadows', shadows)
+  clothes.setVector2('grid', new Vector2(N * STEP, N))
+  body.material = clothes
+  const drape = new Robe()
+  const robe = new Mesh('robe', scene)
+  robe.parent = body
+  robe.isPickable = false
+  robe.alwaysSelectAsActiveMesh = true
+  const panel = new VertexData()
+  Object.assign(panel, drape)
+  panel.applyToMesh(robe, true)
+  robe.material = clothes
   const dust = drift(scene, terrain)
   const right = new Vector3()
   dust.setTexture('grain', grain)
@@ -176,16 +214,36 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
     terrain.illuminate(a)
     shadows.update(terrain.shadows)
   }
+  function animate(player: Player, clock: number, breath: number, windTime: number, wind: number) {
+    body.setEnabled(!player.free)
+    if (player.free) {
+      pose.joints[3] = 0
+    } else {
+      pose.update(player, clock, breath)
+      body.position.set(player.x, player.y, player.z)
+      body.rotation.y = player.yaw
+      // Skip the cloth sweep and buffer uploads while looking out at the horizon.
+      robe.isVisible = player.pitch > 0.12
+      if (robe.isVisible) {
+        drape.update(pose, player, windTime, wind)
+        robe.updateVerticesData('position', drape.positions)
+        robe.updateVerticesData('normal', drape.normals)
+      }
+      clothes.setMatrices('pose', pose.bones)
+      clothes.setArray4('joints', pose.joints)
+      // As the neck pitches forward the eyes clear the chest and belt.
+      camera.position.x += Math.sin(player.yaw) * pose.lean
+      camera.position.z += Math.cos(player.yaw) * pose.lean
+    }
+    for (const mat of [sand, ripples, prints]) mat.setArray4('joints', pose.joints)
+  }
   function render(time: number, wind: number) {
     screen.set(engine.getRenderWidth(), engine.getRenderHeight())
     sky.position.copyFrom(camera.position)
     right.set(Math.cos(camera.rotation.y), 0, -Math.sin(camera.rotation.y))
     dust.setVector3('rightDir', right)
     tracks.updateSurface(camera.position.x, camera.position.z)
-    ripples.setVector4('walker', walker)
-    sand.setVector4('walker', walker)
-    prints.setVector4('walker', walker)
-    for (const mat of [air, sand, ripples, dust, prints]) {
+    for (const mat of [air, sand, ripples, dust, prints, clothes]) {
       mat.setVector3('eye', camera.position)
       mat.setVector2('screenSize', screen)
       mat.setVector3('sun', sun)
@@ -194,5 +252,5 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
     }
     scene.render()
   }
-  return { camera, scene, render, sunlight, tracks, walker }
+  return { camera, scene, render, sunlight, tracks, animate }
 }

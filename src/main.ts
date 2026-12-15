@@ -427,13 +427,7 @@ async function main() {
     camera.position.set(player.x, player.y + player.eye + player.bob + breathing, player.z)
     camera.rotation.set(player.pitch, player.yaw, player.roll)
     camera.fov = mix(camera.fov, 1.08 + 0.055 * player.sprint, dt * 5)
-    const stride = Math.sin(player.phase * Math.PI)
-    world.walker.set(
-      player.free ? 0 : player.eye + player.bob + breathing,
-      player.yaw,
-      stride * clamp(Math.hypot(player.vx, player.vz) * 0.27),
-      player.airborne ? player.y - terrain.sample(player.x, player.z) : 0,
-    )
+    world.animate(player, clock, breathing, windTime, wind)
     world.render(windTime, wind)
     if (capture) {
       capture = false
