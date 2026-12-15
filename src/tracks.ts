@@ -28,7 +28,6 @@ export class Tracks {
   private worker = new Worker(new URL('./trail.worker.ts', import.meta.url), { type: 'module' })
   private time = 0
   private sequence = 0
-  private progress = 0
   private blended = new Map<Mesh, NonNullable<Change['data']>>()
   private expiry: number[] = []
   constructor(
@@ -37,6 +36,7 @@ export class Tracks {
     private material: ShaderMaterial,
     detail: ShaderMaterial,
   ) {
+    this.material.setFloat('trailTime', 0)
     this.ripples = new Ripples(scene, detail)
     this.worker.onmessage = ({ data }: MessageEvent<Change[]>) => this.apply(data)
     scene.onDisposeObservable.addOnce(() => this.worker.terminate())
@@ -59,7 +59,7 @@ export class Tracks {
         const attributes = new VertexData()
         const { overlaps, ...geometry } = data
         if (overlaps.length) {
-          combineOverlaps(data, this.time, this.progress)
+          combineOverlaps(data, this.time)
           this.blended.set(mesh, data)
         }
         Object.assign(attributes, geometry)
@@ -78,6 +78,7 @@ export class Tracks {
   updateSurface(x: number, z: number) {
     const margin = 1
     if ((x - this.centerX) ** 2 + (z - this.centerZ) ** 2 >= margin ** 2) {
+      this.worker.postMessage({ time: this.time, center: { x, z } } satisfies Task)
       this.centerX = x
       this.centerZ = z
       for (const tile of this.nearby.keys()) this.dirty.add(tile)
@@ -168,19 +169,17 @@ export class Tracks {
   }
   clear() {
     this.expiry = []
-    this.progress = this.sequence = 0
+    this.sequence = 0
     this.worker.postMessage({ time: this.time, clear: true })
   }
   fade(dt: number, wind: number) {
-    this.time += dt * (0.24 + wind * 0.76)
-    // Interpolate over each stride so older prints fill continuously.
-    this.progress = Math.min(this.sequence, this.progress + dt * 6)
+    if (wind <= 0) return
+    this.time += dt * wind
     for (const [mesh, data] of this.blended) {
-      combineOverlaps(data, this.time, this.progress)
+      combineOverlaps(data, this.time)
       mesh.updateVerticesData('color', data.colors)
       mesh.updateVerticesData('uv', data.uvs)
     }
-    this.material.setFloat('trailProgress', this.progress)
     this.material.setFloat('trailTime', this.time)
     if (this.expiry.length && this.time >= this.expiry[0]) {
       while (this.expiry.length && this.time >= this.expiry[0]) this.expiry.shift()

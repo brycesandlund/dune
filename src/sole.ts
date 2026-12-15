@@ -7,7 +7,6 @@ const size = 192,
   cosine = 2 / Math.sqrt(5),
   sine = cosine / 2
 export const exposureLife = 32
-export const trailCapacity = 32
 const noise = noiseSeed(3993)
 const soft = (x: number) => smooth(clamp(x))
 // Loose sand retains the pressure distribution of the boot more readily

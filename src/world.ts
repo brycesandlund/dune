@@ -1,5 +1,5 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import { exposureLife, trailCapacity } from './sole.ts'
+import { exposureLife } from './sole.ts'
 import { Tracks } from './tracks.ts'
 import { drift } from './dust.ts'
 import { Engine } from '@babylonjs/core/Engines/engine'
@@ -109,13 +109,7 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
     const land = mode !== 'sky'
     const print = mode === 'prints'
     const defines = [
-      ...(print
-        ? [
-            '#define PRINTS',
-            '#define TRAIL_CAPACITY ' + trailCapacity.toFixed(1),
-            '#define EXPOSURE_LIFE ' + exposureLife.toFixed(1),
-          ]
-        : []),
+      ...(print ? ['#define PRINTS', '#define EXPOSURE_LIFE ' + exposureLife.toFixed(1)] : []),
       ...(print || mode === 'detail' ? ['#define DETAIL'] : []),
     ]
     const fragment = land ? walkerSrc + waves + sandSrc + groundSrc : skySrc
@@ -149,7 +143,7 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
           'screenSize',
           'wind',
           'clockTime',
-          ...(print ? ['trailTime', 'trailProgress'] : []),
+          ...(print ? ['trailTime'] : []),
           ...(land ? ['grid', 'walker'] : []),
         ],
         samplers: land ? ['grain', 'lightMap', 'shadows'] : ['grain'],

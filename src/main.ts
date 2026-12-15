@@ -149,36 +149,42 @@ async function main() {
     }
   // Own the pointer gesture so a native range cancellation cannot undo
   // the last preview. Leave keyboard and accessibility input native.
-  const sunControl = slider('sun')
-  let sunPointer: number | null = null
-  function previewSun(e: PointerEvent) {
-    const rect = sunControl.getBoundingClientRect()
-    const radius = 8
-    const fraction = clamp((e.clientX - rect.left - radius) / (rect.width - 2 * radius))
-    const value = Math.round(mix(Number(sunControl.min), Number(sunControl.max), fraction))
-    if (value === sunControl.valueAsNumber) return
-    sunControl.valueAsNumber = value
-    sunControl.dispatchEvent(new Event('input', { bubbles: true }))
+  function captureRange(control: HTMLInputElement) {
+    let pointer: number | null = null
+    function preview(e: PointerEvent) {
+      const rect = control.getBoundingClientRect()
+      const radius = 8
+      const fraction = clamp((e.clientX - rect.left - radius) / (rect.width - 2 * radius))
+      const value = Math.round(mix(Number(control.min), Number(control.max), fraction))
+      if (value === control.valueAsNumber) return
+      control.valueAsNumber = value
+      control.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    control.onpointerdown = (e) => {
+      if (e.button !== 0 || !e.isPrimary || pointer !== null) return
+      e.preventDefault()
+      control.focus({ preventScroll: true })
+      control.setPointerCapture(e.pointerId)
+      pointer = e.pointerId
+      preview(e)
+    }
+    control.onpointermove = (e) => {
+      if (e.pointerId === pointer && e.buttons & 1) preview(e)
+    }
+    function commit(e: PointerEvent) {
+      if (e.pointerId !== pointer) return
+      pointer = null
+      save(control)
+    }
+    control.onpointerup = commit
+    control.onpointercancel = commit
+    control.onlostpointercapture = commit
+    return () => pointer !== null
   }
-  sunControl.onpointerdown = (e) => {
-    if (e.button !== 0 || !e.isPrimary || sunPointer !== null) return
-    e.preventDefault()
-    sunControl.focus({ preventScroll: true })
-    sunControl.setPointerCapture(e.pointerId)
-    sunPointer = e.pointerId
-    previewSun(e)
-  }
-  sunControl.onpointermove = (e) => {
-    if (e.pointerId === sunPointer && e.buttons & 1) previewSun(e)
-  }
-  function commitSun(e: PointerEvent) {
-    if (e.pointerId !== sunPointer) return
-    sunPointer = null
-    save(sunControl)
-  }
-  sunControl.onpointerup = commitSun
-  sunControl.onpointercancel = commitSun
-  sunControl.onlostpointercapture = commitSun
+  const environment = ['sun', 'wind'].map((id) => {
+    const control = slider(id)
+    return { control, dragging: captureRange(control) }
+  })
   el('defaults').onclick = () => {
     pref.forEach((field, i) => (field.value = defaults[i]))
     slider('perf').checked = false
@@ -188,23 +194,25 @@ async function main() {
   }
   refresh()
   resize()
-  function syncSun() {
-    if (sunPointer !== null) return
+  function syncEnvironment() {
     try {
-      const saved = readPreferences()[pref.indexOf(slider('sun'))]
-      if (typeof saved === 'string' && saved !== slider('sun').value) {
-        slider('sun').value = saved
-        refresh()
+      const saved = readPreferences()
+      for (const { control, dragging } of environment) {
+        const value = saved[pref.indexOf(control)]
+        if (!dragging() && typeof value === 'string' && value !== control.value) {
+          control.value = value
+          refresh()
+        }
       }
     } catch {
       el('storageWarning').hidden = false
     }
   }
   addEventListener('storage', (event) => {
-    if (event.key === storageKey) syncSun()
+    if (event.key === storageKey) syncEnvironment()
   })
   addEventListener('pageshow', (event) => {
-    if (event.persisted) syncSun()
+    if (event.persisted) syncEnvironment()
   })
   function openTab(settings: boolean) {
     el('settings').hidden = !settings

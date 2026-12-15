@@ -12,7 +12,7 @@ float rippleLight(vec2 wave, float height, float freqSun, float rise){
   return 1.-.74*smoothstep(0.,.075,horizon)*(1.-smoothstep(-.056,.064,rise-horizon));
 }
 
-vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 track) {
+vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 track,float sandWind) {
 #ifdef DETAIL
   Ripples r=Ripples(windBands.x,windBands.y,windBands.z,windBands.w,windShape.x,
                     windPhases.x,windPhases.y,windPhases.z,windPhases.w);
@@ -79,7 +79,7 @@ vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 t
   float flash=smoothstep(.70,.96,quartz.r+quartz.g-1.)*sat(dot(rd,quartz*2.-1.)*5.);
   sand+=vec3(1.,.91,.72)*(.43*sparkle+.52*flash)*direct*(1.-.68*disturbed);
   float windLace=noise(p*vec2(.48,3.9)-clockTime*vec2(1.9,.34));
-  sand+=vec3(.12,.091,.065)*smoothstep(.62,1.,windLace)*wind*sunlit*fine*(.25+r.eddy);
+  sand+=vec3(.12,.091,.065)*smoothstep(.62,1.,windLace)*sandWind*sunlit*fine*(.25+r.eddy);
   // Exposed grains have the same colour as the surrounding sand. A little
   // warm bounce reaches into the pocket even on the lee side of the hollow.
   return sand*(1.-track.r*.171+track.g*.053)+vec3(.076,.044,.023)*track.r*(1.-lum);

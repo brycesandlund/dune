@@ -134,7 +134,7 @@ test('offset landings add height and slope, then erode independently without era
   let tested = 0,
     edges = 0
   for (const time of [2, 1 + exposureLife]) {
-    combineOverlaps(data, time, 2)
+    combineOverlaps(data, time)
     const fade = (born) => {
       const u = (time - born) / exposureLife
       return 1 - u * u * (3 - 2 * u)
@@ -152,4 +152,21 @@ test('offset landings add height and slope, then erode independently without era
     }
   }
   assert.ok(tested > 100 && edges > 0)
+})
+
+test('still air preserves the trail past 32 steps and a trip outside drawing range', () => {
+  const trail = new Trail()
+  const first = trail.update({
+    time: 0,
+    step: { args: [0, 0, 0, 1, 3, 0], faces: [{ tile: 1, k: 0, surface: base }] },
+  })
+  for (let i = 1; i <= 35; i++) {
+    assert.deepEqual(trail.update({ time: 0, step: { args: [i, 0, 0, 1, 3, 0], faces: [] } }), [])
+  }
+  const far = { x: 50, z: 0 },
+    near = { x: 0, z: 0 }
+  assert.deepEqual(trail.update({ time: 0, center: far }), [{ tile: 1, k: 0, data: null }])
+  assert.deepEqual(trail.update({ time: 0, center: near }), first)
+  trail.update({ time: 0, center: far })
+  assert.deepEqual(trail.update({ time: exposureLife, center: near }), [])
 })

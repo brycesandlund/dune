@@ -17,7 +17,6 @@ attribute vec3 normal;
 attribute vec4 color;
 attribute vec2 uv;
 uniform float trailTime;
-uniform float trailProgress;
 varying vec4 impression;
 #endif
 #ifdef DETAIL
@@ -39,10 +38,9 @@ void main(){
   float dent=0.;
 #ifdef PRINTS
   float wear=(trailTime-color.z)/EXPOSURE_LIFE;
-  // The oldest mesh must already be flat before the worker reclaims it.
-  float steps=trailProgress-color.w;
-  float retired=smoothstep(TRAIL_CAPACITY*.56,TRAIL_CAPACITY-1.,steps);
-  float strength=color.w<0.?1.:(1.-retired)*(1.-smoothstep(0.,1.,wear));
+  // Distance only controls visibility. Age advances solely with wind.
+  float strength=color.w<0.?1.:1.-smoothstep(0.,1.,wear);
+  strength*=1.-smoothstep(15.,20.,distance(eye.xz,point.xz));
   // Loose sand compacts progressively. Apply the derivative of the same
   // soft limit to the surface gradient so no hard ledge forms at the cap.
   float height=color.x*strength;

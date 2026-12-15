@@ -305,7 +305,8 @@ input {
   accent-color: #ffd394;
   cursor: pointer;
 }
-#sun {
+#sun,
+#wind {
   touch-action: none;
 }
 input[type='checkbox'] {

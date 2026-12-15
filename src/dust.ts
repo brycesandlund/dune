@@ -2,7 +2,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { rand, Terrain } from './terrain.ts'
+import { HALF, N, STEP, rand, Terrain } from './terrain.ts'
 import vertexSource from './shaders/dust.vert.glsl?raw'
 import shared from './shaders/shared.glsl?raw'
 import dust from './shaders/dust.glsl?raw'
@@ -39,6 +39,8 @@ export function drift(scene: Scene, terrain: Terrain) {
           w = 4 + random() * 8,
           t = random(),
           density = 0.45 + random() * 0.85
+        const cell = Math.round((x + HALF) / STEP) + N * Math.round((z + HALF) / STEP)
+        if (terrain.light[cell * 4 + 2]) continue
         for (let j = 0; j < 4; j++) {
           pos.push(x, h, z)
           info.push(w, density, t)

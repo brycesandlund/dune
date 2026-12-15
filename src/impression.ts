@@ -1,5 +1,5 @@
 import { STEP, clamp, smooth } from './terrain.ts'
-import { type Stamp, exposureLife, trailCapacity } from './sole.ts'
+import { type Stamp, exposureLife } from './sole.ts'
 export interface Surface {
   positions: Float32Array
   normals: Float32Array
@@ -166,11 +166,7 @@ export function rippleTemplate(base: Surface, k: number) {
 
 // A shared vertex cannot use one boot's age. Sum independently eroded
 // heights and derivatives before lighting. Ordinary vertices fade on the GPU.
-export function combineOverlaps(
-  { overlaps: o, colors, uvs }: ReturnType<typeof patch>,
-  time: number,
-  progress: number,
-) {
+export function combineOverlaps({ overlaps: o, colors, uvs }: ReturnType<typeof patch>, time: number) {
   let last = -1
   for (let i = 0; i < o.length; i += 7) {
     const id = o[i],
@@ -181,10 +177,7 @@ export function combineOverlaps(
       colors[c + 3] = -1 // already eroded
       last = id
     }
-    const start = trailCapacity * 0.56
-    const wind = smooth(clamp((time - o[i + 5]) / exposureLife))
-    const steps = smooth(clamp((progress - o[i + 6] - start) / (trailCapacity - 1 - start)))
-    const strength = (1 - wind) * (1 - steps)
+    const strength = 1 - smooth(clamp((time - o[i + 5]) / exposureLife))
     colors[c] += o[i + 1] * strength
     uvs[u] += o[i + 2] * strength
     uvs[u + 1] += o[i + 3] * strength

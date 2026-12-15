@@ -47,7 +47,9 @@ void main(){
   n=normalize(slope-vec3(impression.x,0.,impression.y));
   track=vec2(sat(dent*46.),sat(rim*178.));
 #endif
-  vec3 sand=duneMaterial(p,n,rd,shadow,day,dist,track);
+  // Loose sand can blow across the bed, but cannot climb exposed walls.
+  float sandWind=wind*(1.-smoothstep(.02,.38,rock))*smoothstep(.45,.76,normalize(slope).y);
+  vec3 sand=duneMaterial(p,n,rd,shadow,day,dist,track,sandWind);
   // Sandstone bands and exposed cliff faces.
   vec3 col=sand;
   vec3 dx=dFdx(point), dy=dFdy(point);
@@ -69,7 +71,7 @@ void main(){
   // Low wind-driven sheets of airborne sand.
   vec2 drift=p*vec2(.041,.29)-clockTime*vec2(.45,.18);
   float dust=smoothstep(.57,.86,clouds(drift+vec2(b*.23,a*.7)));
-  col=mix(col,vec3(1.,.72,.43),dust*wind*.12*smoothstep(1.,28.,dist));
+  col=mix(col,vec3(1.,.72,.43),dust*sandWind*.12*smoothstep(1.,28.,dist));
   float optical=dist*(.00132+.00041*wind)*exp(-max(0.,point.y)*.005);
   float fog=1.-exp(-optical);
   fog=mix(fog,1.,smoothstep(755.,1020.,dist));
