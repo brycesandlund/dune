@@ -1,5 +1,5 @@
 import type { Player } from './player.ts'
-import { HALF, N, STEP, clamp } from './terrain.ts'
+import { clamp } from './terrain.ts'
 
 // Accumulate actual descent on loose sand. A crest crossing or a jump
 // alone shouldn't set off a whole dune.
@@ -25,8 +25,7 @@ export function sandDescent(p: Player) {
   const speed = Math.hypot(p.vx, p.vz)
   if (p.free || p.airborne || speed < 0.5) return 0
   const g = p.ground
-  const cell = Math.round((p.x + HALF) / STEP) + N * Math.round((p.z + HALF) / STEP)
-  if (g.light[cell * 4 + 2] > 60) return 0
+  if (g.rockAt(p.x, p.z) > 60) return 0
   const dx = (0.5 * p.vx) / speed,
     dz = (0.5 * p.vz) / speed
   const slope = g.sample(p.x - dx, p.z - dz) - g.sample(p.x + dx, p.z + dz)

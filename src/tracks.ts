@@ -3,9 +3,10 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
-import { HALF, N, STEP, Terrain } from './terrain.ts'
+import { METRES, STEP, Terrain } from './terrain.ts'
 import { RIPPLE_RADIUS, Ripples } from './ripples.ts'
-import { TILE, solidRock } from './mesh.ts'
+import { tileId } from './stream.ts'
+import { solidRock } from './mesh.ts'
 import { type Surface, touches, combineOverlaps } from './impression.ts'
 import { exposureLife } from './sole.ts'
 import type { Contact, Change, Task } from './trail.ts'
@@ -17,7 +18,7 @@ interface Tile {
   patches: Map<number, Mesh>
 }
 
-const tileOrigin = (p: number) => Math.floor((p + HALF) / (STEP * TILE)) * TILE
+const tileOrigin = (p: number) => Math.floor(p / METRES) * METRES
 
 export class Tracks {
   private ripples: Ripples
@@ -25,7 +26,7 @@ export class Tracks {
   private nearby = new Map<Tile, number[]>()
   private centerX = Infinity
   private centerZ = Infinity
-  private tiles = new Map<number, Tile>()
+  private tiles = new Map<string, Tile>()
   private worker = new Worker(new URL('./trail.worker.ts', import.meta.url), { type: 'module' })
   private time = 0
   private sequence = 0
@@ -42,13 +43,25 @@ export class Tracks {
     this.worker.onmessage = ({ data }: MessageEvent<Change[]>) => this.apply(data)
     scene.onDisposeObservable.addOnce(() => this.worker.terminate())
   }
-  register(x: number, z: number, mesh: Mesh, base: Surface) {
-    this.tiles.set(x + z * N, { mesh, base, patches: new Map() })
+  register(id: string, mesh: Mesh, base: Surface) {
+    this.tiles.set(id, { mesh, base, patches: new Map() })
+  }
+  unregister(id: string) {
+    const tile = this.tiles.get(id)!
+    this.nearby.delete(tile)
+    this.dirty.delete(tile)
+    for (const mesh of tile.patches.values()) {
+      this.blended.delete(mesh)
+      mesh.dispose()
+    }
+    tile.mesh.dispose()
+    this.tiles.delete(id)
   }
   // Swap entire batches between frames so no holes open between neighbours.
   private apply(changes: Change[]) {
     for (const { tile: id, k, data } of changes) {
-      const tile = this.tiles.get(id)!
+      const tile = this.tiles.get(id)
+      if (!tile) continue
       this.dirty.add(tile)
       const old = tile.patches.get(k)
       if (old) {
@@ -77,6 +90,10 @@ export class Tracks {
   // boot patch, instanced ripple mesh, or distant terrain. Keep a guard
   // band so the vertex displacement is already zero at every outside edge.
   updateSurface(x: number, z: number) {
+    // A long relocation can put the camera over a tile still in transit.
+    // Defer the trail query until its faces can receive the worker reply.
+    const underfoot = this.tiles.get(tileId(tileOrigin(x), tileOrigin(z)))
+    if (!underfoot?.mesh.isEnabled()) return
     const margin = 1
     if ((x - this.centerX) ** 2 + (z - this.centerZ) ** 2 >= margin ** 2) {
       this.worker.postMessage({ time: this.time, center: { x, z } } satisfies Task)
@@ -85,9 +102,9 @@ export class Tracks {
       for (const tile of this.nearby.keys()) this.dirty.add(tile)
       this.nearby.clear()
       const r = RIPPLE_RADIUS + margin + STEP
-      for (let a = tileOrigin(x - r); a <= tileOrigin(x + r); a += TILE)
-        for (let b = tileOrigin(z - r); b <= tileOrigin(z + r); b += TILE) {
-          const tile = this.tiles.get(a + b * N)
+      for (let a = tileOrigin(x - r); a <= tileOrigin(x + r); a += METRES)
+        for (let b = tileOrigin(z - r); b <= tileOrigin(z + r); b += METRES) {
+          const tile = this.tiles.get(tileId(a, b))
           if (!tile) continue
           const { positions: p, indices: t } = tile.base
           const faces: number[] = []
@@ -97,7 +114,10 @@ export class Tracks {
               l = 3 * t[k + 2]
             const dx = (p[i] + p[j] + p[l]) / 3 - x
             const dz = (p[i + 2] + p[j + 2] + p[l + 2]) / 3 - z
-            if (dx * dx + dz * dz <= r * r && !solidRock(this.terrain.light, x + dx, z + dz))
+            if (
+              dx * dx + dz * dz <= r * r &&
+              !solidRock(this.terrain.light, x + dx - this.terrain.cx, z + dz - this.terrain.cz)
+            )
               faces.push(k)
           }
           this.nearby.set(tile, faces)
@@ -137,16 +157,14 @@ export class Tracks {
       return
     }
     const g = this.terrain
-    const i = Math.round((x + HALF) / STEP),
-      j = Math.round((z + HALF) / STEP)
-    if (g.light[(i + j * N) * 4 + 2] > 100) return
+    if (g.rockAt(x, z) > 100) return
     const dx = (g.sample(x + 0.07, z) - g.sample(x - 0.07, z)) / 0.14
     const dz = (g.sample(x, z + 0.07) - g.sample(x, z - 0.07)) / 0.14
     const faces: Contact[] = []
     // Pass only neighbouring triangles to the worker, never a copy of the world.
-    for (let a = tileOrigin(x - 3); a <= tileOrigin(x + 3); a += TILE)
-      for (let b = tileOrigin(z - 3); b <= tileOrigin(z + 3); b += TILE) {
-        const id = a + b * N,
+    for (let a = tileOrigin(x - 3); a <= tileOrigin(x + 3); a += METRES)
+      for (let b = tileOrigin(z - 3); b <= tileOrigin(z + 3); b += METRES) {
+        const id = tileId(a, b),
           tile = this.tiles.get(id)
         if (!tile) continue
         const base = tile.base,

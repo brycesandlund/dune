@@ -1,4 +1,4 @@
-import { Terrain, clamp, LIMIT, mix } from './terrain.ts'
+import { clamp, mix } from './terrain.ts'
 import { createEngine, createWorld } from './world.ts'
 import { renderSize, MAX_HEIGHT } from './resolution.ts'
 import { Player } from './player.ts'
@@ -32,8 +32,10 @@ async function main() {
   const engine = await createEngine(canvas)
   const params = new URLSearchParams(location.search)
   const seed = Number(params.get('seed') ?? 7109)
-  const terrain = new Terrain(Number.isSafeInteger(seed) ? seed : 7109)
-  const world = createWorld(engine, terrain)
+  const world = await createWorld(engine, Number.isSafeInteger(seed) ? seed : 7109)
+  const { terrain } = world
+  const diagnostics = params.has('stream')
+  let returning = false
   let player = new Player(terrain)
   let playing = false,
     started = false,
@@ -83,7 +85,7 @@ async function main() {
     audio.stepLevel = range('steps') / 100
     el('audio').classList.toggle('alternate', !volume)
     el('audio').ariaLabel = el('audio').title = volume ? 'Mute sound' : 'Enable sound'
-    stats.hidden = !slider('perf').checked
+    stats.hidden = !diagnostics && !slider('perf').checked
   }
   // A shared resolution link previews a preset without overwriting the
   // player's saved choice when they edit a different setting.
@@ -227,10 +229,11 @@ async function main() {
     if (e.target === panel && !(e.target as HTMLElement).matches(':hover')) panel.close()
   }
   el('spawn').onclick = () => {
-    player = new Player(terrain)
+    returning = true
+    el('enter').setAttribute('disabled', '')
     started = false
     world.tracks.clear()
-    el('enter').querySelector('span')!.textContent = 'Enter desert'
+    el('enter').querySelector('span')!.textContent = 'Returning…'
     el('paused').hidden = true
     panel.close()
   }
@@ -276,7 +279,7 @@ async function main() {
     }
   }
   function play() {
-    if (playing || panel.open || first) return
+    if (returning || playing || panel.open || first) return
     if (!touch) lock()
     audio.start()
     playing = true
@@ -395,9 +398,28 @@ async function main() {
       message('Screenshot saved', 1400)
     })
   }
-  let edge = false
+  let blocked = false
   function tick(dt: number) {
-    if (playing) {
+    const status = world.advance(returning ? 0 : player.x, returning ? 0 : player.z)
+    if (returning && status === 'ready') {
+      player = new Player(terrain)
+      returning = false
+      el('enter').removeAttribute('disabled')
+      el('enter').querySelector('span')!.textContent = 'Enter desert'
+    }
+    const waiting = status === 'waiting' || status === 'error'
+    if (waiting !== blocked) {
+      blocked = waiting
+      message(
+        status === 'error'
+          ? 'Terrain worker stopped. Reload to continue.'
+          : waiting
+            ? 'Loading terrain…'
+            : '',
+        60000,
+      )
+    }
+    if (playing && !waiting) {
       player.move(
         dt,
         keys,
@@ -407,9 +429,6 @@ async function main() {
         },
         range('motion') * 0.01,
       )
-      const far = Math.max(Math.abs(player.x), Math.abs(player.z)) > LIMIT - 2
-      if (!edge && far) message('Edge of the explored desert')
-      edge = far
     }
     const wind = range('wind') * 0.01
     audio.update(dt, wind, player)
@@ -461,6 +480,9 @@ async function main() {
         engine.getRenderWidth() + ' × ' + engine.getRenderHeight(),
         Math.round(count / elapsed) + ' fps',
         ((1000 * elapsed) / count).toFixed(1) + ' ms',
+        ...(diagnostics
+          ? [Math.round(player.x) + ', ' + Math.round(player.z) + ' m', world.stats()]
+          : []),
       ].join('   ·   ')
       count = elapsed = 0
     }

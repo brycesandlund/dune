@@ -33,8 +33,9 @@ import walkerSrc from './shaders/walker.glsl?raw'
 import groundSrc from './shaders/ground.glsl?raw'
 import moons from './shaders/moons.glsl?raw'
 import skySrc from './shaders/sky.glsl?raw'
-import { meshBuilder, TILE } from './mesh.ts'
-import { LANES, N, SIZE, STEP, Terrain, rand } from './terrain.ts'
+import { HORIZON } from './stream.ts'
+import { openTerrain, landscape } from './landscape.ts'
+import { LANES, N, STEP, rand } from './terrain.ts'
 
 export async function createEngine(canvas: HTMLCanvasElement) {
   if (!location.search.includes('webgl') && (await WebGPUEngine.IsSupportedAsync)) {
@@ -56,23 +57,10 @@ export async function createEngine(canvas: HTMLCanvasElement) {
   return new Engine(canvas, false, { audioEngine: false, stencil: false })
 }
 
-function landscape(scene: Scene, terrain: Terrain, shader: ShaderMaterial, tracks: Tracks) {
-  const build = meshBuilder(terrain)
-  for (let z = 0; z < SIZE; z += TILE)
-    for (let x = 0; x < SIZE; x += TILE) {
-      const tile = new Mesh('erg', scene)
-      const data = new VertexData()
-      const base = build(x, z)
-      tracks.register(x, z, tile, base)
-      Object.assign(data, base)
-      data.applyToMesh(tile)
-      tile.material = shader
-      tile.freezeWorldMatrix()
-    }
-}
-
-export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
+export async function createWorld(engine: Engine | WebGPUEngine, seed: number) {
   const scene = new Scene(engine)
+  const source = await openTerrain(scene, seed)
+  const { terrain } = source
   const camera = new FreeCamera('eyes', Vector3.Zero(), scene)
   camera.minZ = 0.05
   camera.maxZ = 4400
@@ -98,17 +86,21 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
     Texture.BILINEAR_SAMPLINGMODE,
   )
   light.wrapU = light.wrapV = Texture.CLAMP_ADDRESSMODE
-  const shadows = RawTexture.CreateRTexture(
-    terrain.shadows,
-    LANES,
-    N,
-    scene,
-    false,
-    false,
-    Texture.BILINEAR_SAMPLINGMODE,
-    Constants.TEXTURETYPE_UNSIGNED_BYTE,
-  )
-  shadows.wrapU = shadows.wrapV = Texture.CLAMP_ADDRESSMODE
+  const shadowMap = () =>
+    RawTexture.CreateRTexture(
+      terrain.shadows,
+      LANES,
+      N,
+      scene,
+      false,
+      false,
+      Texture.BILINEAR_SAMPLINGMODE,
+      Constants.TEXTURETYPE_UNSIGNED_BYTE,
+    )
+  let shadows = shadowMap(),
+    previous = shadowMap()
+  for (const map of [shadows, previous]) map.wrapU = map.wrapV = Texture.CLAMP_ADDRESSMODE
+  const shadowUniforms = ['grid', 'center', 'oldCenter', 'transition', 'joints']
   const sun = new Vector3(),
     screen = new Vector2()
   const waves = '#define RIPPLE_RADIUS ' + RIPPLE_RADIUS.toFixed(1) + '\n' + rippleSrc
@@ -117,6 +109,7 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
     const land = mode !== 'sky'
     const print = mode === 'prints'
     const defines = [
+      ...(land ? ['#define HORIZON ' + HORIZON.toFixed(1)] : []),
       ...(print ? ['#define PRINTS', '#define EXPOSURE_LIFE ' + exposureLife.toFixed(1)] : []),
       ...(print || mode === 'detail' ? ['#define DETAIL'] : []),
     ]
@@ -152,9 +145,9 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
           'wind',
           'clockTime',
           ...(print ? ['trailTime'] : []),
-          ...(land ? ['grid', 'joints'] : []),
+          ...(land ? shadowUniforms : []),
         ],
-        samplers: land ? ['grain', 'lightMap', 'shadows'] : ['grain'],
+        samplers: land ? ['grain', 'lightMap', 'shadows', 'oldShadows'] : ['grain'],
       },
     )
     mat.backFaceCulling = false
@@ -174,14 +167,12 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
     { vertexSource: clothingVertex, fragmentSource: shared + visibility + clothingFragment },
     {
       attributes: ['position', 'normal', 'color', 'uv', 'uv2'],
-      uniforms: ['world', 'worldViewProjection', 'pose', 'joints', 'eye', 'sun', 'screenSize', 'grid'],
-      samplers: ['grain', 'shadows'],
+      uniforms: ['world', 'worldViewProjection', 'pose', 'eye', 'sun', 'screenSize', ...shadowUniforms],
+      samplers: ['grain', 'shadows', 'oldShadows'],
     },
   )
   clothes.backFaceCulling = false
   clothes.setTexture('grain', grain)
-  clothes.setTexture('shadows', shadows)
-  clothes.setVector2('grid', new Vector2(N * STEP, N))
   body.material = clothes
   const drape = new Robe()
   const robe = new Mesh('robe', scene)
@@ -192,7 +183,7 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
   Object.assign(panel, drape)
   panel.applyToMesh(robe, true)
   robe.material = clothes
-  const dust = drift(scene, terrain)
+  const dust = drift(scene)
   const right = new Vector3()
   dust.setTexture('grain', grain)
   const sky = CreateBox('sky', { size: 3900 }, scene)
@@ -202,17 +193,46 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
   const ripples = shader('wind ripples', 'detail')
   const prints = shader('boot tracks', 'prints')
   const tracks = new Tracks(scene, terrain, prints, ripples)
-  for (const mat of [sand, ripples, prints]) {
-    mat.setTexture('lightMap', light)
-    mat.setTexture('shadows', shadows)
-    mat.setVector2('grid', new Vector2(N * STEP, N))
+  const lit = [sand, ripples, prints, clothes]
+  for (const mat of [sand, ripples, prints]) mat.setTexture('lightMap', light)
+  const center = new Vector2(),
+    oldCenter = new Vector2()
+  function bindMaps() {
+    for (const mat of lit) {
+      mat.setTexture('shadows', shadows)
+      mat.setTexture('oldShadows', previous)
+      mat.setVector2('grid', new Vector2(N * STEP, N))
+      mat.setVector2('center', center)
+      mat.setVector2('oldCenter', oldCenter)
+    }
   }
-  landscape(scene, terrain, sand, tracks)
+  bindMaps()
+  let angle = Math.PI / 18,
+    changed = -Infinity
+  const stream = landscape(scene, source, sand, dust, tracks, (batch) => {
+    oldCenter.copyFrom(center)
+    terrain.install(batch.field)
+    center.set(terrain.cx, terrain.cz)
+    if (batch.angle !== angle) terrain.illuminate(angle)
+    light.update(terrain.light)
+    ;[previous, shadows] = [shadows, previous]
+    shadows.update(terrain.shadows)
+    // At low sun a new distant blocker can cast into the overlap.
+    changed =
+      Math.hypot(center.x - oldCenter.x, center.y - oldCenter.y) < 300 ? performance.now() : -Infinity
+    bindMaps()
+  })
   function sunlight(degrees: number) {
     const a = (degrees * Math.PI) / 180
     sun.set(-1, Math.tan(a) * Math.sqrt(5), 2).normalize()
+    if (a === angle) return
+    angle = a
+    changed = -Infinity
     terrain.illuminate(a)
     shadows.update(terrain.shadows)
+  }
+  function advance(x: number, z: number) {
+    return stream.update(x, z, angle)
   }
   function animate(player: Player, clock: number, breath: number, windTime: number, wind: number) {
     body.setEnabled(!player.free)
@@ -250,7 +270,9 @@ export function createWorld(engine: Engine | WebGPUEngine, terrain: Terrain) {
       mat.setFloat('clockTime', time)
       mat.setFloat('wind', wind)
     }
+    const transition = Math.min(1, (performance.now() - changed) / 1000)
+    for (const mat of lit) mat.setFloat('transition', transition)
     scene.render()
   }
-  return { camera, scene, render, sunlight, tracks, animate }
+  return { camera, scene, render, sunlight, tracks, animate, terrain, advance, stats: stream.stats }
 }

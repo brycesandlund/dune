@@ -23,6 +23,7 @@ varying vec4 impression;
 uniform sampler2D grain;
 uniform sampler2D lightMap;
 uniform vec2 grid;
+uniform vec2 center;
 #include<windBed>
 #endif
 void main(){
@@ -63,7 +64,7 @@ void main(){
     // avoids a discontinuity at the end of every cycle.
     Ripples side=windBed(point.xz+vec2(-.84,.54)*.018);
     windShape.y=mix(side.phase-r.phase,side.second-r.second,r.blend)*detail/.018;
-    float rock=texture2D(lightMap,point.xz/grid.x+.5).b;
+    float rock=texture2D(lightMap,(point.xz-center)/grid.x+.5).b;
     float coverage=(1.-smoothstep(.02,.48,rock))*(1.-flattening(dent));
     point.y+=amplitude*profile(crests(r))*r.density*coverage*detail;
   }

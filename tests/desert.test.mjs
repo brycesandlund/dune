@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Terrain, LIMIT, STEP, N, HALF } from '../src/terrain.ts'
+import { Terrain, STEP, N, HALF } from '../src/terrain.ts'
 import { Player } from '../src/player.ts'
 
 const ground = new Terrain()
@@ -57,11 +57,11 @@ test('movement at different refresh rates and sprinting', () => {
   assert.ok(c.z - b.z > 5)
 })
 
-test('free camera respects map boundaries and returns to the surface', () => {
+test('free camera crosses the former map boundary and returns to the surface', () => {
   const p = new Player(ground)
   p.toggleFlight()
   travel(p, ['KeyW', 'ShiftLeft', 'Space'], 20, 60, () => assert.fail('footsteps during flight'))
-  assert.equal(p.z, LIMIT)
+  assert.ok(p.z > 960)
   assert.ok(p.y <= 210)
   p.toggleFlight()
   assert.equal(p.y, ground.sample(p.x, p.z))

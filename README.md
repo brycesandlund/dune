@@ -32,9 +32,19 @@ Settings shows the internal render dimensions directly under the resolution labe
 
 Enable the performance overlay to read the actual internal size and frame timing. The idle menu limits frames to save power when the overlay is off. Use **Return to start** to get back to the original ridge.
 
+## Test terrain streaming
+
+Open `/?stream&res=2160` for the 4K test view, or `/?stream` to keep the selected resolution. The overlay shows player X and Z in metres, the steady tile count, completed shifts and the latest background load time, including GPU staging. This last number spans multiple frames. Use the frame timing next to FPS to spot stalls.
+
+1. Enter the desert, press F and hold Shift + W. Use Space to gain altitude. The old wall at Z = 660 m should pass after about 13 seconds at full speed. Fly past Z = 1400 m to evict the starting tile. Watch for holes at the horizon, shifting shadows and seams across crests.
+2. Press F to land, walk on sand and jump. Set wind to zero and revisit your trail in the same run after flying away. Prints should return in place. **Return to start** deliberately clears the trail and reloads the original ridge.
+3. Repeat with `/?stream&webgl` to exercise WebGL 2. Test diagonal motion, reversals and changing sun elevation during a load.
+
 ## World and renderer
 
-- `src/terrain.ts` generates the 1.92 km square landscape using a deterministic noise table. The playable interior measures 1.32 km on each side. Use `/?seed=42` to try a different dune field. The default seed is 7109.
+- `src/terrain.ts` generates deterministic dunes, rock groups and rubble in world coordinates. The starting massifs retain their authored layout. Try `/?seed=42` for a different world. The default seed is 7109.
+- `src/terrain.worker.ts` and `src/stream.ts` move a 2.32 km square height field around the player, including a 40 m border for sampling. Each shift copies the overlap, fills the exposed strips, recomputes lighting and builds meshes and wind wisps for incoming 160 m tiles. The renderer keeps 184 active ground tiles. A one-axis shift replaces 14. Nearby sand keeps its original refinement.
+- `src/landscape.ts` stages GPU uploads across frames. Once ready, the new meshes, collision and lighting switch together and outgoing meshes are disposed. The old and new shadow maps blend for one second on local moves. If generation falls too far behind, travel pauses until the ground is ready. The former fixed wall is gone. Precision of fine details will eventually degrade very far from the origin because rendering uses 32-bit coordinates.
 - `src/world.ts` sets up Babylon.js and loads its shader compilers locally. WebGPU uses 4× multisample antialiasing by default. Use `/?noaa` to save GPU memory. Use `/?webgl` to test WebGL 2. Serve from localhost or HTTPS for WebGPU.
 - `src/mesh.ts` refines curved crests from 1.25 m spacing to 31.25 cm and stitches the surrounding terrain to those finer edges.
 - `src/ripples.ts` refines nearby sand on a grid of about 2 cm using instanced triangles. The wind field in `src/shaders/ripples.glsl` drives both surface height and lighting. Displacement is strongest within 6 m of the eye and fades to filtered shading at 11 m. Boot impressions share the same edges and compress the ridges. This fine relief leaves the collision surface and camera motion unchanged.
@@ -54,4 +64,4 @@ npm run build
 npm run preview
 ```
 
-Tests cover terrain generation, ripple geometry and transitions, shadow response and alignment, boot deformation and seams, track expiration, movement, footfalls, camera limits and resolution. The build type-checks the TypeScript and emits the static application in `dist/`. Open the preview URL and verify entry, mouse capture, movement, pause, free camera and screenshot capture on the target GPU.
+Tests cover terrain streaming, bounded tile coverage, repeat visits, ripple geometry and transitions, shadow response and alignment, boot deformation and seams, track expiration, movement, footfalls, camera limits and resolution. The build type-checks the TypeScript and emits the static application in `dist/`. Open the preview URL and verify entry, mouse capture, movement, pause, free camera and screenshot capture on the target GPU.

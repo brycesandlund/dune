@@ -1,7 +1,7 @@
 import { patch, type Surface } from './impression.ts'
 import { Stamp, exposureLife } from './sole.ts'
 
-export type Face = { tile: number; k: number }
+export type Face = { tile: string; k: number }
 export type Contact = Face & { surface: Surface }
 export type Change = Face & { data: ReturnType<typeof patch> | null }
 type Footfall = { args: ConstructorParameters<typeof Stamp>; faces: Contact[] }
@@ -20,14 +20,14 @@ interface Region extends Contact {
 export class Trail {
   private live = new Map<Footfall, Stamp>()
   private distant = new Set<Footfall>()
-  private regions = new Map<number, Region>()
+  private regions = new Map<string, Region>()
   update({ step, time, center, clear }: Task) {
     const changed = new Set<Region>()
     const activate = (contact: Footfall) => {
       const mark = new Stamp(...contact.args)
       this.live.set(contact, mark)
       for (const face of contact.faces) {
-        const key = face.tile * 1e7 + face.k
+        const key = face.tile + ':' + face.k
         let region = this.regions.get(key)
         if (!region) {
           region = { ...face, marks: [] }

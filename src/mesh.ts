@@ -1,6 +1,6 @@
-import { HALF, N, SIZE, STEP, Terrain } from './terrain.ts'
+import { HALF, N, SIZE, STEP, TILE, Terrain } from './terrain.ts'
 
-export const TILE = 128
+export { TILE } from './terrain.ts'
 const F = 4,
   span = TILE * F + 1,
   fine = STEP / F
@@ -50,7 +50,10 @@ export function meshBuilder(terrain: Terrain) {
     function sample(x: number, z: number) {
       const k = (z + 1) * (span + 2) + x + 1
       if (Number.isNaN(heights[k]))
-        heights[k] = terrain.sand(x0 * STEP - HALF + x * fine, z0 * STEP - HALF + z * fine)
+        heights[k] = terrain.sand(
+          terrain.cx + x0 * STEP - HALF + x * fine,
+          terrain.cz + z0 * STEP - HALF + z * fine,
+        )
       return heights[k]
     }
     function vertex(x: number, z: number) {
@@ -59,8 +62,8 @@ export function meshBuilder(terrain: Terrain) {
       const id = count++,
         v = 3 * id
       ids[offset] = id
-      pos[v] = x0 * STEP - HALF + x * fine
-      pos[v + 2] = z0 * STEP - HALF + z * fine
+      pos[v] = terrain.cx + x0 * STEP - HALF + x * fine
+      pos[v + 2] = terrain.cz + z0 * STEP - HALF + z * fine
       const i = x0 + x / F,
         j = z0 + z / F,
         k = j * N + i,

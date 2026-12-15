@@ -4,7 +4,7 @@ import { DuneSong, sandDescent } from '../src/sound.ts'
 import { Player } from '../src/player.ts'
 
 test('only steep downhill travel on sand drives the song', () => {
-  const p = new Player({ sample: (_, z) => -0.5 * z, light: {} })
+  const p = new Player({ sample: (_, z) => -0.5 * z, rockAt: () => 0 })
   p.vz = 3
   assert.equal(sandDescent(p), 1.5)
   p.airborne = true
@@ -13,7 +13,7 @@ test('only steep downhill travel on sand drives the song', () => {
   p.vz = -3
   assert.equal(sandDescent(p), 0)
   p.vz = 3
-  p.ground.light = new Proxy({}, { get: () => 255 })
+  p.ground.rockAt = () => 255
   assert.equal(sandDescent(p), 0)
 })
 test('a sustained slide rings out once and fades even if descent continues', () => {

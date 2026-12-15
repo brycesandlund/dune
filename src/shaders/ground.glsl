@@ -49,7 +49,7 @@ void main(){
   float dist=length(point-eye);
   vec2 p=point.xz;
   vec3 n=normalize(slope);
-  vec3 field=texture2D(lightMap,p/grid.x+.5).rgb;
+  vec3 field=texture2D(lightMap,(p-center)/grid.x+.5).rgb;
   float shadow=visibility(p), rock=field.b;
   // Steep cliff edges can cross the interpolated sand/stone mask.
   rock=max(rock,1.-smoothstep(.38,.64,n.y));
@@ -96,8 +96,7 @@ void main(){
   col=mix(col,vec3(1.,.72,.43),dust*sandWind*.12*smoothstep(1.,28.,dist));
   float optical=dist*(.00132+.00041*wind)*exp(-max(0.,point.y)*.005);
   float fog=1.-exp(-optical);
-  fog=mix(fog,1.,smoothstep(755.,1020.,dist));
-  fog=max(fog,smoothstep(743.,957.,max(abs(p.x),abs(p.y))));
+  fog=mix(fog,1.,smoothstep(755.,HORIZON,dist));
   col=mix(col,air(rd),fog);
   gl_FragColor=vec4(finish(col,rd),1.);
 }

@@ -1,5 +1,5 @@
 import { footfall } from './gait.ts'
-import { Terrain, LIMIT, clamp, mix } from './terrain.ts'
+import { Terrain, clamp, mix } from './terrain.ts'
 
 // Side zero denotes a single landing impact centred between both boots.
 export type Step = (x: number, z: number, yaw: number, side: number, speed: number) => void
@@ -86,8 +86,8 @@ export class Player {
     }
     const oldX = this.x,
       oldZ = this.z
-    const x = clamp(this.x + dx, -LIMIT, LIMIT),
-      z = clamp(this.z + dz, -LIMIT, LIMIT)
+    const x = this.x + dx,
+      z = this.z + dz
     const length = Math.hypot(x - this.x, z - this.z)
     this.x = x
     this.z = z
