@@ -88,26 +88,39 @@ async function main() {
   // A shared resolution link previews a preset without overwriting the
   // player's saved choice when they edit a different setting.
   let preferredSize = res.value
-  function save() {
+  const storageKey = 'sirocco-1'
+  function readPreferences(): unknown[] {
+    const raw = localStorage.getItem(storageKey)
+    if (!raw) return []
     try {
-      localStorage.setItem(
-        'sirocco-1',
-        JSON.stringify(
-          pref.map((input) =>
-            input === res
-              ? preferredSize
-              : input.type === 'checkbox'
-                ? slider(input.id).checked
-                : input.value,
-          ),
-        ),
-      )
+      const values = JSON.parse(raw)
+      return Array.isArray(values) ? values : []
     } catch {
-      /* storage can be disabled in private windows */
+      return []
+    }
+  }
+  // Merge each control with the latest saved values. Another tab can
+  // have changed the sun since this tab last loaded its settings.
+  function save(changed?: (typeof pref)[number]) {
+    try {
+      const saved = changed ? readPreferences() : []
+      pref.forEach((input, i) => {
+        if (changed && changed !== input) return
+        saved[i] =
+          input === res
+            ? preferredSize
+            : input.type === 'checkbox'
+              ? slider(input.id).checked
+              : input.value
+      })
+      localStorage.setItem(storageKey, JSON.stringify(saved))
+      el('storageWarning').hidden = true
+    } catch {
+      el('storageWarning').hidden = false
     }
   }
   try {
-    const saved = JSON.parse(localStorage.getItem('sirocco-1') || '[]')
+    const saved = readPreferences()
     pref.forEach((field, i) => {
       if (typeof saved[i] === 'string' && field.type !== 'checkbox') field.value = saved[i]
       if (field.type === 'checkbox') slider(field.id).checked = saved[i] === true
@@ -132,8 +145,40 @@ async function main() {
       if (input === res) selectSize()
       if (input.id === 'volume' || input.id === 'wind') audio.start()
       refresh()
-      save()
+      save(input)
     }
+  // Own the pointer gesture so a native range cancellation cannot undo
+  // the last preview. Leave keyboard and accessibility input native.
+  const sunControl = slider('sun')
+  let sunPointer: number | null = null
+  function previewSun(e: PointerEvent) {
+    const rect = sunControl.getBoundingClientRect()
+    const radius = 8
+    const fraction = clamp((e.clientX - rect.left - radius) / (rect.width - 2 * radius))
+    const value = Math.round(mix(Number(sunControl.min), Number(sunControl.max), fraction))
+    if (value === sunControl.valueAsNumber) return
+    sunControl.valueAsNumber = value
+    sunControl.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  sunControl.onpointerdown = (e) => {
+    if (e.button !== 0 || !e.isPrimary || sunPointer !== null) return
+    e.preventDefault()
+    sunControl.focus({ preventScroll: true })
+    sunControl.setPointerCapture(e.pointerId)
+    sunPointer = e.pointerId
+    previewSun(e)
+  }
+  sunControl.onpointermove = (e) => {
+    if (e.pointerId === sunPointer && e.buttons & 1) previewSun(e)
+  }
+  function commitSun(e: PointerEvent) {
+    if (e.pointerId !== sunPointer) return
+    sunPointer = null
+    save(sunControl)
+  }
+  sunControl.onpointerup = commitSun
+  sunControl.onpointercancel = commitSun
+  sunControl.onlostpointercapture = commitSun
   el('defaults').onclick = () => {
     pref.forEach((field, i) => (field.value = defaults[i]))
     slider('perf').checked = false
@@ -143,6 +188,24 @@ async function main() {
   }
   refresh()
   resize()
+  function syncSun() {
+    if (sunPointer !== null) return
+    try {
+      const saved = readPreferences()[pref.indexOf(slider('sun'))]
+      if (typeof saved === 'string' && saved !== slider('sun').value) {
+        slider('sun').value = saved
+        refresh()
+      }
+    } catch {
+      el('storageWarning').hidden = false
+    }
+  }
+  addEventListener('storage', (event) => {
+    if (event.key === storageKey) syncSun()
+  })
+  addEventListener('pageshow', (event) => {
+    if (event.persisted) syncSun()
+  })
   function openTab(settings: boolean) {
     el('settings').hidden = !settings
     el('controls').hidden = settings
@@ -166,7 +229,7 @@ async function main() {
   el('audio').onclick = () => {
     slider('volume').value = String(range('volume') ? 0 : unmuted)
     refresh()
-    save()
+    save(slider('volume'))
     if (range('volume')) audio.start()
     if (playing) message(range('volume') ? 'Sound on' : 'Sound off', 1300)
   }

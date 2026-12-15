@@ -305,6 +305,9 @@ input {
   accent-color: #ffd394;
   cursor: pointer;
 }
+#sun {
+  touch-action: none;
+}
 input[type='checkbox'] {
   width: 18px;
   height: 18px;
@@ -456,7 +459,7 @@ p {
   letter-spacing: 0.04em;
   color: #f6c389;
 }
-#settings label:first-child {
+#settings label:first-of-type {
   height: 61px;
 }
 @media (max-height: 720px) {
