@@ -1,3 +1,4 @@
+import type { Light } from './shadow.ts'
 import type { Scene } from '@babylonjs/core/scene'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -6,13 +7,13 @@ import type { Tracks } from './tracks.ts'
 import { Terrain } from './terrain.ts'
 import { type Batch, type Request, type TileData, GUARD, nextCenter } from './stream.ts'
 
-export async function openTerrain(scene: Scene, seed: number, cx: number, cz: number) {
+export async function openTerrain(scene: Scene, seed: number, cx: number, cz: number, light: Light) {
   const worker = new Worker(new URL('./terrain.worker.ts', import.meta.url), { type: 'module' })
   scene.onDisposeObservable.addOnce(() => worker.terminate())
   const initial = await new Promise<Batch>((resolve, reject) => {
     worker.onmessage = (e) => resolve(e.data)
     worker.onerror = reject
-    worker.postMessage({ seed, cx, cz, angle: Math.PI / 18 } satisfies Request)
+    worker.postMessage({ seed, cx, cz, light } satisfies Request)
   })
   const terrain = new Terrain(seed, initial.field)
   return { worker, terrain, tiles: initial.added }
@@ -25,6 +26,7 @@ export function landscape(
   drift: ShaderMaterial,
   tracks: Tracks,
   commit: (batch: Batch) => void,
+  relit: (light: Light, shadows: Uint8Array) => void,
 ) {
   const { worker, terrain } = source
   const dust = new Map<string, Mesh>()
@@ -64,7 +66,18 @@ export function landscape(
   const count = source.tiles.length
   for (const tile of source.tiles) upload(tile)
   source.tiles.length = 0
-  worker.onmessage = ({ data }: MessageEvent<Batch>) => {
+  let lighting = false
+  let spare = new Uint8Array(terrain.shadows.length)
+  worker.onmessage = ({
+    data,
+  }: MessageEvent<Batch | { light: Light; shadows: Uint8Array<ArrayBuffer> }>) => {
+    if ('shadows' in data) {
+      lighting = false
+      // The reply always precedes a later terrain shift on the same worker.
+      spare = terrain.shadows as Uint8Array<ArrayBuffer>
+      relit(data.light, data.shadows)
+      return
+    }
     pending = data
   }
   worker.onerror = () => {
@@ -73,7 +86,7 @@ export function landscape(
 
   // One request at a time. Keep drawing the old window while the worker
   // runs, then amortize GPU uploads before switching all terrain consumers.
-  function update(x: number, z: number, angle: number) {
+  function update(x: number, z: number, light: Light, updateLight: boolean) {
     if (pending) {
       const deadline = performance.now() + 2
       do {
@@ -101,7 +114,10 @@ export function landscape(
     if (!busy && (cx !== terrain.cx || cz !== terrain.cz)) {
       started = performance.now()
       busy = true
-      worker.postMessage({ seed: terrain.seed, cx, cz, angle } satisfies Request)
+      worker.postMessage({ seed: terrain.seed, cx, cz, light } satisfies Request)
+    } else if (!busy && !lighting && updateLight) {
+      lighting = true
+      worker.postMessage({ light, shadows: spare }, [spare.buffer])
     }
     // Under severe throttling wait before reaching the visible edge.
     if (Math.max(Math.abs(x - terrain.cx), Math.abs(z - terrain.cz)) >= GUARD) return 'waiting'

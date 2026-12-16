@@ -1,6 +1,6 @@
 # Sirocco • The Great Erg
 
-A first-person audiovisual desert prototype for desktop browsers. Walk a wind-swept ridge at sunset, descend into the lee of a dune, and explore the sandstone towers. This first milestone has no objectives, death or save system. The browser stores only preferences.
+A first-person desert survival prototype for desktop browsers. Water is the sole survival resource. A day is one hour of active play with the sun above the horizon for 30 minutes. New runs start six minutes before sunset. Esc, losing focus and closing the game stop the clock.
 
 ## Play locally
 
@@ -21,20 +21,37 @@ Open the local URL printed by Vite. Choose **Enter desert** to start the soundsc
 | Space | Jump |
 | C | Crouch |
 | Esc | Pause and release the mouse |
-| F | Toggle free camera |
+| E | Recover water and a thermometer at a survey post |
+| Hold T | Read the thermometer once recovered |
+| F | Toggle free camera in test worlds |
 | Space / C | Rise / descend in free camera |
 | P | Download a PNG at the current internal resolution |
 | M | Mute / unmute |
 
-**Settings** changes sun elevation, wind intensity, sound, look speed, head motion and rendering resolution. Footsteps have their own gain control, initially 50% of the original level.
+**Settings** changes wind intensity, sound, look speed, head motion and rendering resolution. Footsteps have their own gain control, initially 50% of the original level.
 
 Settings shows the internal render dimensions directly under the resolution label. Auto starts at the window’s backing resolution and adapts to performance. Native tracks the window without frame-based scaling. At 16:9 the 4K, 5K, 6K and 8K presets render 3840 × 2160, 5120 × 2880, 6144 × 3456 and 7680 × 4320. All modes preserve the view and respect the device texture limit and a total pixel budget equivalent to 8K. A larger render than the window is downsampled for display. Open `/?res=4320` to preview 8K without changing the saved resolution.
 
-Enable the performance overlay to read the actual internal size and frame timing. The idle menu limits frames to save power when the overlay is off. Use **Return to start** to get back to the original ridge.
+Enable the performance overlay to read the actual internal size and frame timing. The idle menu limits frames to save power when the overlay is off. Latitude and longitude are shown only in the pause menu.
+
+## Survival and saving
+
+The silhouette at the bottom left drains from the head down. Travel in shade or at night and avoid unnecessary sprinting and jumping. Air temperature peaks after noon and cools until just before sunrise. Direct exposure is sampled from the moving terrain shadow field. Dehydration changes breathing, adds a heartbeat and darkens peripheral vision. The last 15% also reduces sprint speed. Emptying the reserve ends the run.
+
+Orange flags mark survey posts. Each post gives up to 35 percentage points of water once per run. The first also grants a thermometer. Hold T or tap the silhouette on touch devices for the air temperature and trend. Depleted posts stay in place with the beacon off and flag removed.
+
+The normal URL uses a same-origin anonymous session. Both Vite dev and preview mount `/api/run` and store the latest run in SQLite at `~/.sirocco-runs.sqlite` by default. Set `ERG_DB` to override the path. The HttpOnly cookie identifies the session. Restoring a copy of the cookie retrieves the latest state, including death. Losing the cookie loses access. The client checkpoints every five active seconds, on pickup and on pause. A crash or lost connection can lose unsaved progress. Use one tab per run. Position, view, water, world seed, local time, lunar date and used posts persist. Motion and footprints reset on reload.
+
+The server rejects stale checkpoints, unauthorized water increases and writes to retired runs. Movement and survival are still simulated by the client. This is a local prototype, not a cheat-proof multiplayer service. Hosting the static files alone only supports unsaved test worlds. A deployment needs the same-origin API and persistent storage.
+
+## Test worlds
+
+Adding `?stream`, `?seed=7109` or a region opens an isolated, unsaved world. These worlds enable free flight, **Return to start** and a time slider in Settings. Add `&hour=0&calendar=4` for a two-moon midnight or `&water=4` for dehydration. Hours use a 24-hour dial and calendar is the starting orbital day. The stream overlay includes air temperature, direct exposure, water use per minute and the illuminated percentage of each moon. Free flight suspends water loss.
+
 
 ## Visit the new terrain
 
-These links start on foot in the same streamed world. They use the default seed 7109. **Return to start** goes back to the opening ridge. Add `&stream` for a readout of the ground under the camera. A spice percentage is a relative concentration from the terrain generator.
+These links start on foot in the same streamed world. They use test seed 7109. **Return to start** goes back to the opening ridge. Add `&stream` for a readout of the ground under the camera. A spice percentage is a relative concentration from the terrain generator.
 
 | Visit | What to try |
 | --- | --- |
@@ -48,7 +65,7 @@ The starting ridge overlooks the rich pan to the left of the sun-facing route. T
 
 The design draws on [Herbert’s glossary](https://andrejjh.github.io/duneToI.html) for the scale of a crawler and the impact sound of compacted drum sand. The [crossing in Book II](https://www.sparknotes.com/lit/dune/section6/) informs the contrast between rock refuges and exposed sand. [Mining in worm habitat](https://en.wikipedia.org/wiki/Sandworm_%28Dune%29) motivates the overlap between mineral deposits and deep sand.
 
-`Terrain.conditions(x, z)` samples the loaded terrain for rock, flatness, spice, worm habitat strength, a territory flag and drum-sand intensity. A continuous field approximates sand depth across kilometres. Large massifs reduce that depth around their buried shoulders, while exposed rock excludes habitat. Rich basins have deep sand under their floors. Locally compacted patches can ring underfoot. The 135 m shelf reach, habitat threshold, compaction profile and colour treatment are game design choices. No danger or damage is active.
+`Terrain.conditions(x, z)` samples the loaded terrain for rock, flatness, spice, worm habitat strength, a territory flag and drum-sand intensity. A continuous field approximates sand depth across kilometres. Large massifs reduce that depth around their buried shoulders, while exposed rock excludes habitat. Rich basins have deep sand under their floors. Locally compacted patches can ring underfoot. The 135 m shelf reach, habitat threshold, compaction profile and colour treatment are game design choices. Worm activity is still environmental.
 
 ## Test terrain streaming
 
@@ -56,17 +73,17 @@ Open `/?stream&res=2160` for the 4K test view, or `/?stream` to keep the selecte
 
 1. Enter the desert, press F and hold Shift + W. Use Space to gain altitude. The old wall at Z = 660 m should pass after about 13 seconds at full speed. Fly past Z = 1400 m to evict the starting tile. Watch for holes at the horizon, shifting shadows and seams across crests.
 2. Press F to land, walk on sand and jump. Set wind to zero and revisit your trail in the same run after flying away. Prints should return in place. **Return to start** deliberately clears the trail and reloads the original ridge.
-3. Repeat with `/?stream&webgl` to exercise WebGL 2. Test diagonal motion, reversals and changing sun elevation during a load.
+3. Repeat with `/?stream&webgl` to exercise WebGL 2. Test diagonal motion, reversals and changing the time of day during a load.
 
 ## World and renderer
 
-- `src/terrain.ts` generates deterministic dunes, rock groups and rubble in world coordinates. The starting massifs retain their authored layout. Try `/?seed=42` for a different world. The default seed is 7109.
+- `src/terrain.ts` generates deterministic dunes, rock groups and rubble in world coordinates. The starting massifs retain their authored layout. Try `/?seed=42` for a different world. The default test seed is 7109.
 - `src/terrain.worker.ts` and `src/stream.ts` move a 2.32 km square height field around the player, including a 40 m border for sampling. Each shift copies the overlap, fills the exposed strips, recomputes lighting and builds meshes and wind wisps for incoming 160 m tiles. The renderer keeps 184 active ground tiles. A one-axis shift replaces 14. Nearby sand keeps its original refinement.
 - `src/landscape.ts` stages GPU uploads across frames. Once ready, the new meshes, collision and lighting switch together and outgoing meshes are disposed. The old and new shadow maps blend for one second on local moves. If generation falls too far behind, travel pauses until the ground is ready. The former fixed wall is gone. Precision of fine details will eventually degrade very far from the origin because rendering uses 32-bit coordinates.
 - `src/world.ts` sets up Babylon.js and loads its shader compilers locally. WebGPU uses 4× multisample antialiasing by default. Use `/?noaa` to save GPU memory. Use `/?webgl` to test WebGL 2. Serve from localhost or HTTPS for WebGPU.
 - `src/mesh.ts` refines curved crests from 1.25 m spacing to 31.25 cm and stitches the surrounding terrain to those finer edges.
 - `src/ripples.ts` refines nearby sand on a grid of about 2 cm using instanced triangles. The wind field in `src/shaders/ripples.glsl` drives both surface height and lighting. Displacement is strongest within 6 m of the eye and fades to filtered shading at 11 m. Boot impressions share the same edges and compress the ridges. This fine relief leaves the collision surface and camera motion unchanged.
-- `src/shaders` handles sand, rock, atmospheric light and airborne dust. `src/shaders/moons.glsl` shades two fixed moons with cratered terrain, sunlight and reflected light. Changing the sun elevation changes the direction of both crescents. Terrain shadows follow half-cell rays in light space. The penumbra widens with caster distance, and cubic filtering smooths the receivers. The sun has a fixed azimuth. Heat distortion and blowing sand are visual approximations.
+- `src/shaders` handles sand, rock, atmospheric light and airborne dust. `src/shaders/moons.glsl` shades two orbiting moons with cratered terrain, sunlight and reflected light. The procedural star field rotates around the celestial pole. Terrain shadows follow half-cell rays in light space. The penumbra widens with caster distance, and cubic filtering smooths the receivers. The worker sweeps along the dominant light axis and blends between successive projections. Heat distortion and blowing sand are visual approximations.
 - `src/player.ts` uses the terrain height field for traversal. The free camera is a development tool. It can bypass steep slopes. Look down to see your clothes and boots. Free camera hides the body and its shadow.
 - `src/outfit.ts` builds the layered sleeves, leggings, gloves and boots. `src/robe.ts` drapes an ankle-length linen robe and open mantle over both legs. The folds follow the knees and respond to wind. The hem uses a simple collision check against each shin. `src/pose.ts` poses the limbs against the ground and supplies the same joints to the shadow shaders. `src/gait.ts` supplies foot positions for the boots and sand impressions.
 - `src/shaders/shared.glsl` grades the landscape, sky, drifting dust and clothing together. The sun elevation still drives direct and ambient light.
@@ -82,4 +99,4 @@ npm run build
 npm run preview
 ```
 
-Tests cover basin clearances, mineral drift, drum sand, terrain streaming, bounded tile coverage, repeat visits, ripple geometry and transitions, shadow response and alignment, boot deformation and seams, track expiration, movement, footfalls, camera limits and resolution. The build type-checks the TypeScript and emits the static application in `dist/`. Open the preview URL and verify entry, mouse capture, movement, pause, free camera and screenshot capture on the target GPU.
+Tests cover basin clearances, mineral drift, drum sand, terrain streaming, bounded tile coverage, repeat visits, ripple geometry and transitions, shadow response and alignment, boot deformation and seams, track expiration, movement, footfalls, camera limits and resolution. Tests also integrate a full day, check temperature and hydration, and exercise anonymous saves, pickups and permadeath. The build type-checks the TypeScript and emits the browser application in `dist/`. Open the preview URL and verify entry, mouse capture, movement, pause, free camera and screenshot capture on the target GPU.

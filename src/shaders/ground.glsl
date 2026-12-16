@@ -1,5 +1,21 @@
 varying vec3 slope;
 uniform sampler2D lightMap;
+uniform vec3 stationPoint;
+// Project the pole and survey case in the dominant light's tangent plane.
+float postShade(vec3 p){
+  if(dot(p,p)>900.)return 0.;
+  vec3 right=normalize(vec3(sun.z,0.,-sun.x));
+  vec3 up=cross(sun,right);
+  vec2 q=vec2(dot(p,right),dot(p,up));
+  float depth=-dot(p,sun);
+  float softness=.012+.021*max(0.,depth);
+  float pole=limb(q,vec2(0.,-.2),vec2(0.,2.65*up.y),.043);
+  vec3 mid=vec3(0.,.26,-.19);
+  vec2 rect=abs(q-vec2(dot(mid,right),dot(mid,up)));
+  vec2 box=rect-vec2(dot(abs(right.xz),vec2(.43,.24)),dot(abs(up),vec3(.43,.29,.24)));
+  float d=min(pole,max(box.x,box.y));
+  return (1.-smoothstep(-softness,softness,d))*smoothstep(-.27,.03,depth)*(1.-smoothstep(20.,29.,depth));
+}
 #ifdef PRINTS
 varying vec4 impression;
 #endif
@@ -53,8 +69,8 @@ void main(){
   float shadow=visibility(p), rock=field.b;
   // Steep cliff edges can cross the interpolated sand/stone mask.
   rock=max(rock,1.-smoothstep(.38,.64,n.y));
-  shadow*=1.-silhouette(point);
-  float day=smoothstep(.06,.58,sun.y);
+  shadow*=skyLight.z*(1.-silhouette(point))*(1.-postShade(point-stationPoint));
+  float day=smoothstep(.06,.58,solar.y);
   float a=noise(p*.22), b=noise(p*.67);
   vec2 track=vec2(0.);
 #ifdef PRINTS
@@ -64,7 +80,9 @@ void main(){
   float dent=max(0.,-impression.w);
   float rim=max(0.,impression.w);
   float obstruction=smoothstep(.0,.135,impression.z)*(1.-smoothstep(-.09,.16,incidence-impression.z));
-  shadow*=1.-.67*obstruction;
+  // The cached tread horizon faces the original western bearing.
+  // Defer to the live relief normal when the light is off that axis.
+  shadow*=1.-.67*obstruction*smoothstep(.71,.98,dot(normalize(sun.xz),vec2(-.447214,.894427)));
   n=normalize(slope-vec3(impression.x,0.,impression.y));
   track=vec2(sat(dent*46.),sat(rim*178.));
 #endif
@@ -80,6 +98,8 @@ void main(){
     col=mix(sand,stone,smoothstep(.18,.94,rock));
   }
   col*=1.-.48*field.g;
+  vec3 gapToCase=abs(point-stationPoint+vec3(0.,0.,.19))-vec3(.426,.32,.21);
+  col*=.58+.42*smoothstep(.0,.18,max(max(gapToCase.x,gapToCase.z),gapToCase.y));
   // Local contact persists in open shade and lifts away with each boot.
   if(joints[0].w>.5 && dist<3.5){
     for(int i=5;i<=12;i+=7){
@@ -97,6 +117,6 @@ void main(){
   float optical=dist*(.00132+.00041*wind)*exp(-max(0.,point.y)*.005);
   float fog=1.-exp(-optical);
   fog=mix(fog,1.,smoothstep(755.,HORIZON,dist));
-  col=mix(col,air(rd),fog);
+  col=mix(surfaceLight(col),air(rd),fog);
   gl_FragColor=vec4(finish(col,rd),1.);
 }

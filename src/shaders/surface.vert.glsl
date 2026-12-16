@@ -3,6 +3,7 @@ attribute vec3 position;
 uniform mat4 worldViewProjection;
 uniform vec3 eye;
 uniform float clockTime;
+uniform float heat;
 varying vec3 point;
 varying vec3 slope;
 #ifdef INSTANCES
@@ -71,5 +72,5 @@ void main(){
 #endif
   gl_Position=worldViewProjection*vec4(point,1.);
   float haze=smoothstep(85.,470.,gl_Position.w);
-  gl_Position.y+=gl_Position.w*.00032*haze*sin(.62*point.x+clockTime*4.5+sin(point.z*.24-clockTime*1.75));
+  gl_Position.y+=gl_Position.w*.00032*heat*haze*sin(.62*point.x+clockTime*4.5+sin(point.z*.24-clockTime*1.75));
 }

@@ -1,3 +1,4 @@
+import type { Light } from './shadow.ts'
 import {
   DEEP,
   substrate,
@@ -26,7 +27,7 @@ export const SIZE = 2 * (RADIUS * TILE + HALO),
   N = SIZE + 1,
   STEP = 1.25,
   HALF = (SIZE * STEP) / 2
-export const LANES = 3 * SIZE + 1
+export const LANES = 4 * SIZE + 1
 export const METRES = TILE * STEP
 
 // Only the dominant dune train breaks into sharp slip faces. Crossing
@@ -63,6 +64,20 @@ function dune(x: number, z: number, noise: ReturnType<typeof noiseSeed>, sea: nu
     cross * (11 - a * 7) * (1 - 0.58 * far) +
     1.6 * small
   )
+}
+
+// Screen random starts before generating a whole terrain window. Choose
+// an open ridge with a sightline to the first flag.
+export function openRidge(seed: number, flag: { x: number; z: number }) {
+  const noise = noiseSeed(seed)
+  const start = dune(-1, 101, noise, 0)
+  const end = dune(flag.x, flag.z, noise, 0)
+  if (start < 22 || Math.abs(end - start) > 7) return false
+  for (let k = 1; k < 10; k++) {
+    const t = k / 10
+    if (dune(mix(-1, flag.x, t), mix(101, flag.z, t), noise, 0) > mix(start, end, t) + 1.6) return false
+  }
+  return dune(-14, 151, noise, 0) < start - 5
 }
 
 type Rock = [number, number, number, number, number]
@@ -344,48 +359,68 @@ export class Terrain implements Field {
       }
     }
   }
-  // Light-space scan lines. For sun azimuth atan(-1/2), 2*x+z stays
-  // constant along the entire ray. Keep both half-cell lanes all the way
-  // to the shader instead of resampling them onto a square ground grid.
-  illuminate(angle: number) {
-    const stride = STEP * Math.sqrt(1.25)
+  // The worker sweeps parallel rays from the sunward edge. Interpolate
+  // along each row, never across horizons (which would diffuse a shadow
+  // with distance). The receiver uses this same shear in visibility.glsl.
+  illuminate(angle: number, { shear = 1, swap = false, reverse = false }: Partial<Light> = {}) {
+    const stride = STEP * Math.hypot(1, shear / 2)
     const drop = stride * Math.tan(angle)
-    const horizon = new Float32Array(LANES).fill(-1000)
+    const horizon = new Float32Array(LANES).fill(-10000)
     const source = new Uint16Array(LANES)
     const row = new Float32Array(LANES)
-    const h = this.height
-    for (let j = SIZE; j >= 0; j--) {
-      const end = j + 2 * SIZE
-      for (let lane = j; lane <= end; lane++) {
-        const half = lane - j,
-          k = j * N + (half >> 1)
-        let y = h[k]
-        if (half & 1) {
-          // Cubic half-step on smooth dunes; keep sharp rocks monotone.
-          y = (y + h[k + 1]) * 0.5
-          if (half > 1 && half < 2 * SIZE - 1 && !this.light[k * 4 + 2] && !this.light[k * 4 + 6])
-            y += (2 * y - h[k - 1] - h[k + 2]) * 0.0625
+    const h = this.height,
+      step = swap ? N : 1
+    for (let scan = 0; scan <= SIZE; scan++) {
+      const j = reverse ? scan : SIZE - scan
+      const base = swap ? j : j * N
+      const shift = shear * (shear < 0 ? j - SIZE : j)
+      const start = Math.ceil(shift),
+        end = Math.floor(shift + 2 * SIZE)
+      for (let lane = start; lane <= end; lane++) {
+        const x = (lane - shift) * 0.5
+        const i = Math.min(SIZE - 1, Math.floor(x))
+        const k = base + i * step
+        const t = x - i
+        const a = h[k],
+          b = h[k + step]
+        let y = a + t * (b - a)
+        if (i > 0 && i < SIZE - 1 && !this.light[k * 4 + 2] && !this.light[(k + step) * 4 + 2]) {
+          y +=
+            0.5 * t * (1 - t) * ((1 - t) * (2 * a - h[k - step] - b) + t * (2 * b - h[k + 2 * step] - a))
         }
         const blocker = horizon[lane] - drop
-        const distance = Math.max(0, source[lane] - j) * stride
-        // Project the solar disc onto the receiver. A nearby contact edge
-        // stays defined while a faraway mesa casts a wider penumbra.
+        const distance = (scan - source[lane]) * stride
         const softness = 0.24 + distance * 0.011
         row[lane] = smooth(clamp(0.82 + (y - blocker) / (2 * softness)))
         if (y >= blocker) {
-          source[lane] = j
+          source[lane] = scan
           horizon[lane] = y
         } else horizon[lane] = blocker
       }
       const offset = j * LANES
-      for (let lane = j; lane <= end; lane++) {
-        const left = Math.max(j, lane - 1),
+      for (let lane = start; lane <= end; lane++) {
+        const left = Math.max(start, lane - 1),
           right = Math.min(end, lane + 1)
         this.shadows[offset + lane] = Math.round(
           255 * (0.25 * (row[left] + row[right]) + 0.5 * row[lane]),
         )
       }
     }
+  }
+
+  // Bilinear exposure for the player, in the same light space as the terrain.
+  visibility(x: number, z: number, { shear, swap }: Light) {
+    const u = (x - this.cx + HALF) / STEP,
+      v = (z - this.cz + HALF) / STEP
+    const row = swap ? u : v
+    const lane = 2 * (swap ? v : u) + shear * (shear < 0 ? row - SIZE : row)
+    const j = Math.floor(row),
+      i = Math.floor(lane)
+    const k = j * LANES + i
+    const a = this.shadows
+    return (
+      mix(mix(a[k], a[k + 1], lane - i), mix(a[k + LANES], a[k + LANES + 1], lane - i), row - j) / 255
+    )
   }
   // Calculate interpolation weights in world space before applying the
   // integer window offset. Shifting the window cannot change the fractions.

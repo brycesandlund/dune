@@ -1,3 +1,4 @@
+import type { Light } from './shadow.ts'
 import {
   cellSeed,
   HALO,
@@ -92,26 +93,32 @@ export function spindrift(terrain: Terrain, x0: number, z0: number) {
   }
 }
 
-export type Request = { seed: number; cx: number; cz: number; angle: number }
+export type Request = { seed: number; cx: number; cz: number; light: Light }
 export type TileData = {
   id: string
   base: Surface
   dust: ReturnType<typeof spindrift>
 }
-export type Batch = { field: Field; angle: number; added: TileData[]; removed: string[] }
+export type Batch = { field: Field; light: Light; added: TileData[]; removed: string[] }
 
 // Runs in one dedicated worker. The worker retains only the height and
 // material fields needed to build the next strips. Meshes go to Babylon.
 export class Generator {
   private previous?: Terrain
-  build({ seed, cx, cz, angle }: Request): Batch {
+  relight(light: Light, buffer: Uint8Array) {
+    const terrain = this.previous!
+    terrain.shadows = buffer
+    terrain.illuminate(light.angle, light)
+    return { light, shadows: terrain.shadows }
+  }
+  build({ seed, cx, cz, light }: Request): Batch {
     const previous = this.previous
     if (previous && previous.seed !== seed) throw new Error('A terrain worker owns a single world seed')
     const terrain = previous ?? new Terrain(seed, undefined, cx, cz)
     const old = previous ? coverage(previous.cx, previous.cz) : new Map()
     if (previous) terrain.shift(cx, cz)
     this.previous = terrain
-    terrain.illuminate(angle)
+    terrain.illuminate(light.angle, light)
     const build = meshBuilder(terrain)
     const added: TileData[] = []
     for (const [id, { x, z, i, j }] of coverage(cx, cz)) {
@@ -119,7 +126,7 @@ export class Generator {
       added.push({ id, base: build(i, j), dust: spindrift(terrain, x, z) })
     }
     return {
-      angle,
+      light,
       added,
       removed: [...old.keys()],
       field: {

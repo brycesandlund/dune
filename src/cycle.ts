@@ -1,0 +1,120 @@
+import { clamp, smooth, mix } from './geography.ts'
+
+// One rotation per hour of active play. Hours on the dial are 24 equal
+// divisions of a local day, independent of the length of an Earth hour.
+export const DAY = 3600
+export const START = 0.65 * DAY
+const tau = Math.PI * 2
+const latitude = ((23 + 26 / 60) * Math.PI) / 180
+const s = Math.sin(latitude),
+  c = Math.cos(latitude)
+export type Direction = { x: number; y: number; z: number }
+export const west = { x: -0.18, y: 0, z: Math.sqrt(1 - 0.18 ** 2) }
+const noon = { x: -west.z * s, y: c, z: west.x * s }
+export const pole = { x: west.z * c, y: s, z: -west.x * c }
+function orbit(angle: number, declination = 0): Direction {
+  const a = Math.sin(angle) * Math.cos(declination)
+  const b = Math.cos(angle) * Math.cos(declination)
+  const d = Math.sin(declination)
+  return {
+    x: west.x * a + noon.x * b + pole.x * d,
+    y: noon.y * b + pole.y * d,
+    z: west.z * a + noon.z * b + pole.z * d,
+  }
+}
+export function heavens(seconds: number, calendar: number) {
+  const date = seconds / DAY + calendar
+  const hourAngle = tau * (seconds / DAY - 0.5)
+  const solar = orbit(hourAngle)
+  // Sidereal rotation includes one additional turn per 353-day year.
+  const spin = hourAngle + (tau * date) / 353
+  function moon(period: number, node: number, tilt: number) {
+    const longitude = (tau * date) / period + node
+    const dir = orbit(spin - longitude, tilt * Math.sin(longitude))
+    const phase = clamp((1 - dir.x * solar.x - dir.y * solar.y - dir.z * solar.z) / 2)
+    return { dir, phase, energy: phase ** 1.45 * smooth(clamp(dir.y * 5)) }
+  }
+  const first = moon(25.5, 1.34, 0.143)
+  const second = moon(5.7, 4.03, -0.217)
+  const moonPower = first.energy + 0.52 * second.energy
+  const night = smooth(clamp(-solar.y / 0.27))
+  // Fade the directional source through twilight. The other moon adds fill.
+  const balance = first.energy - second.energy * 0.52
+  const moonKey = balance >= 0 ? first.dir : second.dir
+  // Near equal brightness the two opposite shadows fill each other in.
+  // Suppress the key at the handoff to avoid snapping the shadow direction.
+  const contrast = smooth(clamp(Math.abs(balance) / 0.09))
+  const key = solar.y > 0 ? solar : moonPower > 0 ? moonKey : noon
+  const daylight = smooth(clamp(solar.y / 0.064))
+  const beam = daylight + night * clamp(moonPower) * contrast
+  return { solar, first, second, key, night, moonPower, beam, spin }
+}
+export type Sky = ReturnType<typeof heavens>
+
+export function airTemperature(seconds: number) {
+  // Fast morning heating and slower overnight cooling. Hottest at 14:00,
+  // coldest at 05:00. Direct radiation is accounted for separately.
+  const h = ((seconds / DAY) * 24 + 19) % 24
+  return 9 + 40 * smooth(h < 9 ? h / 9 : (24 - h) / 15)
+}
+
+export function waterRate(temperature: number, sunlight: number, speed: number) {
+  const heat = clamp((temperature - 15) / 34)
+  const walking = clamp(speed / 3.05)
+  const sprinting = clamp((speed - 3.05) / 3.55)
+  const work = 0.53 + 0.47 * walking + 0.94 * sprinting
+  // Fraction of a full reservoir lost per second. Even cool rest has a cost.
+  return ((0.215 + 0.35 * heat + 0.77 * sunlight) * work) / 1800
+}
+
+export function timeLabel(seconds: number) {
+  const t = Math.floor(((seconds % DAY) * 1440) / DAY)
+  return [Math.floor(t / 60), t % 60].map((n) => String(n).padStart(2, '0')).join(':')
+}
+
+export function coordinates(x: number, z: number) {
+  const metres = (6128000 * Math.PI) / 180
+  function angle(v: number, labels: string) {
+    const m = Math.round(Math.abs(v) * 600) / 10
+    return (
+      Math.floor(m / 60) + '° ' + (m % 60).toFixed(1).padStart(4, '0') + '′ ' + labels[v < 0 ? 1 : 0]
+    )
+  }
+  const dx = x + 1,
+    dz = z - 101
+  const north = west.z * dx - west.x * dz
+  const east = -west.x * dx - west.z * dz
+  return angle(23 + 26 / 60 + north / metres, 'NS') + '   ' + angle(14.3 + east / (metres * c), 'EW')
+}
+
+export class Survival {
+  time = START
+  water = 1
+  rate = 0
+  sunlight = 0
+  calendar = Math.floor(Math.random() * 353)
+  get air() {
+    return airTemperature(this.time)
+  }
+  get stress() {
+    return smooth(clamp((0.5 - this.water) / 0.5))
+  }
+  get critical() {
+    return smooth(clamp((0.15 - this.water) / 0.15))
+  }
+  get dead() {
+    return this.water <= 0
+  }
+  get pace() {
+    return mix(1, 0.66, this.critical)
+  }
+  sample(solar: Direction, visibility: number, speed: number) {
+    this.sunlight = Math.sqrt(clamp(solar.y)) * visibility
+    this.rate = waterRate(this.air, this.sunlight, speed)
+  }
+  advance(dt: number, jumps = 0) {
+    if (this.dead) return
+    this.time += dt
+    this.water = Math.max(0, this.water - dt * this.rate - jumps * 0.00065)
+  }
+}

@@ -57,7 +57,7 @@ void main(){
   float rough=1.+.21*wear+.27*nap+.18*(fibre.b-.5)+linen;
   n=normalize(n+.095*(fibre.rgb-.5));
   float diffuse=sat((dot(n,sun)+.13)*.885);
-  float light=visibility(point.xz);
+  float light=skyLight.z*visibility(point.xz);
   float shade=max(blocker(1,2,.151),blocker(3,3,.115));
   for(int k=4;k<18;k+=7){
     shade=max(shade,blocker(1,k,.084));
@@ -73,7 +73,7 @@ void main(){
   col+=edge*(.044+.075*diffuse)*vec3(1.,.94,.83);
   col+=key*gloss*(.038+.106*hide);
   // Keep the subdued leather and dyed yarns distinct in shade.
-  vec3 graded=finish(col,rd);
-  graded+=(.18+.12*hide)*(col-vec3(dot(col,vec3(.3,.6,.1))));
+  vec3 graded=finish(surfaceLight(col),rd);
+  graded+=(1.-skyLight.x)*(.18+.12*hide)*(col-vec3(dot(col,vec3(.3,.6,.1))));
   gl_FragColor=vec4(graded,1.);
 }

@@ -1,3 +1,7 @@
+import { coordinates, DAY, heavens, Survival, timeLabel } from './cycle.ts'
+import { session } from './session.ts'
+import { reserve } from './sites.ts'
+import { hud } from './hud.ts'
 import { clamp, mix } from './terrain.ts'
 import { createEngine, createWorld } from './world.ts'
 import { renderSize, MAX_HEIGHT } from './resolution.ts'
@@ -31,7 +35,37 @@ function message(text: string, ms = 3100) {
 async function main() {
   const engine = await createEngine(canvas)
   const params = new URLSearchParams(location.search)
-  const seed = Number(params.get('seed') ?? 7109)
+  const diagnostics = params.has('stream')
+  const testing = diagnostics || params.has('seed') || params.has('region')
+  document.body.classList.toggle('testing', testing)
+  const account = testing
+    ? undefined
+    : await session().catch((error) => {
+        console.error(error)
+        return null
+      })
+  if (account === null) {
+    boot.innerHTML =
+      '<span>Save server unavailable</span><a style="color:inherit" href="">Reconnect</a><a style="color:inherit" href="?seed=7109">Explore without saving</a>'
+    return
+  }
+  const savedRun = account?.run
+  const found = savedRun?.found ?? []
+  const life = new Survival()
+  if (savedRun) {
+    life.calendar = savedRun.calendar
+    life.water = savedRun.water
+    life.time = savedRun.time
+  } else {
+    life.calendar = clamp(Number(params.get('calendar')) || 0, 0, 352)
+    if (params.has('hour')) life.time = (clamp(Number(params.get('hour')) || 0, 0, 24) * DAY) / 24
+    if (params.has('water')) life.water = clamp(Number(params.get('water')) || 0, 0, 100) / 100
+  }
+  const seed = savedRun?.seed ?? Number(params.get('seed') ?? 7109)
+  const initial = heavens(life.time, life.calendar)
+  el('timeControl').hidden = !testing
+  el('spawn').hidden = !testing
+  el('coordinates').hidden = true
   // Field visits use real world coordinates. Return to start always brings
   // you back to the original ridge, with the same seed.
   const visits = new Map([
@@ -40,12 +74,56 @@ async function main() {
     ['worm', { x: 3152, z: -84, yaw: -0.205, pitch: 0.105 }],
   ])
   const visit = visits.get(params.get('region') ?? '')
-  const world = await createWorld(engine, Number.isSafeInteger(seed) ? seed : 7109, visit)
+  const start = savedRun ?? visit
+  const world = await createWorld(engine, Number.isSafeInteger(seed) ? seed : 7109, initial, start)
   const { terrain } = world
-  const diagnostics = params.has('stream')
   let returning = false
   let player = new Player(terrain)
-  if (visit) Object.assign(player, visit, { y: terrain.sample(visit.x, visit.z) })
+  if (start) {
+    const { x, z, yaw, pitch } = start
+    Object.assign(player, { x, z, yaw, pitch, y: terrain.sample(x, z) })
+  }
+  if (testing && !visit && initial.night > 0.5) {
+    player.pitch = -0.43
+    player.yaw = -0.4
+  }
+  let sky = initial
+  let checkpoint = life.time
+  let jumps = 0
+  let site: string | undefined
+  const collect = el('collect')
+  function saveRun() {
+    if (!account) return
+    checkpoint = life.time
+    void account.save(player, life).then(() => {
+      el('saveAlert').hidden = !account.failed
+    })
+  }
+  function recover() {
+    if (!playing || player.free || !site || found.includes(site)) return
+    const first = found.length === 0
+    found.push(site)
+    life.water = Math.min(1, life.water + reserve)
+    site = undefined
+    collect.hidden = true
+    saveRun()
+    message(
+      first
+        ? touch
+          ? 'Water recovered  ·  Tap the water gauge for temperature'
+          : 'Water recovered  ·  Hold T to check the thermometer'
+        : 'Water recovered',
+      4200,
+    )
+  }
+  collect.onclick = recover
+  let touchMeter = false
+  if (matchMedia('(pointer:coarse)').matches) {
+    el('water').style.pointerEvents = 'auto'
+    el('water').onclick = () => {
+      touchMeter = !touchMeter
+    }
+  }
   function describeSand() {
     const { rock, spice, wormTerritory, drum, flat } = terrain.conditions(player.x, player.z)
     if (rock) return 'Bedrock'
@@ -59,7 +137,7 @@ async function main() {
       .join(' · ')
   }
   let playing = false,
-    started = false,
+    started = Boolean(savedRun?.seq),
     dragging = false,
     touching = false
   let clock = 0,
@@ -72,9 +150,21 @@ async function main() {
     margin = 0,
     measure = 0,
     first = true
-  let targetSun = 10,
-    lastSun = -1,
-    unmuted = 68
+  let unmuted = 68
+  function dial() {
+    slider('sun').value = String(Math.floor(((life.time % DAY) * 1440) / DAY))
+    slider('sun').nextElementSibling!.textContent = timeLabel(life.time)
+  }
+  dial()
+  if (started) el('enter').querySelector('span')!.textContent = 'Resume'
+  function ended() {
+    document.body.classList.add('ended')
+    el('paused').hidden = false
+    el('paused').textContent = 'Lost to thirst'
+    el('coordinates').hidden = true
+    el('enter').querySelector('span')!.textContent = 'New run'
+  }
+  if (life.dead) ended()
   const touch = matchMedia('(pointer:coarse)').matches
   const touchMenu = el('touchPause')
   function resize() {
@@ -96,10 +186,10 @@ async function main() {
   const defaults = pref.map((field) => field.value)
   function refresh() {
     for (const input of pref) {
-      if (input.type === 'range')
-        input.nextElementSibling!.textContent = input.value + (input.id === 'sun' ? '°' : '%')
+      if (input.type === 'range' && input.id !== 'sun')
+        input.nextElementSibling!.textContent = input.value + '%'
     }
-    targetSun = range('sun')
+    dial()
     const volume = range('volume')
     if (volume) unmuted = volume
     audio.level(volume / 100)
@@ -123,12 +213,12 @@ async function main() {
     }
   }
   // Merge each control with the latest saved values. Another tab can
-  // have changed the sun since this tab last loaded its settings.
+  // have changed the wind since this tab last loaded its settings.
   function save(changed?: (typeof pref)[number]) {
     try {
       const saved = changed ? readPreferences() : []
       pref.forEach((input, i) => {
-        if (changed && changed !== input) return
+        if (input.id === 'sun' || (changed && changed !== input)) return
         saved[i] =
           input === res
             ? preferredSize
@@ -145,6 +235,7 @@ async function main() {
   try {
     const saved = readPreferences()
     pref.forEach((field, i) => {
+      if (field.id === 'sun') return
       if (typeof saved[i] === 'string' && field.type !== 'checkbox') field.value = saved[i]
       if (field.type === 'checkbox') slider(field.id).checked = saved[i] === true
     })
@@ -165,6 +256,11 @@ async function main() {
   }
   for (const input of pref)
     input.oninput = () => {
+      if (input.id === 'sun') {
+        if (testing) life.time = Math.floor(life.time / DAY) * DAY + (range('sun') * DAY) / 1440
+        dial()
+        return
+      }
       if (input === res) selectSize()
       if (input.id === 'volume' || input.id === 'wind') audio.start()
       refresh()
@@ -197,7 +293,7 @@ async function main() {
     function commit(e: PointerEvent) {
       if (e.pointerId !== pointer) return
       pointer = null
-      save(control)
+      if (control.id !== 'sun') save(control)
     }
     control.onpointerup = commit
     control.onpointercancel = commit
@@ -221,6 +317,7 @@ async function main() {
     try {
       const saved = readPreferences()
       for (const { control, dragging } of environment) {
+        if (control.id === 'sun') continue
         const value = saved[pref.indexOf(control)]
         if (!dragging() && typeof value === 'string' && value !== control.value) {
           control.value = value
@@ -250,6 +347,8 @@ async function main() {
     if (e.target === panel && !(e.target as HTMLElement).matches(':hover')) panel.close()
   }
   el('spawn').onclick = () => {
+    if (!testing) return
+    el('coordinates').hidden = true
     returning = true
     el('enter').setAttribute('disabled', '')
     started = false
@@ -285,6 +384,11 @@ async function main() {
     touchMenu.hidden = true
     el('paused').hidden = false
     el('enter').querySelector('span')!.textContent = 'Resume'
+    el('coordinates').hidden = false
+    el('coordinates').textContent = coordinates(player.x, player.z)
+    dial()
+    saveRun()
+    if (life.dead) ended()
     keys.clear()
     dragging = false
     touching = false
@@ -301,6 +405,25 @@ async function main() {
   }
   function play() {
     if (returning || playing || panel.open || first) return
+    if (life.dead) {
+      if (!account) {
+        const next = new URL(location.href)
+        next.searchParams.delete('water')
+        location.href = next.href
+        return
+      }
+      const enter = el<HTMLButtonElement>('enter')
+      enter.disabled = true
+      if (account.failed) saveRun()
+      void account
+        .restart()
+        .then(() => location.reload())
+        .catch(() => {
+          enter.disabled = false
+          el('saveAlert').hidden = false
+        })
+      return
+    }
     if (!touch) lock()
     audio.start()
     playing = true
@@ -324,6 +447,10 @@ async function main() {
   document.onpointerlockerror = () => {
     if (playing) message('Drag to look around  ·  Esc to pause')
   }
+  addEventListener('pagehide', pause)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pause()
+  })
   window.onblur = () => {
     pause()
     audio.pause()
@@ -395,10 +522,12 @@ async function main() {
     }
     if (e.code === 'Space') {
       e.preventDefault()
+      if (!player.free && !player.airborne) jumps++
       player.jump()
     }
     if (e.code === 'KeyP') capture = true
-    if (e.code === 'KeyF') {
+    if (e.code === 'KeyE') recover()
+    if (testing && e.code === 'KeyF') {
       player.toggleFlight()
       message(player.free ? 'Free camera   ·   Space / C   Rise / descend   ·   F   Walk' : 'On foot')
     }
@@ -420,8 +549,9 @@ async function main() {
     })
   }
   let blocked = false
-  function tick(dt: number) {
-    const status = world.advance(returning ? 0 : player.x, returning ? 0 : player.z)
+  function tick(dt: number, activeTime: number) {
+    sky = heavens(life.time, life.calendar)
+    const status = world.advance(returning ? 0 : player.x, returning ? 0 : player.z, sky)
     if (returning && status === 'ready') {
       player = new Player(terrain)
       returning = false
@@ -450,7 +580,25 @@ async function main() {
           audio.step(side, speed, worm, drum)
         },
         range('motion') * 0.01,
+        life.pace,
       )
+    }
+    if (!waiting) {
+      world.sites.refresh(player.x, player.z, found)
+      site = player.free ? undefined : world.sites.nearby(player)
+      collect.hidden = !site
+      if (site && playing)
+        collect.textContent =
+          (touch ? '' : 'E  ·  ') + (found.length ? 'Recover water' : 'Recover water & thermometer')
+      life.sample(sky.solar, world.exposure(player.x, player.z), Math.hypot(player.vx, player.vz))
+      if (playing) {
+        if (player.free) life.time += activeTime
+        else life.advance(activeTime, jumps)
+        jumps = 0
+        hud(life, player, found.length > 0 && (touchMeter || keys.has('KeyT')), range('motion') / 100)
+        if (life.dead) pause()
+        else if (life.time - checkpoint >= 5) saveRun()
+      }
     }
     const wind = range('wind') * 0.01
     if (playing || !started) {
@@ -459,18 +607,18 @@ async function main() {
       windTime += dt * wind
     }
     const gust = gustAt(clock)
-    audio.update(dt, wind, player, gust)
-    if (targetSun !== lastSun) {
-      world.sunlight(targetSun)
-      lastSun = targetSun
-    }
+    audio.update(dt, wind, player, gust, sky.night, life.stress, life.critical)
     const camera = world.camera
     const breathing = ((0.008 + 0.009 * player.sprint) * Math.sin(clock * 1.43) * range('motion')) / 100
     camera.position.set(player.x, player.y + player.eye + player.bob + breathing, player.z)
-    camera.rotation.set(player.pitch, player.yaw, player.roll)
+    camera.rotation.set(
+      player.pitch,
+      player.yaw,
+      player.roll + (0.017 * life.critical * Math.sin(clock * 2.8) * range('motion')) / 100,
+    )
     camera.fov = mix(camera.fov, 1.08 + 0.055 * player.sprint, dt * 5)
     world.animate(player, clock, breathing, windTime, wind)
-    world.render(windTime, wind, gust)
+    world.render(windTime, wind, gust, life.time, clamp((life.air - 22) / 23) + 0.4 * life.stress)
     if (capture) {
       capture = false
       engine.onEndFrameObservable.addOnce(download)
@@ -484,11 +632,11 @@ async function main() {
     if (!playing && !first && stats.hidden && !panel.open) {
       idle += delta
       if (idle < 0.031) return
-      tick(Math.min(idle, 0.06))
+      tick(Math.min(idle, 0.06), 0)
       idle = 0
       return
     }
-    tick(clamp(delta, 0.001, 0.06))
+    tick(clamp(delta, 0.001, 0.06), clamp(delta, 0, 1))
     if (first && world.scene.isReady()) {
       first = false
       menu.hidden = false
@@ -504,7 +652,24 @@ async function main() {
         Math.round(count / elapsed) + ' fps',
         ((1000 * elapsed) / count).toFixed(1) + ' ms',
         ...(diagnostics
-          ? [Math.round(player.x) + ', ' + Math.round(player.z) + ' m', describeSand(), world.stats()]
+          ? [
+              Math.round(player.x) + ', ' + Math.round(player.z) + ' m',
+              describeSand(),
+              world.stats(),
+              timeLabel(life.time),
+              life.air.toFixed(1) + '°C',
+              'Sun ' + Math.round(life.sunlight * 100) + '%',
+              'Water ' +
+                (life.water * 100).toFixed(1) +
+                '% (−' +
+                (life.rate * 6000).toFixed(2) +
+                '%/min)',
+              'Moons ' +
+                Math.round(sky.first.phase * 100) +
+                '% / ' +
+                Math.round(sky.second.phase * 100) +
+                '%',
+            ]
           : []),
       ].join('   ·   ')
       count = elapsed = 0

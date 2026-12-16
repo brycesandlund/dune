@@ -11,10 +11,54 @@
   <body>
     <canvas id="world" aria-label="First-person desert landscape"></canvas>
     <div id="veil"></div>
+    <div id="fatigue"></div>
+    <div id="vitals">
+      <svg
+        id="water"
+        viewBox="0 0 54 126"
+        role="meter"
+        aria-label="Water"
+        aria-valuemin="0"
+        aria-valuemax="100"
+      >
+        <defs>
+          <linearGradient id="pool" x1="0" y1="0" x2="0.13" y2="1">
+            <stop stop-color="#b5f5ff" />
+            <stop offset=".34" stop-color="#62cbee" />
+            <stop offset="1" stop-color="#328aca" />
+          </linearGradient>
+          <path
+            id="figure"
+            d="M27 3 Q34 3 34 10 L33.6 14 Q32 18 30 19 L30.6 22
+            L40 25 Q44 26 44.5 34 L45.5 44 Q47 47 47.7 54 L49 62 Q51 67 49 70
+            Q46 72 45 67 L44 63 L40 53 L37 40 L35 52 L38 65 Q39 72 36 86
+            L35.6 94 Q37 102 34.5 113 L35 117 L38 121 Q38 123 35 123 L29.5 123
+            Q28.5 123 29 119 L30 114 L29 100 L29 89 L27 71 L25 89 L25 100
+            L24 114 L25 119 Q25.5 123 24.5 123 L19 123 Q16 123 16 121 L19 117
+            L19.5 113 Q17 102 18.4 94 L18 86 Q15 72 16 65 L19 52 L17 40 L14 53
+            L10 63 L9 67 Q8 72 5 70 Q3 67 5 62 L6.3 54 Q7 47 8.5 44 L9.5 34
+            Q10 26 14 25 L23.4 22 L24 19 Q22 18 20.4 14 L20 10 Q20 3 27 3 Z"
+          />
+          <clipPath id="bodyClip"><use href="#figure" /></clipPath>
+        </defs>
+        <use href="#figure" fill="#09121e" fill-opacity=".46" />
+        <g clip-path="url(#bodyClip)">
+          <path id="level" fill="url(#pool)" stroke="#d8fcff" stroke-width="1.7" />
+        </g>
+        <use href="#figure" stroke="#fff6e2" stroke-width="1.35" stroke-linejoin="round" fill="none" />
+      </svg>
+      <div id="instrument" hidden>
+        <span class="mono">Ambient</span><strong id="reading"></strong><i></i>
+      </div>
+    </div>
+    <button id="collect" hidden></button>
+    <div id="saveAlert" hidden role="alert">
+      Couldn’t save this run. Reconnect or reload to check the latest save.
+    </div>
     <div id="menu" hidden>
       <div id="location">
         <img width="50" height="50" src="/sigil.svg" alt="" />
-        <span id="coordinates">23° 26′ N &nbsp; 14° 18′ E</span>
+        <span id="coordinates" hidden></span>
       </div>
       <div class="tools">
         <button id="audio" class="icon" title="Mute sound" aria-label="Mute sound">
@@ -69,7 +113,9 @@
         </button>
       </div>
       <section id="settings">
-        <p id="storageWarning" role="status" hidden>Browser storage unavailable. Changes apply only to this tab.</p>
+        <p id="storageWarning" role="status" hidden>
+          Browser storage unavailable. Changes apply only to this tab.
+        </p>
         <label
           ><span>Render resolution<small id="pixels"></small></span
           ><select id="res" aria-label="Render resolution">
@@ -83,8 +129,8 @@
             <option value="4320">8K</option>
           </select></label
         >
-        <label
-          >Sun elevation<input id="sun" type="range" min="3" max="62" value="10" /><output></output
+        <label id="timeControl" hidden
+          >Time of day<input id="sun" type="range" min="0" max="1439" value="936" /><output></output
         ></label>
         <label
           >Wind<input id="wind" type="range" min="0" max="180" value="100" /><output></output
@@ -119,10 +165,14 @@
           <dd>Space</dd>
           <dt>Crouch</dt>
           <dd>C</dd>
-          <dt>Toggle free camera</dt>
-          <dd>F</dd>
-          <dt>Rise / descend in free camera</dt>
-          <dd>Space / C</dd>
+          <dt>Recover supplies</dt>
+          <dd>E</dd>
+          <dt>Check thermometer</dt>
+          <dd>Hold T</dd>
+          <dt class="debug">Toggle free camera</dt>
+          <dd class="debug">F</dd>
+          <dt class="debug">Rise / descend in free camera</dt>
+          <dd class="debug">Space / C</dd>
           <dt>Save screenshot</dt>
           <dd>P</dd>
           <dt>Toggle sound</dt>
@@ -130,7 +180,10 @@
           <dt>Pause</dt>
           <dd>Esc</dd>
         </dl>
-        <p>Explore the open desert on foot. There are no survival penalties in this first build.</p>
+        <p>
+          Travel in shade or by moonlight to conserve water. Look for orange survey flags to recover
+          water and a thermometer. An empty silhouette ends your run.
+        </p>
       </section>
       <button class="enter" id="back">Done</button>
     </dialog>

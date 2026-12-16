@@ -1,3 +1,8 @@
+import { stations } from './stations.ts'
+import postVertex from './shaders/station.vert.glsl?raw'
+import postFragment from './shaders/station.glsl?raw'
+import { projection, type Light } from './shadow.ts'
+import { pole, west, type Sky } from './cycle.ts'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { exposureLife } from './sole.ts'
 import { Tracks } from './tracks.ts'
@@ -61,14 +66,17 @@ export async function createEngine(canvas: HTMLCanvasElement) {
 export async function createWorld(
   engine: Engine | WebGPUEngine,
   seed: number,
+  skyState: Sky,
   start?: { x: number; z: number },
 ) {
   const scene = new Scene(engine)
+  let current = projection(skyState.key)
   const source = await openTerrain(
     scene,
     seed,
     nextCenter(start?.x ?? 0, 0),
     nextCenter(start?.z ?? 0, 0),
+    current,
   )
   const { terrain } = source
   const camera = new FreeCamera('eyes', Vector3.Zero(), scene)
@@ -110,7 +118,20 @@ export async function createWorld(
   let shadows = shadowMap(),
     previous = shadowMap()
   for (const map of [shadows, previous]) map.wrapU = map.wrapV = Texture.CLAMP_ADDRESSMODE
-  const shadowUniforms = ['grid', 'center', 'oldCenter', 'transition', 'joints']
+  const shadowUniforms = [
+    'grid',
+    'center',
+    'oldCenter',
+    'projectionNow',
+    'projectionOld',
+    'transition',
+    'joints',
+  ]
+  const daylight = ['sun', 'solar', 'skyLight']
+  const solar = new Vector3(),
+    moonA = new Vector3(),
+    moonB = new Vector3(),
+    lighting = new Vector3()
   const sun = new Vector3(),
     screen = new Vector2()
   const waves = '#define RIPPLE_RADIUS ' + RIPPLE_RADIUS.toFixed(1) + '\n' + rippleSrc
@@ -152,7 +173,10 @@ export async function createWorld(
         uniforms: [
           'worldViewProjection',
           'eye',
-          'sun',
+          ...daylight,
+          ...(land
+            ? ['heat', 'stationPoint']
+            : ['moonA', 'moonB', 'pole', 'west', 'sidereal', 'skyTime']),
           'screenSize',
           'wind',
           'clockTime',
@@ -179,7 +203,15 @@ export async function createWorld(
     { vertexSource: clothingVertex, fragmentSource: shared + visibility + clothingFragment },
     {
       attributes: ['position', 'normal', 'color', 'uv', 'uv2'],
-      uniforms: ['world', 'worldViewProjection', 'pose', 'eye', 'sun', 'screenSize', ...shadowUniforms],
+      uniforms: [
+        'world',
+        'worldViewProjection',
+        'pose',
+        'eye',
+        ...daylight,
+        'screenSize',
+        ...shadowUniforms,
+      ],
       samplers: ['grain', 'shadows', 'oldShadows'],
     },
   )
@@ -202,18 +234,45 @@ export async function createWorld(
   dust.setVector2('grid', new Vector2(N * STEP, N))
   const sky = CreateBox('sky', { size: 3900 }, scene)
   const air = shader('sky', 'sky')
+  air.setVector3('pole', new Vector3(pole.x, pole.y, pole.z))
+  air.setVector3('west', new Vector3(west.x, west.y, west.z))
   sky.material = air
   const sand = shader('sand', 'terrain')
   const ripples = shader('wind ripples', 'detail')
   const prints = shader('boot tracks', 'prints')
   const tracks = new Tracks(scene, terrain, prints, ripples)
-  const lit = [sand, ripples, prints, clothes]
+  const post = new ShaderMaterial(
+    'survey kit',
+    scene,
+    { vertexSource: postVertex, fragmentSource: shared + visibility + postFragment },
+    {
+      attributes: ['position', 'normal', 'color'],
+      uniforms: [
+        'world',
+        'worldViewProjection',
+        'eye',
+        'clockTime',
+        'wind',
+        'screenSize',
+        ...daylight,
+        ...shadowUniforms,
+      ],
+      samplers: ['grain', 'shadows', 'oldShadows'],
+    },
+  )
+  post.backFaceCulling = false
+  post.setTexture('grain', grain)
+  const sites = stations(scene, post, terrain)
+  const lit = [sand, ripples, prints, clothes, post]
   for (const mat of [sand, ripples, prints]) mat.setTexture('lightMap', light)
   const center = new Vector2(terrain.cx, terrain.cz),
     oldCenter = new Vector2()
+  let prior = current
   function bindMaps() {
     dust.setVector2('center', center)
     for (const mat of lit) {
+      mat.setVector2('projectionNow', new Vector2(current.shear, Number(current.swap)))
+      mat.setVector2('projectionOld', new Vector2(prior.shear, Number(prior.swap)))
       mat.setTexture('shadows', shadows)
       mat.setTexture('oldShadows', previous)
       mat.setVector2('grid', new Vector2(N * STEP, N))
@@ -222,32 +281,48 @@ export async function createWorld(
     }
   }
   bindMaps()
-  let angle = Math.PI / 18,
-    changed = -Infinity
-  const stream = landscape(scene, source, sand, dust, tracks, (batch) => {
-    oldCenter.copyFrom(center)
-    terrain.install(batch.field)
-    center.set(terrain.cx, terrain.cz)
-    if (batch.angle !== angle) terrain.illuminate(angle)
-    light.update(terrain.light)
+  let changed = -Infinity
+  function replace(lightProjection: Light, next: Uint8Array) {
+    prior = current
+    current = lightProjection
+    terrain.shadows = next
     ;[previous, shadows] = [shadows, previous]
-    shadows.update(terrain.shadows)
-    // At low sun a new distant blocker can cast into the overlap.
+    shadows.update(next)
     changed =
       Math.hypot(center.x - oldCenter.x, center.y - oldCenter.y) < 300 ? performance.now() : -Infinity
     bindMaps()
-  })
-  function sunlight(degrees: number) {
-    const a = (degrees * Math.PI) / 180
-    sun.set(-1, Math.tan(a) * Math.sqrt(5), 2).normalize()
-    if (a === angle) return
-    angle = a
-    changed = -Infinity
-    terrain.illuminate(a)
-    shadows.update(terrain.shadows)
   }
-  function advance(x: number, z: number) {
-    return stream.update(x, z, angle)
+  const stream = landscape(
+    scene,
+    source,
+    sand,
+    dust,
+    tracks,
+    (batch) => {
+      oldCenter.copyFrom(center)
+      terrain.install(batch.field)
+      center.set(terrain.cx, terrain.cz)
+      light.update(terrain.light)
+      replace(batch.light, batch.field.shadows)
+    },
+    (lightProjection, next) => {
+      oldCenter.copyFrom(center)
+      replace(lightProjection, next)
+    },
+  )
+  function advance(x: number, z: number, state: Sky) {
+    skyState = state
+    const next = projection(state.key)
+    const distance = Math.abs(next.angle - current.angle) + 0.4 * Math.abs(next.shear - current.shear)
+    const refresh =
+      next.swap !== current.swap ||
+      next.reverse !== current.reverse ||
+      distance > 0.01 ||
+      (distance > 0.0015 && performance.now() - changed >= 1050)
+    return stream.update(x, z, next, refresh)
+  }
+  function exposure(x: number, z: number) {
+    return terrain.visibility(x, z, current)
   }
   function animate(player: Player, clock: number, breath: number, windTime: number, wind: number) {
     body.setEnabled(!player.free)
@@ -272,7 +347,20 @@ export async function createWorld(
     }
     for (const mat of [sand, ripples, prints]) mat.setArray4('joints', pose.joints)
   }
-  function render(time: number, wind: number, gust: number) {
+  function render(time: number, wind: number, gust: number, seconds: number, heat: number) {
+    const { first, second, key, solar: star, night, moonPower, beam, spin } = skyState
+    sun.set(key.x, key.y, key.z)
+    solar.set(star.x, star.y, star.z)
+    lighting.set(night, moonPower, beam)
+    air.setVector3('moonA', moonA.set(first.dir.x, first.dir.y, first.dir.z))
+    air.setVector3('moonB', moonB.set(second.dir.x, second.dir.y, second.dir.z))
+    air.setFloat('sidereal', spin)
+    air.setFloat('skyTime', seconds)
+    const station = sites.closest(camera.position.x, camera.position.z)
+    for (const mat of [sand, ripples, prints]) {
+      mat.setFloat('heat', heat)
+      if (station) mat.setVector3('stationPoint', station)
+    }
     screen.set(engine.getRenderWidth(), engine.getRenderHeight())
     sky.position.copyFrom(camera.position)
     right.set(Math.cos(camera.rotation.y), 0, -Math.sin(camera.rotation.y))
@@ -280,10 +368,12 @@ export async function createWorld(
     dust.setFloat('gust', gust)
     dust.setFloat('altitude', camera.position.y - terrain.sample(camera.position.x, camera.position.z))
     tracks.updateSurface(camera.position.x, camera.position.z)
-    for (const mat of [air, sand, ripples, dust, prints, clothes]) {
+    for (const mat of [air, dust, ...lit]) {
       mat.setVector3('eye', camera.position)
       mat.setVector2('screenSize', screen)
       mat.setVector3('sun', sun)
+      mat.setVector3('solar', solar)
+      mat.setVector3('skyLight', lighting)
       mat.setFloat('clockTime', time)
       mat.setFloat('wind', wind)
     }
@@ -291,5 +381,16 @@ export async function createWorld(
     for (const mat of lit) mat.setFloat('transition', transition)
     scene.render()
   }
-  return { camera, scene, render, sunlight, tracks, animate, terrain, advance, stats: stream.stats }
+  return {
+    camera,
+    scene,
+    render,
+    exposure,
+    sites,
+    tracks,
+    animate,
+    terrain,
+    advance,
+    stats: stream.stats,
+  }
 }

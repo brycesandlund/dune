@@ -4,11 +4,16 @@ uniform sampler2D oldShadows;
 uniform vec2 center;
 uniform vec2 oldCenter;
 uniform float transition;
+uniform vec2 projectionNow;
+uniform vec2 projectionOld;
 // Tensor cubic B-spline with four bilinear reads. The independent lateral
 // and longitudinal weights avoid a visible slope break at sample boundaries.
 float readShadow(bool old,vec2 p){
-  vec2 size=vec2(3.*grid.y-2.,grid.y);
-  vec2 lane=vec2(2.*p.x+p.y,p.y)*(grid.y/grid.x);
+  vec2 size=vec2(4.*grid.y-3.,grid.y);
+  vec2 proj=old?projectionOld:projectionNow;
+  vec2 q=mix(p,p.yx,proj.y)*(grid.y/grid.x);
+  vec2 lane=vec2(2.*q.x+proj.x*q.y,q.y);
+  lane.x+=(abs(proj.x)*.5-1.)*(grid.y-1.);
   vec2 f=fract(lane),g=1.-f;
   vec2 w0=g*g*g/6.,w3=f*f*f/6.;
   vec2 w1=(4.+f*f*(3.*f-6.))/6.;

@@ -23,4 +23,5 @@ void main(){
     float veil=a*a*strength*(.42+.75*n);
     gl_FragColor=vec4(haze,.119*veil*smoothstep(0.,1.4,wind)*(.86+.38*forward));
   }else gl_FragColor=vec4(desertGrade(col),.38*amount);
+  gl_FragColor.rgb=surfaceLight(gl_FragColor.rgb);
 }

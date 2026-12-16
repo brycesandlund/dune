@@ -52,6 +52,7 @@ export class Soundscape {
   private bus!: GainNode
   private buffer!: AudioBuffer
   private winds: { amp: GainNode; filter: BiquadFilterNode; pan: StereoPannerNode }[] = []
+  private pulse!: GainNode
   private breath!: GainNode
   private rasp!: BiquadFilterNode
   private volume = 0.68
@@ -120,6 +121,12 @@ export class Soundscape {
       tone.connect(level).connect(this.resonance)
       tone.start()
     }
+    this.pulse = ctx.createGain()
+    this.pulse.gain.value = 0
+    const heart = ctx.createOscillator()
+    heart.frequency.value = 72
+    heart.connect(this.pulse).connect(this.bus)
+    heart.start()
     const mask = this.layer(790, 1.15)
     this.breath = mask.amp
     this.rasp = mask.filter
@@ -218,16 +225,24 @@ export class Soundscape {
       s.stop(t + tail)
     }
   }
-  update(dt: number, wind: number, player: Player, windGust: number) {
+  update(
+    dt: number,
+    wind: number,
+    player: Player,
+    windGust: number,
+    night = 0,
+    stress = 0,
+    critical = 0,
+  ) {
     const { yaw, sprint, exposure } = player
     if (!this.ctx || !this.playing || !this.volume) return
     const time = this.ctx.currentTime
     const gust = windGust * exposure
-    const intensity = wind * gust
+    const intensity = wind * gust * (1 - 0.42 * night)
     const pan = Math.cos(yaw + 0.25)
     // Fine grains sweep across the listener only in exposed gusts.
     const spray = clamp((intensity - 0.28) * 1.6)
-    this.sand.amp.gain.setTargetAtTime(0.058 * spray * spray, time, 0.14)
+    this.sand.amp.gain.setTargetAtTime((0.058 + 0.034 * night) * spray * spray, time, 0.14)
     this.sand.pan.pan.setTargetAtTime(0.8 * pan * Math.sin(time * 1.8), time, 0.2)
     this.sand.filter.frequency.setTargetAtTime(4200 + 1800 * spray, time, 0.18)
     const stride = Math.sin(player.phase * Math.PI)
@@ -255,16 +270,24 @@ export class Soundscape {
     })
     this.winds[2].filter.frequency.setTargetAtTime(345 + gust * 235, time, 0.55)
     this.exertion += (sprint - this.exertion) * dt * (sprint > this.exertion ? 0.65 : 0.16)
-    this.breathing += dt * (1.15 + this.exertion * 2.22)
+    this.breathing += dt * (1.15 + this.exertion * 2.22 + 1.34 * stress)
     const wave = Math.sin(this.breathing)
-    this.breath.gain.setTargetAtTime((0.029 + 0.13 * this.exertion) * wave * wave, time, 0.06)
-    this.rasp.frequency.setTargetAtTime(760 + 370 * wave, time, 0.14)
+    this.breath.gain.setTargetAtTime(
+      (0.029 + 0.13 * this.exertion + 0.092 * stress + 0.008 * night) * wave * wave,
+      time,
+      0.06,
+    )
+    this.rasp.frequency.setTargetAtTime(760 + 370 * wave + 340 * stress, time, 0.14)
+    const beat = time % 0.65
+    const thud =
+      Math.exp(-(((beat - 0.08) / 0.04) ** 2)) + 0.59 * Math.exp(-(((beat - 0.235) / 0.046) ** 2))
+    this.pulse.gain.setTargetAtTime(0.124 * critical * thud, time, 0.018)
     // A long, rolling resonance in deep open sand. The sound falls away
     // on the rock shelf or when the listener rises off the ground.
     const deep = player.free ? 0 : player.ground.conditions(player.x, player.z).worm
     const strength = smooth(clamp((deep - 0.4) / 0.45))
     this.bed.gain.setTargetAtTime(strength, time, 0.35)
-    this.distant -= dt * strength
+    this.distant -= dt * strength * (1 + 0.7 * night)
     if (this.distant < 0) {
       this.distant = 33 + Math.random() * 48
       this.low.gain.setValueAtTime(0, time)

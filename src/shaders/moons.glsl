@@ -40,7 +40,7 @@ float impacts(vec2 p,vec2 light,float lod){
 }
 
 vec3 satellite(vec3 sky, vec3 rd, vec3 axis, float radius, bool smallMoon, float pixel, float haze){
-  // The discs stay fixed on the celestial sphere as the camera moves.
+  // Project each disc onto the moving celestial sphere.
   vec3 right=normalize(vec3(axis.z,0.,-axis.x));
   vec3 up=cross(axis,right);
   vec2 uv=vec2(dot(rd,right),dot(rd,up))/radius;
@@ -49,7 +49,7 @@ vec3 satellite(vec3 sky, vec3 rd, vec3 axis, float radius, bool smallMoon, float
   if(r2>1.+aa || dot(rd,axis)<0.)return sky;
   float z=sqrt(max(0.,1.-r2));
   vec3 n=normalize(right*uv.x+up*uv.y-axis*z);
-  vec2 light=vec2(dot(right,sun),dot(up,sun));
+  vec2 light=vec2(dot(right,solar),dot(up,solar));
   // Compress features toward the limb and sample explicit mip levels.
   vec2 p=uv/(.67+.33*z);
   vec2 offset=smallMoon?vec2(126.,53.):vec2(18.,201.);
@@ -71,11 +71,11 @@ vec3 satellite(vec3 sky, vec3 rd, vec3 axis, float radius, bool smallMoon, float
                 .46*impacts(p*25.6+offset,light,aa*89.);
   float albedo=.96-.39*plains-.17*lowlands+.175*warp.y+.208*hills.b+.235*rock.b+.255*fines.b+craters;
   albedo+=.23*streak+.54*(1.-smoothstep(.015,.04,span));
-  float cosine=dot(n,sun)+.061*rock.a+.044*fines.a;
+  float cosine=dot(n,solar)+.061*rock.a+.044*fines.a;
   float phase=pow(sat(cosine),.62);
   vec3 stone=smallMoon?vec3(.727,.888,1.23):vec3(1.,.979,.947);
-  vec3 bounce=sky*(.617+.226*z)+stone*.099;
-  vec3 lit=mix(bounce,stone*1.2,phase);
+  vec3 bounce=mix(sky*(.617+.226*z)+stone*.099,stone*.028,skyLight.x);
+  vec3 lit=mix(bounce,stone*mix(1.2,1.02,skyLight.x),phase);
   vec3 surface=lit*(1.+(albedo-.86)*(.64+.31*phase));
   float disc=1.-smoothstep(1.-aa,1.+aa,r2);
   return mix(sky,surface,disc*(1.-haze)*.94);

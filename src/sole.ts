@@ -1,7 +1,7 @@
 import { clamp, smooth, noiseSeed, mix } from './terrain.ts'
 
-// The local raster is aligned with the sunlight. Positive v points toward the
-// sun. With a fixed solar bearing we can cache the horizon for any elevation.
+// Cache the tread horizon along the western bearing. At other azimuths
+// the shader uses the live surface normal for the depression instead.
 const size = 192,
   spacing = 0.5 / size,
   cosine = 2 / Math.sqrt(5),
