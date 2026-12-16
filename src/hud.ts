@@ -1,23 +1,176 @@
 import type { Survival } from './cycle.ts'
 import type { Player } from './player.ts'
+import { gauges } from './gauges.ts'
 
-const water = document.getElementById('water')!
-const level = document.getElementById('level')!
-const fatigue = document.getElementById('fatigue')!
-const reading = document.getElementById('reading')!
+const byId = (id: string) => document.getElementById(id)!
+const water = byId('water')
+const reading = byId('reading')
+const fatigue = byId('fatigue')
+const unit = byId('units') as HTMLSelectElement
+const waterStyle = byId('waterStyle') as HTMLInputElement
+const tempStyle = byId('tempStyle') as HTMLInputElement
+export const hudFields = [unit, waterStyle, tempStyle]
+const sample = byId('testFill') as HTMLInputElement
+export const gallery = byId('gallery') as HTMLDialogElement
+const numbers = (i: number) => String(i).padStart(2, '0')
+const styles = [
+  'Coordinates',
+  'Horizon',
+  'Sun',
+  'Ambient',
+  'Amber',
+  'Thermometer',
+  'Brackets',
+  'Scale',
+  'High contrast',
+  'Glass',
+]
+
+function gauge(index: number, id: string) {
+  const { path, width, detail, scale = 1 } = gauges[index - 1]
+  return `<svg class="gauge" viewBox="-27 0 108 126" style="--scale:${scale}" aria-hidden="true">
+  <defs>
+    <linearGradient id="pool${id}" x1="0" y1="0" x2=".13" y2="1">
+      <stop stop-color="#94eeff"/><stop offset=".34" stop-color="#3ebdee"/><stop offset="1" stop-color="#2788d9"/>
+    </linearGradient>
+    <path id="figure${id}" d="${path}"/>
+    <clipPath id="clip${id}"><use href="#figure${id}"/></clipPath>
+  </defs>
+  <use href="#figure${id}" fill="#09121e" fill-opacity=".55" stroke="#111c28" stroke-opacity=".58" stroke-width="${width + 1.45}" stroke-linejoin="round"/>
+  <g clip-path="url(#clip${id})"><path class="level" fill="url(#pool${id})" stroke="#d8fcff" stroke-width="1.7"/></g>
+  <use href="#figure${id}" stroke="#fffaf0" stroke-width="${width}" stroke-linejoin="round" fill="none"/>
+  ${detail ? `<path d="${detail}" fill="none" stroke="#fffbeb" stroke-opacity=".84" stroke-width="1.5" stroke-linecap="round"/>` : ''}
+  </svg>`
+}
+
+function fillGauge(level: Element, fill: number, tilt = 0, ripple = 0) {
+  const y = 123 - 120 * fill
+  level.setAttribute('d', `M-28 ${y + tilt} Q0 ${y - ripple} 27 ${y} T82 ${y - tilt} V130 H-28Z`)
+}
+
+// All simulation temperatures remain in Celsius.
+export function temperature(celsius: number, units = unit.value, decimals = 1) {
+  const fahrenheit = units !== 'C'
+  return (fahrenheit ? celsius * 1.8 + 32 : celsius).toFixed(decimals) + '°' + (fahrenheit ? 'F' : 'C')
+}
+const sun =
+  '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>'
+const thermometer =
+  '<svg viewBox="0 0 16 28"><path d="M4 18V5a3 3 0 0 1 6 0v13a5 5 0 1 1-6 0ZM7 22V11m6-6h2m-2 5h2m-2 5h2"/><circle cx="7" cy="22" r="1.2"/></svg>'
+function display(node: HTMLElement, style: number, celsius: number, units: string) {
+  const value = temperature(celsius, units, [2, 3, 6, 9].includes(style) ? 0 : 1)
+  const key = style + value
+  if (node.dataset.value === key) return
+  node.dataset.value = key
+  node.dataset.style = String(style)
+  const icon = style === 3 ? sun : style === 6 ? thermometer : ''
+  node.innerHTML = `${icon}<span>${value.slice(0, -2)}<small>${value.slice(-2)}</small></span>`
+}
+
+let level: SVGPathElement
+function selectGauge(index: number) {
+  if (water.dataset.style === String(index)) return
+  water.dataset.style = String(index)
+  water.innerHTML = gauge(index, 'Main')
+  level = water.querySelector<SVGPathElement>('.level')!
+}
+
 export function hud(life: Survival, player: Player, hasThermometer: boolean, motion: number) {
   const { time, water: fill, critical } = life
-  const y = 123 - 120 * fill
   const tilt =
     motion * (Math.sin(time * 2.4) * 0.48 + Math.sin(player.phase * Math.PI) * player.strideWeight * 1.7)
   const ripple = motion * Math.cos(time * 3) * 0.85
-  level.setAttribute('d', `M0 ${y + tilt} Q14 ${y - ripple} 27 ${y} T54 ${y - tilt} V130 H0Z`)
+  selectGauge(Number(waterStyle.value))
+  fillGauge(level, fill, tilt, ripple)
   water.setAttribute('aria-valuenow', String(Math.round(100 * fill)))
   level.style.opacity = String(1 - critical * (0.19 + 0.16 * Math.sin(time * 6)))
   fatigue.style.opacity = String(critical * (0.68 + 0.11 * motion * Math.sin(time * 6)))
   reading.hidden = !hasThermometer
-  if (hasThermometer) {
-    const temperature = life.air.toFixed(1) + '°C'
-    if (reading.textContent !== temperature) reading.textContent = temperature
-  }
+  if (hasThermometer) display(reading, Number(tempStyle.value), life.air, unit.value)
+}
+
+export function refreshHudSettings() {
+  const a = Number(waterStyle.value),
+    b = Number(tempStyle.value)
+  if (!Number.isInteger(a) || !gauges[a - 1]) waterStyle.value = '1'
+  if (!Number.isInteger(b) || !styles[b - 1]) tempStyle.value = '1'
+  if (!unit.value) unit.value = 'F'
+  byId('stylePair').textContent =
+    'W' + numbers(Number(waterStyle.value)) + ' / T' + numbers(Number(tempStyle.value)) + '  ›'
+}
+
+// The picker uses sample values. Styling the locked thermometer must never
+// reveal the temperature in a real run or modify the player's reserves.
+let figure = 1,
+  style = 1,
+  units = 'F'
+const sampleAir = 38
+function choices(group: string, names: string[], choose: (i: number) => void) {
+  return names.map((name, i) => {
+    const button = document.createElement('button')
+    button.title = name
+    button.setAttribute('aria-label', name + ' ' + numbers(i + 1))
+    button.innerHTML =
+      (group === 'waterChoices' ? gauge(i + 1, 'Option' + i) : '<span class="temperature"></span>') +
+      '<span class="choiceNumber mono">' +
+      numbers(i + 1) +
+      '</span>'
+    button.onclick = () => {
+      choose(i + 1)
+      preview()
+    }
+    byId(group).append(button)
+    return button
+  })
+}
+const figures = choices(
+  'waterChoices',
+  gauges.map((g) => g.name),
+  (i) => (figure = i),
+)
+const readings = choices('tempChoices', styles, (i) => (style = i))
+const buttons = byId('unitChoices').querySelectorAll('button')
+buttons.forEach(
+  (button) =>
+    (button.onclick = () => {
+      units = button.value
+      preview()
+    }),
+)
+function preview() {
+  const amount = sample.valueAsNumber / 100
+  byId('sampleValue').textContent = sample.value + '%'
+  figures.forEach((button, i) => {
+    button.setAttribute('aria-pressed', String(figure === i + 1))
+    fillGauge(button.querySelector('.level')!, amount)
+  })
+  readings.forEach((button, i) => {
+    button.setAttribute('aria-pressed', String(style === i + 1))
+    display(button.querySelector('.temperature')!, i + 1, sampleAir, units)
+  })
+  buttons.forEach((button) => button.setAttribute('aria-pressed', String(button.value === units)))
+  byId('selection').textContent =
+    `W${numbers(figure)}  ${gauges[figure - 1].name}    /    T${numbers(style)}  ${styles[style - 1]}`
+  selectGauge(figure)
+  fillGauge(level, amount)
+  level.style.opacity = '1'
+  reading.hidden = false
+  display(reading, style, sampleAir, units)
+}
+
+export function openGallery() {
+  figure = Number(waterStyle.value)
+  style = Number(tempStyle.value)
+  units = unit.value
+  preview()
+  gallery.returnValue = ''
+  gallery.showModal()
+}
+sample.oninput = preview
+byId('dismiss').onclick = () => gallery.close()
+byId('applyHud').onclick = () => {
+  waterStyle.value = String(figure)
+  tempStyle.value = String(style)
+  unit.value = units
+  gallery.close('apply')
 }

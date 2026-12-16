@@ -13,49 +13,8 @@
     <div id="veil"></div>
     <div id="fatigue"></div>
     <div id="vitals">
-      <span id="reading" aria-label="Ambient temperature" hidden></span>
-      <svg
-        id="water"
-        viewBox="0 0 54 126"
-        role="meter"
-        aria-label="Water"
-        aria-valuemin="0"
-        aria-valuemax="100"
-      >
-        <defs>
-          <linearGradient id="pool" x1="0" y1="0" x2="0.13" y2="1">
-            <stop stop-color="#94eeff" />
-            <stop offset=".34" stop-color="#3ebdee" />
-            <stop offset="1" stop-color="#2788d9" />
-          </linearGradient>
-          <path
-            id="figure"
-            d="M27 3 Q34 3 34 10 L33.6 14 Q32 18 30 19 L30.6 22
-            L40 25 Q44 26 44.5 34 L45.5 44 Q47 47 47.7 54 L49 62 Q51 67 49 70
-            Q46 72 45 67 L44 63 L40 53 L37 40 L35 52 L38 65 Q39 72 36 86
-            L35.6 94 Q37 102 34.5 113 L35 117 L38 121 Q38 123 35 123 L29.5 123
-            Q28.5 123 29 119 L30 114 L29 100 L29 89 L27 71 L25 89 L25 100
-            L24 114 L25 119 Q25.5 123 24.5 123 L19 123 Q16 123 16 121 L19 117
-            L19.5 113 Q17 102 18.4 94 L18 86 Q15 72 16 65 L19 52 L17 40 L14 53
-            L10 63 L9 67 Q8 72 5 70 Q3 67 5 62 L6.3 54 Q7 47 8.5 44 L9.5 34
-            Q10 26 14 25 L23.4 22 L24 19 Q22 18 20.4 14 L20 10 Q20 3 27 3 Z"
-          />
-          <clipPath id="bodyClip"><use href="#figure" /></clipPath>
-        </defs>
-        <use
-          href="#figure"
-          fill="#09121e"
-          fill-opacity=".55"
-          stroke="#111c28"
-          stroke-opacity=".58"
-          stroke-width="3.8"
-          stroke-linejoin="round"
-        />
-        <g clip-path="url(#bodyClip)">
-          <path id="level" fill="url(#pool)" stroke="#d8fcff" stroke-width="1.7" />
-        </g>
-        <use href="#figure" stroke="#fffaf0" stroke-width="2.35" stroke-linejoin="round" fill="none" />
-      </svg>
+      <span id="reading" class="temperature" hidden></span>
+      <div id="water" role="meter" aria-label="Water" aria-valuemin="0" aria-valuemax="100"></div>
     </div>
     <button id="collect" hidden></button>
     <div id="saveAlert" hidden role="alert">
@@ -135,6 +94,15 @@
             <option value="4320">8K</option>
           </select></label
         >
+        <label
+          >Temperature
+          <select id="units">
+            <option value="F">Fahrenheit</option>
+            <option value="C">Celsius</option>
+          </select>
+        </label>
+        <input type="hidden" id="waterStyle" value="1" />
+        <input type="hidden" id="tempStyle" value="1" />
         <label id="timeControl" hidden
           >Time of day<input id="sun" type="range" min="0" max="1439" value="936" /><output></output
         ></label>
@@ -153,6 +121,7 @@
         <label
           >Head motion<input id="motion" type="range" min="0" max="100" value="70" /><output></output
         ></label>
+        <button id="customize">Customize HUD <span id="stylePair" class="mono"></span></button>
         <label>Show performance<input id="perf" type="checkbox" /></label>
         <div class="row">
           <button class="link" id="defaults">Reset settings</button
@@ -191,6 +160,36 @@
         </p>
       </section>
       <button class="enter" id="back">Done</button>
+    </dialog>
+    <dialog id="gallery" aria-labelledby="galleryTitle">
+      <div class="bar">
+        <h2 id="galleryTitle">Survival HUD</h2>
+        <button class="icon" id="dismiss" aria-label="Cancel HUD changes">
+          <svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5" /></svg>
+        </button>
+      </div>
+      <section aria-labelledby="waterTitle">
+        <div class="galleryLine">
+          <h3 id="waterTitle">Water</h3>
+          <label
+            >Preview <input id="testFill" type="range" min="0" max="100" value="57" /><output
+              id="sampleValue"
+            ></output
+          ></label>
+        </div>
+        <div id="waterChoices" class="choices"></div>
+      </section>
+      <section aria-labelledby="tempTitle">
+        <div class="galleryLine">
+          <h3 id="tempTitle">Temperature</h3>
+          <div id="unitChoices"><button value="F">°F</button><button value="C">°C</button></div>
+        </div>
+        <div id="tempChoices" class="choices"></div>
+      </section>
+      <div class="galleryLine footer">
+        <span id="selection" class="mono"></span>
+        <button id="applyHud" class="enter">Apply</button>
+      </div>
     </dialog>
     <button class="icon" hidden id="touchPause" aria-label="Pause">II</button>
     <div id="hint" role="status"></div>

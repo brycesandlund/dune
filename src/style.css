@@ -475,7 +475,7 @@ p {
   white-space: pre;
 }
 body:not(.testing) .debug,
-body:not(.play) #vitals,
+body:not(.play):not(:has(#gallery[open])) #vitals,
 body:not(.play) #collect,
 body:not(.play) #fatigue {
   display: none;
@@ -499,19 +499,360 @@ body:not(.play) #fatigue {
   pointer-events: none;
 }
 #water {
-  height: clamp(92px, 13vh, 166px);
+  --height: clamp(92px, 13vh, 166px);
+  display: grid;
+  justify-items: center;
+}
+.gauge,
+button .gauge {
+  display: block;
+  height: calc(var(--height) * var(--scale));
+  width: auto;
   filter: drop-shadow(0 1px 2px #0d131bc9) drop-shadow(0 0 5px #152b4459);
 }
-#reading {
-  color: #fffaf0;
+.temperature {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38em;
+  color: var(--paper);
   font:
-    500 clamp(14px, 1.85vh, 22px)/1 'Jost Variable',
-    sans-serif;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.045em;
+    400 clamp(13px, 1.7vh, 20px)/1 'IBM Plex Mono',
+    monospace;
+  letter-spacing: 0.095em;
   text-shadow:
     0 1px 2px #10171d,
     0 0 5px #10171de6;
+}
+.temperature small {
+  font-size: 1em;
+}
+.temperature svg {
+  width: 1.3em;
+  height: 1.4em;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  fill: none;
+  stroke-linecap: round;
+  filter: drop-shadow(0 1px 1px #1118);
+}
+.temperature[data-style='2'] span {
+  font:
+    400 1.4em/1 'Jost Variable',
+    sans-serif;
+  letter-spacing: 0.1em;
+}
+.temperature[data-style='2'] small {
+  margin-left: 0.08em;
+  font-size: 0.8em;
+}
+.temperature[data-style='3'] svg {
+  color: #ffd99d;
+}
+.temperature[data-style='4'] {
+  flex-direction: column;
+}
+.temperature[data-style='4']::before {
+  content: 'AMBIENT';
+  font-size: 0.64em;
+  letter-spacing: 0.24em;
+}
+.temperature[data-style='5'] {
+  color: #ffd294;
+  letter-spacing: 0.035em;
+}
+.temperature[data-style='5'] span {
+  border-bottom: 1px solid;
+  padding-bottom: 0.32em;
+}
+.temperature[data-style='6'] {
+  gap: 0.16em;
+}
+.temperature[data-style='6'] svg {
+  width: 1.12em;
+  height: 1.8em;
+}
+.temperature[data-style='7'] {
+  letter-spacing: 0.02em;
+}
+.temperature[data-style='7']::before,
+.temperature[data-style='7']::after {
+  content: '';
+  height: 1.32em;
+  width: 0.19em;
+  border: 1px solid #ffebcba6;
+}
+.temperature[data-style='7']::before {
+  border-right: 0;
+}
+.temperature[data-style='7']::after {
+  border-left: 0;
+}
+.temperature[data-style='8'] {
+  flex-direction: column-reverse;
+  color: #d0efff;
+  letter-spacing: 0.04em;
+}
+.temperature[data-style='8']::before {
+  content: '';
+  width: 100%;
+  height: 0.37em;
+  background: repeating-linear-gradient(to right, currentColor 0 1px, transparent 1px 10%);
+}
+.temperature[data-style='9'] span {
+  font:
+    550 1.72em/0.98 'Jost Variable',
+    sans-serif;
+  letter-spacing: 0.01em;
+}
+.temperature[data-style='9'] small {
+  font:
+    0.5em/1 'IBM Plex Mono',
+    monospace;
+  vertical-align: top;
+  margin-left: 0.23em;
+}
+.temperature[data-style='10'] {
+  background: #1517199c;
+  border: 1px solid #ffe7c166;
+  border-radius: 2px;
+  padding: 0.42em 0.56em;
+  letter-spacing: 0.04em;
+}
+#customize {
+  width: 100%;
+  height: 48px;
+  justify-content: space-between;
+  border-top: 1px solid #efd4a722;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 16px;
+  font-weight: 400;
+  padding: 0;
+}
+#customize span {
+  color: #f6c389;
+}
+#customize:hover {
+  color: #ffd394;
+}
+body:has(#gallery[open]) :is(#veil, #stats) {
+  opacity: 0;
+}
+#gallery {
+  width: min(1160px, calc(100vw - 242px));
+  max-width: none;
+  max-height: 94dvh;
+  padding: 24px 30px;
+  margin: auto;
+  background: linear-gradient(125deg, #231b16ef, #171516ed);
+  border: 1px solid #ffe5b746;
+  box-shadow: 0 14px 62px #110d0944;
+}
+#gallery::backdrop {
+  background: transparent;
+}
+#gallery .bar {
+  margin-bottom: 6px;
+}
+#gallery h3 {
+  font:
+    400 12px 'IBM Plex Mono',
+    monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  margin: 0;
+}
+.galleryLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  gap: 0.5rem;
+}
+.galleryLine label {
+  border: none;
+  height: auto;
+  gap: 10px;
+  font-size: 14px;
+  color: #ddcbb3;
+}
+.galleryLine output {
+  width: 36px;
+}
+#testFill {
+  width: 130px;
+}
+#gallery section + section {
+  margin-top: 18px;
+}
+#unitChoices {
+  display: flex;
+  gap: 2px;
+}
+#unitChoices button {
+  height: 28px;
+  width: 40px;
+  font:
+    13px 'IBM Plex Mono',
+    monospace;
+  letter-spacing: 0.03em;
+}
+#unitChoices button[aria-pressed='true'] {
+  background: #fce5c4;
+  color: #201813;
+  border-radius: 2px;
+}
+.choices {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 6px;
+}
+.choices button {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 0 9px;
+  min-width: 0;
+  position: relative;
+  background: #ffedcd08;
+  border: 1px solid #ffedcd20;
+  border-radius: 3px;
+}
+.choices button:hover {
+  background: #fff4df14;
+}
+.choices button[aria-pressed='true'] {
+  border-color: #ffd494;
+  background: #ebb57116;
+}
+.choices button[aria-pressed='true'] .choiceNumber {
+  color: #ffcd89;
+}
+.choiceNumber {
+  color: #ccbcaa;
+  letter-spacing: 0.08em;
+}
+.choices button[aria-pressed='true'] .choiceNumber::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  position: absolute;
+  bottom: 14px;
+  left: calc(50% - 17px);
+  transform: rotate(45deg);
+  background: #ffcd89;
+}
+#waterChoices button {
+  --height: clamp(64px, 7.15vw, 106px);
+  height: calc(var(--height) + 49px);
+}
+#waterChoices .gauge {
+  margin: auto;
+}
+#tempChoices button {
+  height: 88px;
+}
+#tempChoices .temperature {
+  font-size: clamp(10px, 0.92vw, 14px);
+  margin: auto;
+}
+#selection {
+  color: #edcfab;
+  white-space: pre-wrap;
+  letter-spacing: 0.08em;
+  line-height: 1.6;
+}
+.footer {
+  margin-top: 22px;
+  border-top: 1px solid #efd4a722;
+  padding-top: 18px;
+}
+#applyHud {
+  min-width: 120px;
+  height: 42px;
+}
+@media (max-width: 1160px) {
+  #gallery {
+    width: calc(100vw - 138px);
+    margin: auto 20px auto auto;
+    padding: 16px 18px;
+  }
+  #vitals {
+    left: 19px;
+  }
+  #tempChoices .temperature {
+    font-size: 10.5px;
+  }
+  .choices {
+    gap: 4px;
+  }
+}
+@media (max-width: 970px) {
+  .choices {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  #waterChoices button {
+    --height: 74px;
+  }
+  #tempChoices .temperature {
+    font-size: clamp(10px, 1.48vw, 13px);
+  }
+  #tempChoices button {
+    height: 76px;
+  }
+  #gallery .bar,
+  #gallery section + section {
+    margin: 0;
+  }
+  #gallery h2 {
+    font-size: 17px;
+  }
+  .footer {
+    margin-top: 12px;
+    padding-top: 12px;
+  }
+}
+@media (max-width: 610px) {
+  #gallery {
+    width: calc(100vw - 100px);
+    margin: auto 8px auto auto;
+    padding: 12px;
+  }
+  .choices {
+    grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  }
+  #waterChoices button {
+    --height: 68px;
+  }
+  #gallery h3 {
+    font-size: 10px;
+  }
+  .galleryLine label {
+    font-size: 0;
+    gap: 4px;
+  }
+  #testFill {
+    width: 70px;
+  }
+  #applyHud {
+    min-width: 76px;
+    padding: 0 10px;
+  }
+  #selection {
+    font-size: 9px;
+  }
+  body:has(#gallery[open]) #vitals {
+    left: 7px;
+    width: 78px;
+  }
+  body:has(#gallery[open]) #water {
+    --height: 92px;
+  }
+  body:has(#gallery[open]) #reading {
+    font-size: 12px;
+  }
 }
 #collect,
 #saveAlert {

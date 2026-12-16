@@ -1,7 +1,7 @@
 import { coordinates, DAY, heavens, Survival, timeLabel } from './cycle.ts'
 import { session } from './session.ts'
 import { reserve } from './sites.ts'
-import { hud } from './hud.ts'
+import { gallery, hud, hudFields, openGallery, refreshHudSettings, temperature } from './hud.ts'
 import { clamp, mix } from './terrain.ts'
 import { createEngine, createWorld } from './world.ts'
 import { renderSize, MAX_HEIGHT } from './resolution.ts'
@@ -21,9 +21,12 @@ const slider = (name: string) => el<HTMLInputElement>(name)
 const range = (name: string) => slider(name).valueAsNumber
 const res = el<HTMLSelectElement>('res')
 // Keep the original storage slots stable when the visible controls move.
-const pref = ['res', 'sun', 'wind', 'volume', 'look', 'motion', 'perf', 'steps'].map((id) =>
-  el<HTMLInputElement | HTMLSelectElement>(id),
-)
+const pref = [
+  ...['res', 'sun', 'wind', 'volume', 'look', 'motion', 'perf', 'steps'].map((id) =>
+    el<HTMLInputElement | HTMLSelectElement>(id),
+  ),
+  ...hudFields,
+]
 let timer: number
 function message(text: string, ms = 3100) {
   clearTimeout(timer)
@@ -36,7 +39,8 @@ async function main() {
   const engine = await createEngine(canvas)
   const params = new URLSearchParams(location.search)
   const diagnostics = params.has('stream')
-  const testing = diagnostics || params.has('seed') || params.has('region')
+  const hudDemo = params.has('hud')
+  const testing = hudDemo || diagnostics || params.has('seed') || params.has('region')
   document.body.classList.toggle('testing', testing)
   const account = testing
     ? undefined
@@ -171,6 +175,7 @@ async function main() {
   addEventListener('resize', resize)
   const defaults = pref.map((field) => field.value)
   function refresh() {
+    refreshHudSettings()
     for (const input of pref) {
       if (input.type === 'range' && input.id !== 'sun')
         input.nextElementSibling!.textContent = input.value + '%'
@@ -200,11 +205,11 @@ async function main() {
   }
   // Merge each control with the latest saved values. Another tab can
   // have changed the wind since this tab last loaded its settings.
-  function save(changed?: (typeof pref)[number]) {
+  function save(...changed: typeof pref) {
     try {
-      const saved = changed ? readPreferences() : []
+      const saved = changed.length ? readPreferences() : []
       pref.forEach((input, i) => {
-        if (input.id === 'sun' || (changed && changed !== input)) return
+        if (input.id === 'sun' || (changed.length && !changed.includes(input))) return
         saved[i] =
           input === res
             ? preferredSize
@@ -286,10 +291,8 @@ async function main() {
     control.onlostpointercapture = commit
     return () => pointer !== null
   }
-  const environment = ['sun', 'wind'].map((id) => {
-    const control = slider(id)
-    return { control, dragging: captureRange(control) }
-  })
+  captureRange(slider('sun'))
+  const windDragging = captureRange(slider('wind'))
   el('defaults').onclick = () => {
     pref.forEach((field, i) => (field.value = defaults[i]))
     slider('perf').checked = false
@@ -302,14 +305,12 @@ async function main() {
   function syncEnvironment() {
     try {
       const saved = readPreferences()
-      for (const { control, dragging } of environment) {
-        if (control.id === 'sun') continue
+      for (const control of [...hudFields, slider('wind')]) {
+        if (control.id === 'wind' && windDragging()) continue
         const value = saved[pref.indexOf(control)]
-        if (!dragging() && typeof value === 'string' && value !== control.value) {
-          control.value = value
-          refresh()
-        }
+        if (typeof value === 'string' && value !== control.value) control.value = value
       }
+      refresh()
     } catch {
       el('storageWarning').hidden = false
     }
@@ -325,6 +326,16 @@ async function main() {
     el('controls').hidden = settings
     el('panelTitle').textContent = settings ? 'Settings' : 'Controls'
     panel.showModal()
+  }
+  gallery.onclose = () => {
+    if (gallery.returnValue === 'apply') {
+      refreshHudSettings()
+      save(...hudFields)
+    }
+  }
+  el('customize').onclick = () => {
+    panel.close()
+    openGallery()
   }
   el('tune').onclick = () => openTab(true)
   el('help').onclick = () => openTab(false)
@@ -390,7 +401,7 @@ async function main() {
     }
   }
   function play() {
-    if (returning || playing || panel.open || first) return
+    if (returning || playing || gallery.open || panel.open || first) return
     if (life.dead) {
       if (!account) {
         const next = new URL(location.href)
@@ -496,7 +507,7 @@ async function main() {
       }
   }
   addEventListener('keydown', (e) => {
-    if (e.metaKey || e.altKey || e.ctrlKey || panel.open || e.repeat) return
+    if (e.metaKey || e.altKey || e.ctrlKey || gallery.open || panel.open || e.repeat) return
     if (e.code === 'KeyM') el('audio').click()
     if (!playing) {
       if (e.code === 'Enter' && document.activeElement === document.body) play()
@@ -581,7 +592,7 @@ async function main() {
         if (player.free) life.time += activeTime
         else life.advance(activeTime, jumps)
         jumps = 0
-        hud(life, player, found.length > 0, range('motion') / 100)
+        hud(life, player, hudDemo || found.length > 0, range('motion') / 100)
         if (life.dead) pause()
         else if (life.time - checkpoint >= 5) saveRun()
       }
@@ -626,6 +637,7 @@ async function main() {
     if (first && world.scene.isReady()) {
       first = false
       menu.hidden = false
+      if (hudDemo) openGallery()
       boot.classList.add('loaded')
       setTimeout(() => (boot.hidden = true), 560)
     }
@@ -643,7 +655,7 @@ async function main() {
               describeSand(),
               world.stats(),
               timeLabel(life.time),
-              life.air.toFixed(1) + '°C',
+              temperature(life.air),
               'Sun ' + Math.round(life.sunlight * 100) + '%',
               'Water ' +
                 (life.water * 100).toFixed(1) +
