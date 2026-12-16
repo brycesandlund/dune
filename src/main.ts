@@ -2,7 +2,7 @@ import { clamp, mix } from './terrain.ts'
 import { createEngine, createWorld } from './world.ts'
 import { renderSize, MAX_HEIGHT } from './resolution.ts'
 import { Player } from './player.ts'
-import { Soundscape } from './sound.ts'
+import { Soundscape, gustAt } from './sound.ts'
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const canvas = el<HTMLCanvasElement>('world')
@@ -32,11 +32,32 @@ async function main() {
   const engine = await createEngine(canvas)
   const params = new URLSearchParams(location.search)
   const seed = Number(params.get('seed') ?? 7109)
-  const world = await createWorld(engine, Number.isSafeInteger(seed) ? seed : 7109)
+  // Field visits use real world coordinates. Return to start always brings
+  // you back to the original ridge, with the same seed.
+  const visits = new Map([
+    ['spice', { x: -173, z: 347, yaw: -0.32, pitch: 0.092 }],
+    ['flats', { x: 275, z: -226, yaw: -0.88, pitch: 0.11 }],
+    ['worm', { x: 3152, z: -84, yaw: -0.205, pitch: 0.105 }],
+  ])
+  const visit = visits.get(params.get('region') ?? '')
+  const world = await createWorld(engine, Number.isSafeInteger(seed) ? seed : 7109, visit)
   const { terrain } = world
   const diagnostics = params.has('stream')
   let returning = false
   let player = new Player(terrain)
+  if (visit) Object.assign(player, visit, { y: terrain.sample(visit.x, visit.z) })
+  function describeSand() {
+    const { rock, spice, wormTerritory, drum, flat } = terrain.conditions(player.x, player.z)
+    if (rock) return 'Bedrock'
+    return [
+      flat > 0.8 ? 'Flat' : 'Dunes',
+      spice > 0.05 ? 'Spice ' + Math.round(spice * 100) + '%' : '',
+      wormTerritory ? 'Worm territory' : 'Shallow sand',
+      drum > 0.35 ? 'Drum sand' : '',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  }
   let playing = false,
     started = false,
     dragging = false,
@@ -425,18 +446,20 @@ async function main() {
         keys,
         (x, z, yaw, side, speed) => {
           world.tracks.add(x, z, yaw, side, speed)
-          audio.step(side, speed)
+          const { worm, drum } = terrain.conditions(x, z)
+          audio.step(side, speed, worm, drum)
         },
         range('motion') * 0.01,
       )
     }
     const wind = range('wind') * 0.01
-    audio.update(dt, wind, player)
     if (playing || !started) {
       world.tracks.fade(dt, wind)
       clock += dt
       windTime += dt * wind
     }
+    const gust = gustAt(clock)
+    audio.update(dt, wind, player, gust)
     if (targetSun !== lastSun) {
       world.sunlight(targetSun)
       lastSun = targetSun
@@ -447,7 +470,7 @@ async function main() {
     camera.rotation.set(player.pitch, player.yaw, player.roll)
     camera.fov = mix(camera.fov, 1.08 + 0.055 * player.sprint, dt * 5)
     world.animate(player, clock, breathing, windTime, wind)
-    world.render(windTime, wind)
+    world.render(windTime, wind, gust)
     if (capture) {
       capture = false
       engine.onEndFrameObservable.addOnce(download)
@@ -481,7 +504,7 @@ async function main() {
         Math.round(count / elapsed) + ' fps',
         ((1000 * elapsed) / count).toFixed(1) + ' ms',
         ...(diagnostics
-          ? [Math.round(player.x) + ', ' + Math.round(player.z) + ' m', world.stats()]
+          ? [Math.round(player.x) + ', ' + Math.round(player.z) + ' m', describeSand(), world.stats()]
           : []),
       ].join('   ·   ')
       count = elapsed = 0

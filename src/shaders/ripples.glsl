@@ -14,6 +14,11 @@ varying vec4 windPhases;
 varying vec2 windShape;
 #endif
 
+// Patches of compacted sand hold much less loose ripple relief.
+float drumSand(float bed){
+  return max(0.,bed-DEEP)/(1.-DEEP);
+}
+
 struct Ripples {
   float broad, curl, eddy, small, axis;
   float phase, second, blend, density;

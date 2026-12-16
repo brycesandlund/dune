@@ -32,6 +32,24 @@ Settings shows the internal render dimensions directly under the resolution labe
 
 Enable the performance overlay to read the actual internal size and frame timing. The idle menu limits frames to save power when the overlay is off. Use **Return to start** to get back to the original ridge.
 
+## Visit the new terrain
+
+These links start on foot in the same streamed world. They use the default seed 7109. **Return to start** goes back to the opening ridge. Add `&stream` for a readout of the ground under the camera. A spice percentage is a relative concentration from the terrain generator.
+
+| Visit | What to try |
+| --- | --- |
+| [Mineral basin](http://localhost:5173/?region=spice) | Watch the low copper haze rise in gusts. At zero wind only a faint mineral tint remains between the ripples. |
+| [Bare flats](http://localhost:5173/?region=flats) | Cross a shallow, gently rolling pan. Compare its low relief to the surrounding slip faces. |
+| [Deep desert](http://localhost:5173/?region=worm) | Start on a compact patch high on a ridge. Jump, listen to the impact, then walk onto loose sand and compare the sound. |
+
+The starting ridge overlooks the rich pan to the left of the sun-facing route. Two basins near the original cliffs have fixed locations to make comparisons repeatable. Farther out, the world seed determines basin locations, orientation, size and mineral deposits. Each pan reserves a gently undulating central apron. The harvester and worm encounters are still future work.
+
+### Open sand and rock
+
+The design draws on [Herbert’s glossary](https://andrejjh.github.io/duneToI.html) for the scale of a crawler and the impact sound of compacted drum sand. The [crossing in Book II](https://www.sparknotes.com/lit/dune/section6/) informs the contrast between rock refuges and exposed sand. [Mining in worm habitat](https://en.wikipedia.org/wiki/Sandworm_%28Dune%29) motivates the overlap between mineral deposits and deep sand.
+
+`Terrain.conditions(x, z)` samples the loaded terrain for rock, flatness, spice, worm habitat strength, a territory flag and drum-sand intensity. A continuous field approximates sand depth across kilometres. Large massifs reduce that depth around their buried shoulders, while exposed rock excludes habitat. Rich basins have deep sand under their floors. Locally compacted patches can ring underfoot. The 135 m shelf reach, habitat threshold, compaction profile and colour treatment are game design choices. No danger or damage is active.
+
 ## Test terrain streaming
 
 Open `/?stream&res=2160` for the 4K test view, or `/?stream` to keep the selected resolution. The overlay shows player X and Z in metres, the steady tile count, completed shifts and the latest background load time, including GPU staging. This last number spans multiple frames. Use the frame timing next to FPS to spot stalls.
@@ -64,4 +82,4 @@ npm run build
 npm run preview
 ```
 
-Tests cover terrain streaming, bounded tile coverage, repeat visits, ripple geometry and transitions, shadow response and alignment, boot deformation and seams, track expiration, movement, footfalls, camera limits and resolution. The build type-checks the TypeScript and emits the static application in `dist/`. Open the preview URL and verify entry, mouse capture, movement, pause, free camera and screenshot capture on the target GPU.
+Tests cover basin clearances, mineral drift, drum sand, terrain streaming, bounded tile coverage, repeat visits, ripple geometry and transitions, shadow response and alignment, boot deformation and seams, track expiration, movement, footfalls, camera limits and resolution. The build type-checks the TypeScript and emits the static application in `dist/`. Open the preview URL and verify entry, mouse capture, movement, pause, free camera and screenshot capture on the target GPU.

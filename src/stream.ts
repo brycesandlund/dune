@@ -1,4 +1,16 @@
-import { cellSeed, HALO, METRES, RADIUS, TILE, Terrain, rand, type Field } from './terrain.ts'
+import {
+  cellSeed,
+  HALO,
+  HALF,
+  METRES,
+  N,
+  RADIUS,
+  STEP,
+  TILE,
+  Terrain,
+  rand,
+  type Field,
+} from './terrain.ts'
 import { meshBuilder } from './mesh.ts'
 import type { Surface } from './impression.ts'
 
@@ -26,7 +38,7 @@ export function coverage(cx: number, cz: number) {
   return tiles
 }
 
-function spindrift(terrain: Terrain, x0: number, z0: number) {
+export function spindrift(terrain: Terrain, x0: number, z0: number) {
   const random = rand(cellSeed(311, x0 / METRES, z0 / METRES))
   const pos: number[] = [],
     info: number[] = [],
@@ -45,6 +57,27 @@ function spindrift(terrain: Terrain, x0: number, z0: number) {
     for (let j = 0; j < 4; j++) {
       pos.push(x, h, z)
       info.push(w, density, t)
+    }
+    uv.push(-1, -1, 1, -1, -1, 1, 1, 1)
+    indices.push(k, k + 1, k + 2, k + 2, k + 1, k + 3)
+  }
+  // Pigmented streamers originate inside a deposit, even on level ground.
+  // A separate sequence keeps the ordinary crest wisps stable.
+  const scatter = rand(cellSeed(1409, x0 / METRES, z0 / METRES))
+  for (let i = 0; i < 320; i++) {
+    const x = x0 + scatter() * METRES,
+      z = z0 + scatter() * METRES
+    const cell =
+      Math.round((x - terrain.cx + HALF) / STEP) + N * Math.round((z - terrain.cz + HALF) / STEP)
+    const ore = terrain.light[cell * 4] / 255
+    if (ore < 0.18 || scatter() > ore) continue
+    const k = pos.length / 3,
+      phase = scatter(),
+      width = 2.7 + scatter() * 7.4
+    const h = terrain.sample(x, z)
+    for (let j = 0; j < 4; j++) {
+      pos.push(x, h, z)
+      info.push(width, -ore, phase)
     }
     uv.push(-1, -1, 1, -1, -1, 1, 1, 1)
     indices.push(k, k + 1, k + 2, k + 2, k + 1, k + 3)
@@ -74,9 +107,9 @@ export class Generator {
   build({ seed, cx, cz, angle }: Request): Batch {
     const previous = this.previous
     if (previous && previous.seed !== seed) throw new Error('A terrain worker owns a single world seed')
-    const terrain = previous ?? new Terrain(seed)
+    const terrain = previous ?? new Terrain(seed, undefined, cx, cz)
     const old = previous ? coverage(previous.cx, previous.cz) : new Map()
-    if (previous || cx || cz) terrain.shift(cx, cz)
+    if (previous) terrain.shift(cx, cz)
     this.previous = terrain
     terrain.illuminate(angle)
     const build = meshBuilder(terrain)

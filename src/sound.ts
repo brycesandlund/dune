@@ -1,5 +1,18 @@
 import type { Player } from './player.ts'
-import { clamp } from './terrain.ts'
+import { clamp, smooth } from './terrain.ts'
+
+// Sample once per frame so wind audio and suspended dust crest together.
+export function gustAt(time: number) {
+  return (
+    0.79 + 0.22 * Math.sin(time * 0.64) + 0.16 * Math.cos(time * 1.43) + 0.06 * Math.sin(time * 2.58)
+  )
+}
+
+// Compacted sand rings most on a hard landing. Deep, loose sand transmits
+// only a muted low thud. Neither effect implies a creature is present.
+export function impact(worm: number, drum: number, landing: boolean) {
+  return (0.012 * worm + 0.15 * drum) * (landing ? 1.42 : 1)
+}
 
 // Accumulate actual descent on loose sand. A crest crossing or a jump
 // alone shouldn't set off a whole dune.
@@ -45,6 +58,7 @@ export class Soundscape {
   private breathing = 0
   private harmonics: GainNode[] = []
   private low!: GainNode
+  private bed!: GainNode
   private exertion = 0
   private distant = 16
   private playing = false
@@ -110,6 +124,10 @@ export class Soundscape {
     this.breath = mask.amp
     this.rasp = mask.filter
     this.low = this.layer(57, 1).amp
+    this.bed = ctx.createGain()
+    this.bed.gain.value = 0
+    this.low.disconnect()
+    this.low.connect(this.bed).connect(this.bus)
     // Quiet beating partials behind the wind. Stereo detuning makes the
     // drone seem to drift past rather than sit at the centre of the head.
     for (const [pitch, pan] of [
@@ -148,10 +166,31 @@ export class Soundscape {
     return { amp, filter, pan }
   }
   // Different transients for heel, breaking crust, grit and fabric.
-  step(side: number, speed: number) {
+  step(side: number, speed: number, worm: number, drum: number) {
     if (!this.ctx || !this.playing || !this.volume || !this.stepLevel) return
     const ctx = this.ctx,
       gain = this.stepLevel * Math.min(1.24, 0.36 + speed * 0.135)
+    const resonance = impact(worm, drum, side === 0)
+    if (resonance > 0.002) {
+      const t = ctx.currentTime
+      for (const [pitch, weight, decay] of [
+        [81, 1, 0.54],
+        [136, 0.48, 0.37],
+        [203, 0.16, 0.29],
+      ]) {
+        const tone = ctx.createOscillator(),
+          env = ctx.createGain()
+        const f = pitch * (0.96 + Math.random() * 0.07)
+        tone.frequency.setValueAtTime(f * 1.32, t)
+        tone.frequency.exponentialRampToValueAtTime(f, t + 0.073)
+        env.gain.setValueAtTime(0, t)
+        env.gain.linearRampToValueAtTime(gain * resonance * weight, t + 0.009)
+        env.gain.exponentialRampToValueAtTime(0.00001, t + decay)
+        tone.connect(env).connect(this.bus)
+        tone.start(t)
+        tone.stop(t + decay)
+      }
+    }
     for (const [frequency, level, delay, tail, q] of [
       [116, 2.9, 0, 0.18, 0.6],
       [520, 0.45, 0.017, 0.17, 0.79],
@@ -179,16 +218,11 @@ export class Soundscape {
       s.stop(t + tail)
     }
   }
-  update(dt: number, wind: number, player: Player) {
+  update(dt: number, wind: number, player: Player, windGust: number) {
     const { yaw, sprint, exposure } = player
     if (!this.ctx || !this.playing || !this.volume) return
     const time = this.ctx.currentTime
-    const gust =
-      (0.79 +
-        0.22 * Math.sin(time * 0.64) +
-        0.16 * Math.cos(time * 1.43) +
-        0.06 * Math.sin(time * 2.58)) *
-      exposure
+    const gust = windGust * exposure
     const intensity = wind * gust
     const pan = Math.cos(yaw + 0.25)
     // Fine grains sweep across the listener only in exposed gusts.
@@ -225,8 +259,12 @@ export class Soundscape {
     const wave = Math.sin(this.breathing)
     this.breath.gain.setTargetAtTime((0.029 + 0.13 * this.exertion) * wave * wave, time, 0.06)
     this.rasp.frequency.setTargetAtTime(760 + 370 * wave, time, 0.14)
-    // A distant movement beneath the dunes, independent of the wind.
-    this.distant -= dt
+    // A long, rolling resonance in deep open sand. The sound falls away
+    // on the rock shelf or when the listener rises off the ground.
+    const deep = player.free ? 0 : player.ground.conditions(player.x, player.z).worm
+    const strength = smooth(clamp((deep - 0.4) / 0.45))
+    this.bed.gain.setTargetAtTime(strength, time, 0.35)
+    this.distant -= dt * strength
     if (this.distant < 0) {
       this.distant = 33 + Math.random() * 48
       this.low.gain.setValueAtTime(0, time)

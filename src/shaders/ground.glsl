@@ -49,7 +49,7 @@ void main(){
   float dist=length(point-eye);
   vec2 p=point.xz;
   vec3 n=normalize(slope);
-  vec3 field=texture2D(lightMap,(p-center)/grid.x+.5).rgb;
+  vec4 field=texture2D(lightMap,(p-center)/grid.x+.5);
   float shadow=visibility(p), rock=field.b;
   // Steep cliff edges can cross the interpolated sand/stone mask.
   rock=max(rock,1.-smoothstep(.38,.64,n.y));
@@ -70,7 +70,7 @@ void main(){
 #endif
   // Loose sand can blow across the bed, but cannot climb exposed walls.
   float sandWind=wind*(1.-smoothstep(.02,.38,rock))*smoothstep(.45,.76,normalize(slope).y);
-  vec3 sand=duneMaterial(p,n,rd,shadow,day,dist,track,sandWind);
+  vec3 sand=duneMaterial(p,n,rd,shadow,day,dist,track,sandWind,field.ra);
   // Sandstone bands and exposed cliff faces.
   vec3 col=sand;
   vec3 dx=dFdx(point), dy=dFdy(point);

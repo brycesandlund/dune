@@ -33,7 +33,8 @@ import walkerSrc from './shaders/walker.glsl?raw'
 import groundSrc from './shaders/ground.glsl?raw'
 import moons from './shaders/moons.glsl?raw'
 import skySrc from './shaders/sky.glsl?raw'
-import { HORIZON } from './stream.ts'
+import { DEEP } from './geography.ts'
+import { HORIZON, nextCenter } from './stream.ts'
 import { openTerrain, landscape } from './landscape.ts'
 import { LANES, N, STEP, rand } from './terrain.ts'
 
@@ -57,9 +58,18 @@ export async function createEngine(canvas: HTMLCanvasElement) {
   return new Engine(canvas, false, { audioEngine: false, stencil: false })
 }
 
-export async function createWorld(engine: Engine | WebGPUEngine, seed: number) {
+export async function createWorld(
+  engine: Engine | WebGPUEngine,
+  seed: number,
+  start?: { x: number; z: number },
+) {
   const scene = new Scene(engine)
-  const source = await openTerrain(scene, seed)
+  const source = await openTerrain(
+    scene,
+    seed,
+    nextCenter(start?.x ?? 0, 0),
+    nextCenter(start?.z ?? 0, 0),
+  )
   const { terrain } = source
   const camera = new FreeCamera('eyes', Vector3.Zero(), scene)
   camera.minZ = 0.05
@@ -109,7 +119,9 @@ export async function createWorld(engine: Engine | WebGPUEngine, seed: number) {
     const land = mode !== 'sky'
     const print = mode === 'prints'
     const defines = [
-      ...(land ? ['#define HORIZON ' + HORIZON.toFixed(1)] : []),
+      ...(land
+        ? ['#define HORIZON ' + HORIZON.toFixed(1), '#define DEEP ' + (DEEP / 255).toFixed(8)]
+        : []),
       ...(print ? ['#define PRINTS', '#define EXPOSURE_LIFE ' + exposureLife.toFixed(1)] : []),
       ...(print || mode === 'detail' ? ['#define DETAIL'] : []),
     ]
@@ -186,6 +198,8 @@ export async function createWorld(engine: Engine | WebGPUEngine, seed: number) {
   const dust = drift(scene)
   const right = new Vector3()
   dust.setTexture('grain', grain)
+  dust.setTexture('lightMap', light)
+  dust.setVector2('grid', new Vector2(N * STEP, N))
   const sky = CreateBox('sky', { size: 3900 }, scene)
   const air = shader('sky', 'sky')
   sky.material = air
@@ -195,9 +209,10 @@ export async function createWorld(engine: Engine | WebGPUEngine, seed: number) {
   const tracks = new Tracks(scene, terrain, prints, ripples)
   const lit = [sand, ripples, prints, clothes]
   for (const mat of [sand, ripples, prints]) mat.setTexture('lightMap', light)
-  const center = new Vector2(),
+  const center = new Vector2(terrain.cx, terrain.cz),
     oldCenter = new Vector2()
   function bindMaps() {
+    dust.setVector2('center', center)
     for (const mat of lit) {
       mat.setTexture('shadows', shadows)
       mat.setTexture('oldShadows', previous)
@@ -257,11 +272,13 @@ export async function createWorld(engine: Engine | WebGPUEngine, seed: number) {
     }
     for (const mat of [sand, ripples, prints]) mat.setArray4('joints', pose.joints)
   }
-  function render(time: number, wind: number) {
+  function render(time: number, wind: number, gust: number) {
     screen.set(engine.getRenderWidth(), engine.getRenderHeight())
     sky.position.copyFrom(camera.position)
     right.set(Math.cos(camera.rotation.y), 0, -Math.sin(camera.rotation.y))
     dust.setVector3('rightDir', right)
+    dust.setFloat('gust', gust)
+    dust.setFloat('altitude', camera.position.y - terrain.sample(camera.position.x, camera.position.z))
     tracks.updateSurface(camera.position.x, camera.position.z)
     for (const mat of [air, sand, ripples, dust, prints, clothes]) {
       mat.setVector3('eye', camera.position)

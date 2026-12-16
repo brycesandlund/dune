@@ -1,3 +1,21 @@
+import {
+  DEEP,
+  substrate,
+  type Basin,
+  basinsIn,
+  flatAt,
+  mineral,
+  floorHeight,
+  sandSea,
+  cellSeed,
+  clamp,
+  mix,
+  smooth,
+  rand,
+  noiseSeed,
+} from './geography.ts'
+export { cellSeed, clamp, mix, smooth, rand, noiseSeed } from './geography.ts'
+
 // One world unit = one metre. The same samples drive collision, light and mesh.
 // The window moves on tile boundaries. Keep a halo for shelter, normals
 // and crest refinement so a tile never depends on its place in the window.
@@ -11,41 +29,11 @@ export const SIZE = 2 * (RADIUS * TILE + HALO),
 export const LANES = 3 * SIZE + 1
 export const METRES = TILE * STEP
 
-export function cellSeed(seed: number, x: number, z: number) {
-  let n = seed ^ Math.imul(x, 0x9e3779b1) ^ Math.imul(z, 0x85ebca77)
-  n = Math.imul(n ^ (n >>> 16), 0x7feb352d)
-  n = Math.imul(n ^ (n >>> 15), 0x846ca68b)
-  return n ^ (n >>> 16)
-}
-export const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x))
-export const mix = (a: number, b: number, t: number) => a + (b - a) * t
-export const smooth = (t: number) => t * t * (3 - 2 * t)
-export const rand = (seed: number) => () => {
-  seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
-  return seed / 4294967296
-}
-
-export function noiseSeed(seed: number) {
-  const random = rand(seed)
-  const values = Float32Array.from({ length: 65536 }, () => random() * 2 - 1)
-  return function noise(x: number, z: number) {
-    const a = Math.floor(x),
-      b = Math.floor(z),
-      u = smooth(x - a),
-      v = smooth(z - b)
-    const l = a & 255,
-      r = (a + 1) & 255,
-      i = (b & 255) << 8,
-      j = ((b + 1) & 255) << 8
-    return mix(mix(values[i + l], values[i + r], u), mix(values[j + l], values[j + r], u), v)
-  }
-}
-
 // Rounded troughs, sharp wind-swept crests. Distort two crossing dune trains.
 function ridge(t: number) {
   return 1 - Math.sqrt(0.50019 - 0.5 * Math.cos(t))
 }
-function dune(x: number, z: number, noise: ReturnType<typeof noiseSeed>) {
+function dune(x: number, z: number, noise: ReturnType<typeof noiseSeed>, sea: number) {
   const a = noise(x * 0.004 + 19, z * 0.004),
     b = noise(x * 0.008, z * 0.008 + 5)
   const warp = a * 1.95 + b * 0.73 + 0.24 * noise(x * 0.019, z * 0.019)
@@ -55,14 +43,17 @@ function dune(x: number, z: number, noise: ReturnType<typeof noiseSeed>) {
   // Wind scallops and asymmetric lobe edges break up long planar slopes.
   const furrows = noise((x * 0.84 - z * 0.53) * 0.087, (z * 0.84 + x * 0.53) * 0.031)
   const lobe = noise(x * 0.036 + 4, z * 0.036 + furrows * 0.14)
+  // Wider, more widely separated slip faces out in the great sand seas.
+  const far = smooth(clamp((Math.max(Math.abs(x), Math.abs(z)) - 850) / 600)) * sea
+  const great = far > 0 ? ridge(x * 0.019 - z * 0.012 + warp * 0.91 + 1.3) : 0
   return (
     0.39 * furrows +
     1.23 * lobe +
     23 * noise(x * 0.0027 + 41, z * 0.0027) +
     8 * a +
     6 * b +
-    longitudinal * (25 + b * 9) +
-    cross * (11 - a * 7) +
+    mix(longitudinal * (25 + b * 9), great * (46 + b * 9), far) +
+    cross * (11 - a * 7) * (1 - 0.58 * far) +
     1.6 * small
   )
 }
@@ -108,7 +99,13 @@ const start: Rock[] = [
 
 // A massif belongs to a fixed 640 m cell, even when only its outlying
 // stones reach this window. Keep the original approach to the starting ridge.
-function formations(seed: number, cx: number, cz: number) {
+function formations(
+  seed: number,
+  cx: number,
+  cz: number,
+  sites: Basin[],
+  noise: ReturnType<typeof noiseSeed>,
+) {
   const rocks = start.slice()
   const reach = HALF + 480
   for (let j = Math.floor((cz - reach) / 640); j <= Math.floor((cz + reach) / 640); j++)
@@ -118,19 +115,28 @@ function formations(seed: number, cx: number, cz: number) {
       const x = (i + 0.14 + 0.72 * dice()) * 640,
         z = (j + 0.14 + 0.72 * dice()) * 640
       if (Math.max(Math.abs(x), Math.abs(z)) < 1120) continue
+      if (sandSea(noise, x, z) > 0.68) continue
       const angle = dice() * Math.PI,
         count = 3 + Math.floor(dice() * 6)
       const scale = 0.55 + 0.62 * dice()
       for (let n = 0; n < count; n++) {
         const d = (n / (count - 1) - 0.5) * 300
         const width = scale * (22 + 65 * dice())
-        rocks.push([
+        const rock: Rock = [
           x + d * Math.cos(angle) + dice() * 64 - 32,
           z + d * Math.sin(angle) + dice() * 64 - 32,
           width,
           width * (0.55 + 0.65 * dice()),
           scale * (52 + 85 * dice()),
-        ])
+        ]
+        // Keep generated outcrops and their talus clear of the basin floor.
+        const apron = 1.8 * Math.max(rock[2], rock[3]) + 45
+        if (
+          !sites.some(
+            (site) => Math.hypot(rock[0] - site.x, rock[1] - site.z) < site.length * 0.78 + apron,
+          )
+        )
+          rocks.push(rock)
       }
     }
   return rocks
@@ -154,19 +160,29 @@ export class Terrain implements Field {
   cx = 0
   cz = 0
   height!: Float32Array
+  // Light texture channels: mineral, shelter, exposed rock, substrate.
   light!: Uint8Array
   shadows!: Uint8Array
+  sites!: Basin[]
+  private nearby!: Basin[]
   private noise: ReturnType<typeof noiseSeed>
   readonly seed: number
-  constructor(seed = 7109, field?: Field) {
+  constructor(seed = 7109, field?: Field, cx = 0, cz = 0) {
     this.seed = seed
     this.noise = noiseSeed(seed)
     if (field) this.install(field)
-    else this.shift(0, 0)
+    else this.shift(cx, cz)
   }
   install({ cx, cz, height, light, shadows }: Field) {
     this.cx = cx
     this.cz = cz
+    // Include sites far enough away to affect rock selection at the outer edge.
+    this.sites = basinsIn(this.seed, cx, cz, HALF + 1150, this.noise)
+    // Mesh refinement calls sand() millions of times. Keep only sites
+    // that can reach this window or its rubble samples in the inner loop.
+    this.nearby = this.sites.filter(
+      (site) => Math.max(Math.abs(cx - site.x), Math.abs(cz - site.z)) <= HALF + site.length + 50,
+    )
     this.height = height
     this.light = light
     this.shadows = shadows
@@ -201,12 +217,15 @@ export class Terrain implements Field {
       ].filter((r) => r.left < r.right && r.bottom < r.top)
     }
     this.install({ cx, cz, height, light, shadows: new Uint8Array(LANES * N) })
-    const rocks = formations(this.seed, cx, cz)
+    const rocks = formations(this.seed, cx, cz, this.sites, this.noise)
     for (const rect of strips) {
       for (let j = rect.bottom; j < rect.top; j++)
         for (let i = rect.left; i < rect.right; i++)
-          height[j * N + i] = this.sand(cx + i * STEP - HALF, cz + j * STEP - HALF)
-      for (const rock of rocks) this.rock(rect, ...rock)
+          height[j * N + i] = this.sand(cx + i * STEP - HALF, cz + j * STEP - HALF, 4 * (j * N + i))
+      for (const rock of rocks) {
+        this.rock(rect, ...rock)
+        this.bedrock(rect, rock[0], rock[1], rock[2], rock[3])
+      }
       // Sample the unmodified sand for rubble placement. Sampling a clipped
       // or partially built neighbour here would make the travel path matter.
       for (const [x, z, rx, rz] of rocks) {
@@ -247,8 +266,44 @@ export class Terrain implements Field {
       }
     }
   }
-  sand(x: number, z: number) {
-    return dune(x, z, this.noise)
+  sand(x: number, z: number, pixel?: number) {
+    const flat = flatAt(this.nearby, this.noise, x, z)
+    if (pixel === undefined && flat?.weight === 1) return floorHeight(this.noise, x, z, flat.site)
+    const sea =
+      pixel !== undefined || Math.max(Math.abs(x), Math.abs(z)) > 850 ? sandSea(this.noise, x, z) : 0
+    if (pixel !== undefined) {
+      // Rich deposits form in deep sand. Barren flats can also lie over
+      // shallow bedrock, so don't infer worm habitat from slope alone.
+      const rich = flat?.site.rich
+      this.light[pixel] = rich ? 255 * mineral(this.noise, x, z, flat) : 0
+      const depth = Math.max(0.2 + 0.8 * sea, rich ? flat.weight : 0)
+      this.light[pixel + 3] = substrate(this.noise, x, z, depth)
+    }
+    if (!flat) return dune(x, z, this.noise, sea)
+    const floor = floorHeight(this.noise, x, z, flat.site)
+    return flat.weight === 1 ? floor : mix(dune(x, z, this.noise, sea), floor, flat.weight)
+  }
+
+  // Buried shoulders of major massifs divide the sand into traversable
+  // corridors and shallow pockets. Loose fallen blocks only mask themselves.
+  private bedrock(rect: Rect, x: number, z: number, rx: number, rz: number) {
+    const shelf = 135
+    const ix = (x - this.cx + HALF) / STEP,
+      iz = (z - this.cz + HALF) / STEP
+    const left = Math.max(rect.left, Math.floor(ix - (rx + shelf) / STEP)),
+      right = Math.min(rect.right, Math.ceil(ix + (rx + shelf) / STEP))
+    if (left >= right) return
+    const bottom = Math.max(rect.bottom, Math.floor(iz - (rz + shelf) / STEP)),
+      top = Math.min(rect.top, Math.ceil(iz + (rz + shelf) / STEP))
+    for (let j = bottom; j < top; j++) {
+      const dz = Math.max(0, Math.abs(j - iz) * STEP - rz)
+      for (let i = left; i < right; i++) {
+        const dx = Math.max(0, Math.abs(i - ix) * STEP - rx)
+        const k = (j * N + i) * 4 + 3
+        const depth = smooth(clamp((Math.sqrt(dx * dx + dz * dz) - 12) / (shelf - 12)))
+        this.light[k] = Math.min(this.light[k], 255 * depth)
+      }
+    }
   }
   private rock(rect: Rect, x0: number, z0: number, rx: number, rz: number, top: number) {
     const noise = this.noise
@@ -275,6 +330,7 @@ export class Terrain implements Field {
           Math.min(0.32, 1 - r) * 37 -
           14
         if (h > this.height[k]) {
+          this.light[4 * k] = this.light[4 * k + 3] = 0
           this.light[4 * k + 2] = 255 * clamp((h - this.height[k]) * 0.34)
           this.height[k] = h
         }
@@ -324,22 +380,43 @@ export class Terrain implements Field {
       }
     }
   }
+  // Calculate interpolation weights in world space before applying the
+  // integer window offset. Shifting the window cannot change the fractions.
+  private cell(x: number, z: number) {
+    const left = (this.cx - HALF) / STEP,
+      bottom = (this.cz - HALF) / STEP
+    const u = clamp(x / STEP, left, left + SIZE),
+      v = clamp(z / STEP, bottom, bottom + SIZE)
+    const i = Math.min(Math.floor(u), left + SIZE - 1),
+      j = Math.min(Math.floor(v), bottom + SIZE - 1)
+    return { k: i - left + (j - bottom) * N, dx: u - i, dz: v - j }
+  }
+  conditions(x: number, z: number) {
+    const { k: cell, dx, dz } = this.cell(x, z)
+    const k = 4 * cell,
+      a = this.light
+    const channel = (c: number) =>
+      mix(mix(a[k + c], a[k + 4 + c], dx), mix(a[k + 4 * N + c], a[k + 4 * N + 4 + c], dx), dz)
+    const rock = channel(2) > 0.18 * 255
+    const bed = rock ? 0 : channel(3)
+    const worm = clamp(bed / DEEP)
+    const drum = clamp((bed - DEEP) / (255 - DEEP))
+    const spice = rock ? 0 : channel(0) / 255
+    const flat = rock ? 0 : (flatAt(this.nearby, this.noise, x, z)?.weight ?? 0)
+    return { rock, worm, flat, spice, drum, wormTerritory: worm >= 0.55 }
+  }
   rockAt(x: number, z: number) {
     const i = Math.round((x - this.cx + HALF) / STEP),
       j = Math.round((z - this.cz + HALF) / STEP)
     return this.light[(i + j * N) * 4 + 2]
   }
   sample(x: number, z: number) {
-    const u = clamp((x - this.cx + HALF) / STEP, 0, SIZE - 0.001),
-      v = clamp((z - this.cz + HALF) / STEP, 0, SIZE - 0.001)
-    const i = Math.floor(u),
-      j = Math.floor(v),
-      k = i + j * N,
-      h = this.height
+    const { k, dx, dz } = this.cell(x, z)
+    const h = this.height
     // Follow the continuous sand profile at crests, preserving the height
     // field at shared grid vertices and where exposed rock displaces the sand.
     if (
-      (u !== i || v !== j) &&
+      (dx !== 0 || dz !== 0) &&
       !this.light[k * 4 + 2] &&
       !this.light[(k + 1) * 4 + 2] &&
       !this.light[(k + N) * 4 + 2] &&
@@ -347,6 +424,6 @@ export class Terrain implements Field {
     ) {
       return this.sand(x, z)
     }
-    return mix(mix(h[k], h[k + 1], u - i), mix(h[k + N], h[k + N + 1], u - i), v - j)
+    return mix(mix(h[k], h[k + 1], dx), mix(h[k + N], h[k + N + 1], dx), dz)
   }
 }

@@ -15,8 +15,20 @@ export function drift(scene: Scene) {
     { vertexSource, fragmentSource: shared + dust },
     {
       attributes: ['position', 'normal', 'uv'],
-      uniforms: ['worldViewProjection', 'eye', 'rightDir', 'clockTime', 'wind', 'sun', 'screenSize'],
-      samplers: ['grain'],
+      uniforms: [
+        'worldViewProjection',
+        'eye',
+        'rightDir',
+        'clockTime',
+        'wind',
+        'gust',
+        'sun',
+        'screenSize',
+        'grid',
+        'center',
+        'altitude',
+      ],
+      samplers: ['grain', 'lightMap'],
       needAlphaBlending: true,
     },
   )

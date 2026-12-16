@@ -6,13 +6,13 @@ import type { Tracks } from './tracks.ts'
 import { Terrain } from './terrain.ts'
 import { type Batch, type Request, type TileData, GUARD, nextCenter } from './stream.ts'
 
-export async function openTerrain(scene: Scene, seed: number) {
+export async function openTerrain(scene: Scene, seed: number, cx: number, cz: number) {
   const worker = new Worker(new URL('./terrain.worker.ts', import.meta.url), { type: 'module' })
   scene.onDisposeObservable.addOnce(() => worker.terminate())
   const initial = await new Promise<Batch>((resolve, reject) => {
     worker.onmessage = (e) => resolve(e.data)
     worker.onerror = reject
-    worker.postMessage({ seed, cx: 0, cz: 0, angle: Math.PI / 18 } satisfies Request)
+    worker.postMessage({ seed, cx, cz, angle: Math.PI / 18 } satisfies Request)
   })
   const terrain = new Terrain(seed, initial.field)
   return { worker, terrain, tiles: initial.added }

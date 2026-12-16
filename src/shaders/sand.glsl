@@ -12,7 +12,7 @@ float rippleLight(vec2 wave, float height, float freqSun, float rise){
   return 1.-.74*smoothstep(0.,.075,horizon)*(1.-smoothstep(-.056,.064,rise-horizon));
 }
 
-vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 track,float sandWind) {
+vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 track,float sandWind,vec2 deposit) {
 #ifdef DETAIL
   Ripples r=Ripples(windBands.x,windBands.y,windBands.z,windBands.w,windShape.x,
                     windPhases.x,windPhases.y,windPhases.z,windPhases.w);
@@ -27,7 +27,8 @@ vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 t
   float freq=mix(fwidth(r.phase),fwidth(r.second),r.blend);
   float fine=1.-smoothstep(.55,2.95,freq);
   float disturbed=sat(track.r+.62*track.g);
-  float density=r.density*fine*(1.-flattening(track.r/46.));
+  float crust=drumSand(deposit.y);
+  float density=r.density*fine*(1.-.84*crust)*(1.-flattening(track.r/46.));
   float grazing=1.-sat(dot(n,-rd));
   // Beyond the displaced mesh, carry the same waveform into a filtered
   // surface normal. Only apply simulated parallax to the missing height.
@@ -80,6 +81,19 @@ vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 t
   sand+=vec3(1.,.91,.72)*(.43*sparkle+.52*flash)*direct*(1.-.68*disturbed);
   float windLace=noise(p*vec2(.48,3.9)-clockTime*vec2(1.9,.34));
   sand+=vec3(.12,.091,.065)*smoothstep(.62,1.,windLace)*sandWind*sunlit*fine*(.25+r.eddy);
+  // Wind sorting over the long, exposed crossings. The red mineral
+  // collects in ragged lee-side ribbons and between the ripple crests.
+  float scour=noise(vec2(p.x*.29,p.y*1.38-.28*p.x)+wash*2.);
+  float pool=.52*wash+.48*scour;
+  sand*=1.+min(1.,deposit.y/DEEP)*((pool-.5)*.17+.03*trough);
+  // Wind-polished hardpan shows a muted pewter sheen between scuffs.
+  sand*=mix(vec3(1.),vec3(.76,.81,.9)+.14*(scour-.5),crust);
+  sand+=vec3(.22,.216,.206)*crust*direct*pow(grazing,3.)*(.36+pool);
+  float thread=noise(vec2(.059*p.x,.35*p.y-.06*p.x)+vec2(r.broad,wash));
+  float streaks=.34*thread+.43*pool+.23*slips;
+  float oxide=smoothstep(.31,1.13,deposit.x*(1.65*streaks-.12+.44*trough+.39*grit));
+  sand*=mix(vec3(1.),vec3(1.03,.69,.55),oxide);
+  sand+=vec3(.28,.13,.055)*oxide*direct*(sparkle+flash+.17*pow(coarse,9.));
   // Exposed grains have the same colour as the surrounding sand. A little
   // warm bounce reaches into the pocket even on the lee side of the hollow.
   return sand*(1.-track.r*.171+track.g*.053)+vec3(.076,.044,.023)*track.r*(1.-lum);

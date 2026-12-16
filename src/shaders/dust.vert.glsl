@@ -4,6 +4,13 @@ attribute vec3 normal;
 attribute vec2 uv;
 uniform mat4 worldViewProjection;
 uniform vec3 eye;
+uniform vec2 center;
+uniform float altitude;
+uniform float wind;
+uniform float gust;
+uniform vec2 grid;
+uniform sampler2D lightMap;
+varying float spice;
 uniform vec3 rightDir;
 uniform float clockTime;
 varying vec3 point;
@@ -11,6 +18,7 @@ varying vec2 local;
 varying float strength;
 varying float seed;
 void main(){
+  spice=0.;
   seed=normal.z;
   float t=fract(clockTime*.115+seed);
   local=uv;
@@ -18,11 +26,32 @@ void main(){
   point=position+shift+(rightDir*uv.x+vec3(0.,uv.y*.21,0.))*normal.x;
   float d=length(point-eye);
   strength=normal.y*(1.-abs(t*2.-1.))*smoothstep(1.,9.,d)*(1.-smoothstep(92.,265.,d));
-  if(normal.x<0.){
+  if(normal.y<0.){
+    // Broad, overlapping veils rise together as the gust reaches each
+    // part of the bed. The front travels in the same direction as the grains.
+    spice=-normal.y;
+    float front=sin(dot(position.xz,vec2(.077,.018))-clockTime*.55);
+    float suspension=smoothstep(.35,1.28,wind*(gust+.14*front));
+    t=fract(clockTime*(.067+.027*seed)+seed);
+    float lift=sin(t*3.141593);
+    float width=normal.x*1.9;
+    float height=(1.+2.2*suspension)*(.58+.66*seed);
+    shift=vec3(29.*t-4.,.22+lift*height,6.*t+sin(seed*52.+t*4.));
+    vec3 origin=position+shift;
+    point=origin+rightDir*uv.x*width+vec3(0.,uv.y*(1.3+height),0.);
+    float range=length(origin-eye);
+    strength=spice*lift*lift*(.06+.94*suspension)*smoothstep(4.,19.,range)
+             *(1.-smoothstep(160.,400.,range));
+    if(strength==0.||wind==0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  }else if(normal.x<0.){
     vec3 bounds=vec3(19.,6.,19.);
     vec3 flow=vec3(clockTime*(2.4+seed*2.),sin(clockTime*2.+seed*52.)*.13,clockTime*.72);
     vec3 q=mod(position*bounds+flow-eye,bounds)-bounds*.5;
-    float radius=.0028+.006*normal.y;
+    // Sample underneath each airborne grain to feather the field boundary.
+    spice=texture2D(lightMap,(eye.xz+q.xz-center)/grid.x+.5).r*(1.-smoothstep(2.5,12.,altitude));
+    float rise=sin(seed*46.+clockTime*(.83+.27*seed));
+    q.y+=spice*(rise*.38-.27);
+    float radius=(.0028+.006*normal.y)*(1.-spice*.12);
     point=eye+q+(rightDir*uv.x+vec3(0.,uv.y*.8,0.))*radius;
     strength=-smoothstep(.8,2.,length(q))*(1.-smoothstep(4.,9.,length(q)))*(1.-smoothstep(1.,2.9,abs(q.y)));
   }

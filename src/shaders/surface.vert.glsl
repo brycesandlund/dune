@@ -64,8 +64,8 @@ void main(){
     // avoids a discontinuity at the end of every cycle.
     Ripples side=windBed(point.xz+vec2(-.84,.54)*.018);
     windShape.y=mix(side.phase-r.phase,side.second-r.second,r.blend)*detail/.018;
-    float rock=texture2D(lightMap,(point.xz-center)/grid.x+.5).b;
-    float coverage=(1.-smoothstep(.02,.48,rock))*(1.-flattening(dent));
+    vec2 bed=texture2D(lightMap,(point.xz-center)/grid.x+.5).ba;
+    float coverage=(1.-smoothstep(.02,.48,bed.x))*(1.-flattening(dent))*(1.-.84*drumSand(bed.y));
     point.y+=amplitude*profile(crests(r))*r.density*coverage*detail;
   }
 #endif
