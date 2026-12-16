@@ -118,5 +118,5 @@ void main(){
   float fog=1.-exp(-optical);
   fog=mix(fog,1.,smoothstep(755.,HORIZON,dist));
   col=mix(surfaceLight(col),air(rd),fog);
-  gl_FragColor=vec4(finish(col,rd),1.);
+  gl_FragColor=vec4(finish(col),1.);
 }

@@ -73,7 +73,7 @@ void main(){
   col+=edge*(.044+.075*diffuse)*vec3(1.,.94,.83);
   col+=key*gloss*(.038+.106*hide);
   // Keep the subdued leather and dyed yarns distinct in shade.
-  vec3 graded=finish(surfaceLight(col),rd);
+  vec3 graded=finish(surfaceLight(col));
   graded+=(1.-skyLight.x)*(.18+.12*hide)*(col-vec3(dot(col,vec3(.3,.6,.1))));
   gl_FragColor=vec4(graded,1.);
 }

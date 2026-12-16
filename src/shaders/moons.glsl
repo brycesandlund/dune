@@ -74,9 +74,9 @@ vec3 satellite(vec3 sky, vec3 rd, vec3 axis, float radius, bool smallMoon, float
   float cosine=dot(n,solar)+.061*rock.a+.044*fines.a;
   float phase=pow(sat(cosine),.62);
   vec3 stone=smallMoon?vec3(.727,.888,1.23):vec3(1.,.979,.947);
-  vec3 bounce=mix(sky*(.617+.226*z)+stone*.099,stone*.028,skyLight.x);
-  vec3 lit=mix(bounce,stone*mix(1.2,1.02,skyLight.x),phase);
-  vec3 surface=lit*(1.+(albedo-.86)*(.64+.31*phase));
+  // The sky already masks stars behind the disc. Retain its atmospheric
+  // colour on the night side, with albedo and craters only in direct light.
+  vec3 surface=stone*mix(1.2,1.02,skyLight.x)*(1.+(albedo-.86)*(.64+.31*phase));
   float disc=1.-smoothstep(1.-aa,1.+aa,r2);
-  return mix(sky,surface,disc*(1.-haze)*.94);
+  return mix(sky,surface,phase*disc*(1.-haze)*.94);
 }

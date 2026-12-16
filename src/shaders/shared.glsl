@@ -47,11 +47,8 @@ vec3 desertGrade(vec3 col){
   vec3 high=max(tone-.82,vec3(0.));
   return tone-high*high/(.24+high);
 }
-vec3 finish(vec3 col,vec3 rd){
-  float d=distance(rd,solar);
+vec3 finish(vec3 col){
   vec2 uv=gl_FragCoord.xy/screenSize-.5;
-  // Forward scattered light, film grain and gentle optical falloff.
-  col += (1.-skyLight.x)*vec3(1.,.64,.32)*(.027/(d+.095) + .068*exp(-d*5.));
   col *= 1.035-.42*dot(uv,uv);
   return mix(desertGrade(col),col,skyLight.x)+(randomPixel(gl_FragCoord.xy)-.5)*mix(.023,.009,skyLight.x);
 }

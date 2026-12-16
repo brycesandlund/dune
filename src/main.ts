@@ -107,23 +107,9 @@ async function main() {
     site = undefined
     collect.hidden = true
     saveRun()
-    message(
-      first
-        ? touch
-          ? 'Water recovered  ·  Tap the water gauge for temperature'
-          : 'Water recovered  ·  Hold T to check the thermometer'
-        : 'Water recovered',
-      4200,
-    )
+    message(first ? 'Water recovered  ·  Thermometer found' : 'Water recovered', 3000)
   }
   collect.onclick = recover
-  let touchMeter = false
-  if (matchMedia('(pointer:coarse)').matches) {
-    el('water').style.pointerEvents = 'auto'
-    el('water').onclick = () => {
-      touchMeter = !touchMeter
-    }
-  }
   function describeSand() {
     const { rock, spice, wormTerritory, drum, flat } = terrain.conditions(player.x, player.z)
     if (rock) return 'Bedrock'
@@ -595,7 +581,7 @@ async function main() {
         if (player.free) life.time += activeTime
         else life.advance(activeTime, jumps)
         jumps = 0
-        hud(life, player, found.length > 0 && (touchMeter || keys.has('KeyT')), range('motion') / 100)
+        hud(life, player, found.length > 0, range('motion') / 100)
         if (life.dead) pause()
         else if (life.time - checkpoint >= 5) saveRun()
       }

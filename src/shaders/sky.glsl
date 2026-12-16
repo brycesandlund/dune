@@ -22,7 +22,7 @@ vec3 catalogue(vec2 uv,float face,float scale,float footprint,float probability,
   return colour*core*twinkle*(.28+1.7*mag)*(r/width);
 }
 
-vec3 heavens(vec3 rd,float pixel){
+vec3 heavens(vec3 rd,float pixel,float clearSky){
   vec3 local=vec3(dot(rd,west),dot(rd,cross(west,pole)),dot(rd,pole));
   float c=cos(sidereal),s=sin(sidereal);
   vec3 p=vec3(c*local.x-s*local.y,s*local.x+c*local.y,local.z);
@@ -47,7 +47,7 @@ vec3 heavens(vec3 rd,float pixel){
   vec3 stars=catalogue(uv,face,27.,footprint,.123,.00123);
   stars+=catalogue(uv,face,88.,footprint,.108+mass*.08,.00070);
   stars+=catalogue(uv,face,241.,footprint,.049+cluster*.28,.00037);
-  return (stars+band)*smoothstep(.012,.31,rd.y)/(1.+skyLight.y*.45);
+  return (stars*clearSky+band)*smoothstep(.012,.31,rd.y)/(1.+skyLight.y*.45);
 }
 
 void main(){
@@ -67,7 +67,7 @@ void main(){
   if(dark>0.){
     float clearSky=smoothstep(.099,.099+pixel,distance(rd,moonA))
                   *smoothstep(.052,.052+pixel,distance(rd,moonB));
-    col+=heavens(rd,pixel)*dark*clearSky;
+    col+=heavens(rd,pixel,clearSky)*dark;
   }
   float haloA=exp(-max(0.,distance(rd,moonA)-.099)*12.)*sat(.5-.5*dot(moonA,solar));
   float haloB=exp(-max(0.,distance(rd,moonB)-.052)*19.)*sat(.5-.5*dot(moonB,solar));
@@ -79,7 +79,12 @@ void main(){
   float mist=clouds(p+noise(p*.53)*1.7);
   float veil=smoothstep(.42,.79,mist)*smoothstep(.02,.24,y);
   col+=vec3(.178,.149,.11)*veil*(1.-dark*.964);
-  col+=vec3(1.,.82,.55)*(.24*exp(-d*9.)+.13*exp(-d*26.))*(1.-dark);
-  col=mix(col,vec3(2.,1.9,1.6),1.-smoothstep(.031,.033,d));
-  gl_FragColor=vec4(finish(col,rd),1.);
+  // The terrain depth test occludes the disc and its glare together.
+  // Leave the broad twilight gradient above the horizon as the sun sets.
+  float visible=smoothstep(-.033,.033,solar.y);
+  col+=visible*vec3(1.,.82,.55)*(.24*exp(-d*9.)+.13*exp(-d*26.));
+  float disc=(1.-smoothstep(.031,.033,d))*smoothstep(-pixel,pixel,rd.y);
+  col=mix(col,vec3(2.,1.9,1.6),disc);
+  col+=visible*vec3(1.,.64,.32)*(.027/(d+.095)+.068*exp(-d*5.));
+  gl_FragColor=vec4(finish(col),1.);
 }

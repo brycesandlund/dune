@@ -18,5 +18,5 @@ void main(){
   float fog=max(smoothstep(213.,310.,range),1.-exp(-range*.0016));
   col=surfaceLight(col);
   if(finishType.a>.5 && finishType.a<1.5)col=vec3(1.,.72,.29);
-  gl_FragColor=vec4(finish(mix(col,air(rd),fog),rd),1.);
+  gl_FragColor=vec4(finish(mix(col,air(rd),fog)),1.);
 }

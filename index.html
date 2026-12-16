@@ -13,6 +13,7 @@
     <div id="veil"></div>
     <div id="fatigue"></div>
     <div id="vitals">
+      <span id="reading" aria-label="Ambient temperature" hidden></span>
       <svg
         id="water"
         viewBox="0 0 54 126"
@@ -23,9 +24,9 @@
       >
         <defs>
           <linearGradient id="pool" x1="0" y1="0" x2="0.13" y2="1">
-            <stop stop-color="#b5f5ff" />
-            <stop offset=".34" stop-color="#62cbee" />
-            <stop offset="1" stop-color="#328aca" />
+            <stop stop-color="#94eeff" />
+            <stop offset=".34" stop-color="#3ebdee" />
+            <stop offset="1" stop-color="#2788d9" />
           </linearGradient>
           <path
             id="figure"
@@ -41,15 +42,20 @@
           />
           <clipPath id="bodyClip"><use href="#figure" /></clipPath>
         </defs>
-        <use href="#figure" fill="#09121e" fill-opacity=".46" />
+        <use
+          href="#figure"
+          fill="#09121e"
+          fill-opacity=".55"
+          stroke="#111c28"
+          stroke-opacity=".58"
+          stroke-width="3.8"
+          stroke-linejoin="round"
+        />
         <g clip-path="url(#bodyClip)">
           <path id="level" fill="url(#pool)" stroke="#d8fcff" stroke-width="1.7" />
         </g>
-        <use href="#figure" stroke="#fff6e2" stroke-width="1.35" stroke-linejoin="round" fill="none" />
+        <use href="#figure" stroke="#fffaf0" stroke-width="2.35" stroke-linejoin="round" fill="none" />
       </svg>
-      <div id="instrument" hidden>
-        <span class="mono">Ambient</span><strong id="reading"></strong><i></i>
-      </div>
     </div>
     <button id="collect" hidden></button>
     <div id="saveAlert" hidden role="alert">
@@ -167,8 +173,6 @@
           <dd>C</dd>
           <dt>Recover supplies</dt>
           <dd>E</dd>
-          <dt>Check thermometer</dt>
-          <dd>Hold T</dd>
           <dt class="debug">Toggle free camera</dt>
           <dd class="debug">F</dd>
           <dt class="debug">Rise / descend in free camera</dt>
@@ -182,7 +186,8 @@
         </dl>
         <p>
           Travel in shade or by moonlight to conserve water. Look for orange survey flags to recover
-          water and a thermometer. An empty silhouette ends your run.
+          water and a thermometer. Once found, the temperature appears above the water gauge. An empty
+          silhouette ends your run.
         </p>
       </section>
       <button class="enter" id="back">Done</button>

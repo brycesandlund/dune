@@ -22,7 +22,6 @@ Open the local URL printed by Vite. Choose **Enter desert** to start the soundsc
 | C | Crouch |
 | Esc | Pause and release the mouse |
 | E | Recover water and a thermometer at a survey post |
-| Hold T | Read the thermometer once recovered |
 | F | Toggle free camera in test worlds |
 | Space / C | Rise / descend in free camera |
 | P | Download a PNG at the current internal resolution |
@@ -38,7 +37,7 @@ Enable the performance overlay to read the actual internal size and frame timing
 
 The silhouette at the bottom left drains from the head down. Travel in shade or at night and avoid unnecessary sprinting and jumping. Air temperature peaks after noon and cools until just before sunrise. Direct exposure is sampled from the moving terrain shadow field. Dehydration changes breathing, adds a heartbeat and darkens peripheral vision. The last 15% also reduces sprint speed. Emptying the reserve ends the run.
 
-Orange flags mark survey posts. Each post gives up to 35 percentage points of water once per run. The first also grants a thermometer. Hold T or tap the silhouette on touch devices for the air temperature and trend. Depleted posts stay in place with the beacon off and flag removed.
+Orange flags mark survey posts. Each post gives up to 35 percentage points of water once per run. The first also grants a thermometer. Once acquired, it continuously displays the air temperature in °C above the silhouette. Depleted posts stay in place with the beacon off and flag removed.
 
 The normal URL uses a same-origin anonymous session. Both Vite dev and preview mount `/api/run` and store the latest run in SQLite at `~/.sirocco-runs.sqlite` by default. Set `ERG_DB` to override the path. The HttpOnly cookie identifies the session. Restoring a copy of the cookie retrieves the latest state, including death. Losing the cookie loses access. The client checkpoints every five active seconds, on pickup and on pause. A crash or lost connection can lose unsaved progress. Use one tab per run. Position, view, water, world seed, local time, lunar date and used posts persist. Motion and footprints reset on reload.
 
