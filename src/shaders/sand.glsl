@@ -83,7 +83,11 @@ vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 t
   vec3 m=normalize(n+vec3(tilt.x,0.,tilt.y));
   float incident=dot(m,sun);
   float lobe=pow(sat(dot(rd,sun)),7.);
-  float wrap=sat(.21+.86*facing+.91*(incident-facing));
+  // A high sun used to saturate whole slopes at once. Leave room for the
+  // differences in incident light between crests and slip faces.
+  float noon=smoothstep(.46,.91,solar.y);
+  float wrap=sat(.21-.105*noon+.86*facing+.91*(incident-facing));
+  wrap*=1.-.32*noon*(1.-sat(facing));
   float lum=direct*wrap*(1.-trough*.39);
   float bounced=.46+.37*n.y+.21*wash;
   vec3 shade=mix(vec3(.167,.079,.091),vec3(.335,.198,.183),day);
@@ -93,6 +97,7 @@ vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 t
   vec3 sand=mix(shade,amber,sqrt(lum))+vec3(.13,.21,.135)*lum*lum;
   // Sheen near silhouette, darker hollows, warm reflected light under ripples.
   sand+=vec3(.24,.169,.097)*pow(grazing,5.)*direct*(.52+.64*lobe);
+  sand*=1.-.13*noon*direct;
   sand+=vec3(.085,.041,.023)*trough*sunlit;
   float mineral=(noise(p*.038)-.5)*.16+(r.broad-.5)*.089+(coarse-.5)*.085;
   sand*=1.+mineral+lee*flute+grit*.15+strata*.035+comb*.021+ripple*.063-trough*.194;

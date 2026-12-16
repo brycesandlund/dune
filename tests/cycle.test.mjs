@@ -40,6 +40,23 @@ test('the sun indicator switches at sunrise and sunset, even on later days', () 
   }
 })
 
+test('open desert drops below freezing before sunrise and stays hottest after noon', () => {
+  const air = (hour) => airTemperature((hour / 24) * DAY)
+  assert.equal(air(5), -5)
+  assert.equal(air(14), 56)
+  assert.ok(air(6) < 0 && air(0) < 6 && air(12) > 47)
+  for (let i = 0; i < 1440; i++) {
+    const t = i / 60
+    const now = air(t)
+    const next = air(t + 1 / 60)
+    assert.ok(now >= -5 && now <= 56)
+    assert.ok(Math.abs(next - now) < 0.18)
+    assert.ok(t >= 5 && t < 14 ? next > now : next < now)
+  }
+  assert.ok(waterRate(56, 1, 3.05) > waterRate(49, 1, 3.05))
+  assert.ok(waterRate(-5, 0, 0) > 0)
+})
+
 test('lagged air temperature, shelter, exercise and jumps affect survival', () => {
   assert.ok(airTemperature(2100) > airTemperature(1800))
   assert.ok(airTemperature(750) < airTemperature(900))

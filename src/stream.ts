@@ -19,7 +19,10 @@ import type { Surface } from './impression.ts'
 // Begin loading at 110 m. Reversing takes 60 m before a second shift.
 export const TRIGGER = 110
 export const GUARD = 165
+// A rounded square reaches a little farther between the axes without
+// streaming extra tiles. Keep the terrain fade inside this same boundary.
 export const HORIZON = 940
+export const CORNER_HORIZON = 1000
 // Include one final movement step and camera lean before the guard engages.
 const gap = (index: number) => Math.max(0, (Math.abs(index + 0.5) - 0.5) * METRES - GUARD - 5)
 export const tileId = (x: number, z: number) => x + ',' + z
@@ -31,7 +34,7 @@ export function coverage(cx: number, cz: number) {
   for (let j = -RADIUS; j < RADIUS; j++)
     for (let i = -RADIUS; i < RADIUS; i++) {
       // Omit a corner only if even the closest camera sees pure haze.
-      if (Math.hypot(gap(i), gap(j)) > HORIZON) continue
+      if (Math.max(gap(i), gap(j)) > HORIZON || Math.hypot(gap(i), gap(j)) > CORNER_HORIZON) continue
       const x = cx + i * METRES,
         z = cz + j * METRES
       tiles.set(tileId(x, z), { x, z, i: HALO + (i + RADIUS) * TILE, j: HALO + (j + RADIUS) * TILE })

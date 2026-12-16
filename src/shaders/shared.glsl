@@ -29,6 +29,39 @@ vec3 air(vec3 rd){
   haze=mix(twilight,haze,smoothstep(-.105,.096,solar.y));
   return mix(haze,vec3(.076,.093,.139)+skyLight.y*vec3(.052,.057,.06),skyLight.x);
 }
+// Match the distant terrain to the sky in its actual view direction.
+// Celestial bodies stay in the sky pass, behind the terrain depth test.
+float horizonWeight(float y,float day){
+  return exp(-y*(4.2-1.3*day));
+}
+vec3 skyGradient(vec3 haze,float y,float day,float e,float d){
+  float dark=skyLight.x;
+  float dusk=1.-smoothstep(-.23,.09,solar.y);
+  vec3 top=mix(vec3(.10,.257,.335),vec3(.082,.286,.476),day);
+  top=mix(top,vec3(.053,.053,.123),dusk);
+  top=mix(top,vec3(.006,.011,.026),dark);
+  vec3 col=mix(top,haze,e);
+  col+=vec3(.17,.116,.095)*exp(-abs(y-.15)*5.)*(1.-day)*(1.-dusk);
+  col+=vec3(.37,.08,.019)*exp(-y*9.-d*1.6)*(1.-smoothstep(.0,.16,abs(solar.y+.04)));
+  return col;
+}
+// Explicit LOD keeps the same wisps on both passes even when only some
+// terrain fragments have reached the far band.
+float skyNoise(vec2 p){
+  return textureLod(grain,(p+.5)/512.,0.).r;
+}
+vec3 skyVeil(vec3 rd,float y,float d){
+  vec2 uv=rd.xz/(y+.07);
+  vec2 p=uv*vec2(1.2,4.2)+clockTime*vec2(-.009,.003);
+  p+=skyNoise(p*.53)*1.7;
+  float mist=.48*skyNoise(p)+.27*skyNoise(p*2.13)+.16*skyNoise(p*4.47)+.09*skyNoise(p*9.28);
+  float veil=smoothstep(.42,.79,mist)*smoothstep(.02,.24,y);
+  // Only the atmospheric halo belongs here. The disc itself is occluded.
+  float visible=smoothstep(-.033,.033,solar.y);
+  vec3 glow=vec3(1.,.82,.55)*(.24*exp(-d*9.)+.13*exp(-d*26.));
+  glow+=vec3(1.,.64,.32)*(.027/(d+.095)+.068*exp(-d*5.));
+  return vec3(.178,.149,.11)*veil*(1.-skyLight.x*.964)+glow*visible;
+}
 vec3 surfaceLight(vec3 col){
   float lum=dot(col,vec3(.3,.56,.14));
   vec3 dusk=mix(vec3(.55,.50,.66),vec3(1.),smoothstep(-.12,.06,solar.y));

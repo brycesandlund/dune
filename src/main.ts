@@ -1,7 +1,15 @@
-import { coordinates, DAY, heavens, Survival, timeLabel } from './cycle.ts'
+import { coordinates, DAY, heavens, PEAK_AIR, Survival, timeLabel } from './cycle.ts'
 import { session } from './session.ts'
 import { reserve } from './sites.ts'
-import { gallery, hud, hudFields, openGallery, refreshHudSettings, temperature } from './hud.ts'
+import {
+  applyHud,
+  gallery,
+  hud,
+  hudFields,
+  openGallery,
+  refreshHudSettings,
+  temperature,
+} from './hud.ts'
 import { clamp, mix } from './terrain.ts'
 import { createEngine, createWorld } from './world.ts'
 import { renderSize, MAX_HEIGHT } from './resolution.ts'
@@ -327,11 +335,10 @@ async function main() {
     el('panelTitle').textContent = settings ? 'Settings' : 'Controls'
     panel.showModal()
   }
-  gallery.onclose = () => {
-    if (gallery.returnValue === 'apply') {
-      refreshHudSettings()
-      save(...hudFields)
-    }
+  // Commit in the click handler. A reload can preempt the dialog's close event.
+  el('applyHud').onclick = () => {
+    applyHud()
+    save(...hudFields)
   }
   el('customize').onclick = () => {
     panel.close()
@@ -615,7 +622,13 @@ async function main() {
     )
     camera.fov = mix(camera.fov, 1.08 + 0.055 * player.sprint, dt * 5)
     world.animate(player, clock, breathing, windTime, wind)
-    world.render(windTime, wind, gust, life.time, clamp((life.air - 22) / 23) + 0.4 * life.stress)
+    world.render(
+      windTime,
+      wind,
+      gust,
+      life.time,
+      clamp((life.air - 22) / (PEAK_AIR - 22)) + 0.4 * life.stress,
+    )
     if (capture) {
       capture = false
       engine.onEndFrameObservable.addOnce(download)

@@ -54,16 +54,10 @@ void main(){
   vec3 rd=normalize(point-eye);
   float d=distance(rd,solar);
   float y=max(0.,rd.y), day=smoothstep(.06,.58,solar.y);
-  float e=exp(-y*(4.2-1.3*day));
+  float e=horizonWeight(y,day);
   float pixel=max(length(dFdx(rd)),length(dFdy(rd)));
   float dark=skyLight.x;
-  float dusk=1.-smoothstep(-.23,.09,solar.y);
-  vec3 top=mix(vec3(.10,.257,.335),vec3(.082,.286,.476),day);
-  top=mix(top,vec3(.053,.053,.123),dusk);
-  top=mix(top,vec3(.006,.011,.026),dark);
-  vec3 col=mix(top,air(rd),e);
-  col+=vec3(.17,.116,.095)*exp(-abs(y-.15)*5.)*(1.-day)*(1.-dusk);
-  col+=vec3(.37,.08,.019)*exp(-y*9.-d*1.6)*(1.-smoothstep(.0,.16,abs(solar.y+.04)));
+  vec3 col=skyGradient(air(rd),y,day,e,d);
   if(dark>0.){
     float clearSky=smoothstep(.099,.099+pixel,distance(rd,moonA))
                   *smoothstep(.052,.052+pixel,distance(rd,moonB));
@@ -74,17 +68,8 @@ void main(){
   col+=vec3(.077,.089,.12)*(haloA+haloB)*dark*(1.-e);
   col=satellite(col,rd,moonA,.099,false,pixel,e);
   col=satellite(col,rd,moonB,.052,true,pixel,e);
-  vec2 uv=rd.xz/(y+.07);
-  vec2 p=uv*vec2(1.2,4.2)+clockTime*vec2(-.009,.003);
-  float mist=clouds(p+noise(p*.53)*1.7);
-  float veil=smoothstep(.42,.79,mist)*smoothstep(.02,.24,y);
-  col+=vec3(.178,.149,.11)*veil*(1.-dark*.964);
-  // The terrain depth test occludes the disc and its glare together.
-  // Leave the broad twilight gradient above the horizon as the sun sets.
-  float visible=smoothstep(-.033,.033,solar.y);
-  col+=visible*vec3(1.,.82,.55)*(.24*exp(-d*9.)+.13*exp(-d*26.));
+  col+=skyVeil(rd,y,d);
   float disc=(1.-smoothstep(.031,.033,d))*smoothstep(-pixel,pixel,rd.y);
   col=mix(col,vec3(2.,1.9,1.6),disc);
-  col+=visible*vec3(1.,.64,.32)*(.027/(d+.095)+.068*exp(-d*5.));
   gl_FragColor=vec4(finish(col),1.);
 }

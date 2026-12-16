@@ -54,20 +54,27 @@ export function heavens(seconds: number, calendar: number) {
 }
 export type Sky = ReturnType<typeof heavens>
 
+// Appendix I of Dune gives long-term bounds of 254–332 K across the
+// belt between 70° N and 70° S. These are local daily lows/highs in Celsius.
+const LOW_AIR = -5
+export const PEAK_AIR = 56
+
 export function airTemperature(seconds: number) {
   // Fast morning heating and slower overnight cooling. Hottest at 14:00,
   // coldest at 05:00. Direct radiation is accounted for separately.
   const h = ((seconds / DAY) * 24 + 19) % 24
-  return 9 + 40 * smooth(h < 9 ? h / 9 : (24 - h) / 15)
+  // Let stored heat dissipate quickly after sunset, then taper towards dawn.
+  const warmth = h < 9 ? smooth(h / 9) : smooth((24 - h) / 15) ** 1.4
+  return mix(LOW_AIR, PEAK_AIR, warmth)
 }
 
 export function waterRate(temperature: number, sunlight: number, speed: number) {
-  const heat = clamp((temperature - 15) / 34)
+  const heat = clamp((temperature - 15) / (PEAK_AIR - 15))
   const walking = clamp(speed / 3.05)
   const sprinting = clamp((speed - 3.05) / 3.55)
   const work = 0.53 + 0.47 * walking + 0.94 * sprinting
   // Fraction of a full reservoir lost per second. Even cool rest has a cost.
-  return ((0.215 + 0.35 * heat + 0.77 * sunlight) * work) / 1800
+  return ((0.215 + 0.39 * heat + 0.77 * sunlight) * work) / 1800
 }
 
 export function timeLabel(seconds: number) {

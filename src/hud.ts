@@ -9,6 +9,10 @@ const fatigue = byId('fatigue')
 const unit = byId('units') as HTMLSelectElement
 const waterStyle = byId('waterStyle') as HTMLInputElement
 const tempStyle = byId('tempStyle') as HTMLInputElement
+// Hidden input values track their attributes, so capture the initial styles
+// before applying saved preferences.
+const defaultGauge = waterStyle.value
+const defaultDisplay = tempStyle.value
 export const hudFields = [unit, waterStyle, tempStyle]
 const sample = byId('testFill') as HTMLInputElement
 export const gallery = byId('gallery') as HTMLDialogElement
@@ -101,8 +105,8 @@ export function hud(
 export function refreshHudSettings() {
   const a = Number(waterStyle.value),
     b = Number(tempStyle.value)
-  if (!Number.isInteger(a) || !gauges[a - 1]) waterStyle.value = '1'
-  if (!Number.isInteger(b) || !styles[b - 1]) tempStyle.value = '3'
+  if (!Number.isInteger(a) || !gauges[a - 1]) waterStyle.value = defaultGauge
+  if (!Number.isInteger(b) || !styles[b - 1]) tempStyle.value = defaultDisplay
   if (!unit.value) unit.value = 'F'
   byId('stylePair').textContent =
     'W' + numbers(Number(waterStyle.value)) + ' / T' + numbers(Number(tempStyle.value)) + '  ›'
@@ -110,8 +114,8 @@ export function refreshHudSettings() {
 
 // The picker uses sample values. Styling the locked thermometer must never
 // reveal the temperature in a real run or modify the player's reserves.
-let figure = 1,
-  style = 3,
+let figure = Number(defaultGauge),
+  style = Number(defaultDisplay),
   previewDay = true,
   units = 'F'
 function choices(group: string, names: string[], choose: (i: number) => void) {
@@ -175,14 +179,14 @@ export function openGallery(sunUp: boolean) {
   style = Number(tempStyle.value)
   units = unit.value
   preview()
-  gallery.returnValue = ''
   gallery.showModal()
 }
 sample.oninput = preview
 byId('dismiss').onclick = () => gallery.close()
-byId('applyHud').onclick = () => {
+export function applyHud() {
   waterStyle.value = String(figure)
   tempStyle.value = String(style)
   unit.value = units
-  gallery.close('apply')
+  refreshHudSettings()
+  gallery.close()
 }

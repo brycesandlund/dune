@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { METRES, STEP, Terrain } from '../src/terrain.ts'
-import { coverage, GUARD, HORIZON, nextCenter, tileId, TRIGGER } from '../src/stream.ts'
+import { CORNER_HORIZON, coverage, GUARD, HORIZON, nextCenter, tileId, TRIGGER } from '../src/stream.ts'
 import { meshBuilder } from '../src/mesh.ts'
 
-test('travel across 16 km retains a bounded set and covers the visible disc even during a delayed load', () => {
+test('travel across 16 km retains a bounded set and covers the visible terrain even during a delayed load', () => {
   let old = coverage(-8000, 0)
   const count = old.size
+  assert.equal(count, 184)
   for (let cx = -8000 + METRES; cx <= 8000; cx += METRES) {
     const next = coverage(cx, 0)
     assert.equal(next.size, count)
@@ -20,7 +21,7 @@ test('travel across 16 km retains a bounded set and covers the visible disc even
     for (let j = -9; j < 9; j++) {
       if (tiles.has(tileId(i * METRES, j * METRES))) continue
       const gap = (k) => Math.max(0, (Math.abs(k + 0.5) - 0.5) * METRES - GUARD - 44 * 0.06)
-      assert.ok(Math.hypot(gap(i), gap(j)) > HORIZON)
+      assert.ok(Math.max(gap(i), gap(j)) > HORIZON || Math.hypot(gap(i), gap(j)) > CORNER_HORIZON)
     }
 })
 

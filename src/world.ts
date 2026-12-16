@@ -39,7 +39,7 @@ import groundSrc from './shaders/ground.glsl?raw'
 import moons from './shaders/moons.glsl?raw'
 import skySrc from './shaders/sky.glsl?raw'
 import { DEEP } from './geography.ts'
-import { HORIZON, nextCenter } from './stream.ts'
+import { CORNER_HORIZON, HORIZON, nextCenter } from './stream.ts'
 import { openTerrain, landscape } from './landscape.ts'
 import { LANES, N, STEP, rand } from './terrain.ts'
 
@@ -141,7 +141,11 @@ export async function createWorld(
     const print = mode === 'prints'
     const defines = [
       ...(land
-        ? ['#define HORIZON ' + HORIZON.toFixed(1), '#define DEEP ' + (DEEP / 255).toFixed(8)]
+        ? [
+            '#define HORIZON ' + HORIZON.toFixed(1),
+            '#define CORNER_HORIZON ' + CORNER_HORIZON.toFixed(1),
+            '#define DEEP ' + (DEEP / 255).toFixed(8),
+          ]
         : []),
       ...(print ? ['#define PRINTS', '#define EXPOSURE_LIFE ' + exposureLife.toFixed(1)] : []),
       ...(print || mode === 'detail' ? ['#define DETAIL'] : []),

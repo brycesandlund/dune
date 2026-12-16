@@ -114,9 +114,24 @@ void main(){
   vec2 drift=p*vec2(.041,.29)-clockTime*vec2(.45,.18);
   float dust=smoothstep(.57,.86,clouds(drift+vec2(b*.23,a*.7)));
   col=mix(col,vec3(1.,.72,.43),dust*sandWind*.12*smoothstep(1.,28.,dist));
+  // Thinner dust above the basin keeps the lit and shadowed sides of
+  // distant cliffs distinct. Keep the stronger haze in low, grazing light.
   float optical=dist*(.00132+.00041*wind)*exp(-max(0.,point.y)*.005);
-  float fog=1.-exp(-optical);
-  fog=mix(fog,1.,smoothstep(755.,HORIZON,dist));
-  col=mix(surfaceLight(col),air(rd),fog);
+  optical*=1.-.33*day;
+  vec3 haze=air(rd);
+  col=mix(haze,surfaceLight(col),exp(-optical));
+  // Fade to the same sky gradient and cloud layer as the background.
+  // A constant horizon colour leaves bright cutouts above the skyline.
+  // The streamed square has extra reach on the diagonals. Use the
+  // intersection of the two limits used by coverage() in stream.ts.
+  vec2 offset=abs(point.xz-eye.xz);
+  float margin=min(HORIZON-max(offset.x,offset.y),CORNER_HORIZON-length(offset));
+  float edge=1.-smoothstep(0.,135.,margin);
+  if(edge>0.){
+    float y=max(0.,rd.y);
+    float d=distance(rd,solar);
+    vec3 sky=skyGradient(haze,y,day,horizonWeight(y,day),d);
+    col=mix(col,sky+skyVeil(rd,y,d),edge);
+  }
   gl_FragColor=vec4(finish(col),1.);
 }
