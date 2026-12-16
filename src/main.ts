@@ -46,16 +46,16 @@ function message(text: string, ms = 3100) {
 async function main() {
   const engine = await createEngine(canvas)
   const params = new URLSearchParams(location.search)
-  const diagnostics = params.has('stream')
+  let diagnostics = params.has('stream')
   const hudDemo = params.has('hud')
-  const testing = hudDemo || diagnostics || params.has('seed') || params.has('region')
-  document.body.classList.toggle('testing', testing)
-  const account = testing
-    ? undefined
-    : await session().catch((error) => {
-        console.error(error)
-        return null
-      })
+  const testLink = hudDemo || params.has('seed') || params.has('region')
+  let account =
+    diagnostics || testLink
+      ? undefined
+      : await session().catch((error) => {
+          console.error(error)
+          return null
+        })
   if (account === null) {
     boot.innerHTML =
       '<span>Save server unavailable</span><a style="color:inherit" href="">Reconnect</a><a style="color:inherit" href="?seed=7109">Explore without saving</a>'
@@ -75,8 +75,6 @@ async function main() {
   }
   const seed = savedRun?.seed ?? Number(params.get('seed') ?? 7109)
   const initial = heavens(life.time, life.calendar)
-  el('timeControl').hidden = !testing
-  el('spawn').hidden = !testing
   el('coordinates').hidden = true
   // Field visits use real world coordinates. Return to start always brings
   // you back to the original ridge, with the same seed.
@@ -95,7 +93,7 @@ async function main() {
     const { x, z, yaw, pitch } = start
     Object.assign(player, { x, z, yaw, pitch, y: terrain.sample(x, z) })
   }
-  if (testing && !visit && initial.night > 0.5) {
+  if (!account && !visit && initial.night > 0.5) {
     player.pitch = -0.43
     player.yaw = -0.4
   }
@@ -105,10 +103,11 @@ async function main() {
   let site: string | undefined
   const collect = el('collect')
   function saveRun() {
-    if (!account) return
+    const active = account
+    if (!active) return
     checkpoint = life.time
-    void account.save(player, life).then(() => {
-      el('saveAlert').hidden = !account.failed
+    void active.save(player, life).then(() => {
+      el('saveAlert').hidden = !active.failed
     })
   }
   function recover() {
@@ -256,7 +255,7 @@ async function main() {
   for (const input of pref)
     input.oninput = () => {
       if (input.id === 'sun') {
-        if (testing) life.time = Math.floor(life.time / DAY) * DAY + (range('sun') * DAY) / 1440
+        if (!account) life.time = Math.floor(life.time / DAY) * DAY + (range('sun') * DAY) / 1440
         dial()
         return
       }
@@ -329,6 +328,34 @@ async function main() {
   addEventListener('pageshow', (event) => {
     if (event.persisted) syncEnvironment()
   })
+  function showDiagnosticsMode() {
+    document.body.classList.toggle('testing', !account)
+    el('timeControl').hidden = el('spawn').hidden = !!account
+    el('diagnosticLabel').textContent = diagnostics ? 'Disable diagnostics' : 'Enable diagnostics'
+    el('diagnosticNote').textContent =
+      diagnostics && !testLink ? 'Return to saved run' : 'Unsaved test mode'
+    stats.textContent = ''
+    stats.hidden = !diagnostics && !slider('perf').checked
+  }
+  showDiagnosticsMode()
+  el('diagnostics').onclick = () => {
+    const url = new URL(location.href)
+    if (diagnostics) url.searchParams.delete('stream')
+    else url.searchParams.set('stream', '')
+
+    // Never reconnect a modified test world to a live save. Re-enter through
+    // the server checkpoint. Other test links can toggle the overlay in place.
+    if ((diagnostics && !testLink) || (account && life.dead)) {
+      location.replace(url.href)
+      return
+    }
+    // Pause already checkpointed this position. Detach before enabling flight,
+    // time changes or pickups, leaving the current scene intact for inspection.
+    account = undefined
+    diagnostics = !diagnostics
+    history.replaceState(history.state, '', url)
+    showDiagnosticsMode()
+  }
   function openTab(settings: boolean) {
     el('settings').hidden = !settings
     el('controls').hidden = settings
@@ -351,7 +378,7 @@ async function main() {
     if (e.target === panel && !(e.target as HTMLElement).matches(':hover')) panel.close()
   }
   el('spawn').onclick = () => {
-    if (!testing) return
+    if (account) return
     el('coordinates').hidden = true
     returning = true
     el('enter').setAttribute('disabled', '')
@@ -531,7 +558,7 @@ async function main() {
     }
     if (e.code === 'KeyP') capture = true
     if (e.code === 'KeyE') recover()
-    if (testing && e.code === 'KeyF') {
+    if (!account && e.code === 'KeyF') {
       player.toggleFlight()
       message(player.free ? 'Free camera   ·   Space / C   Rise / descend   ·   F   Walk' : 'On foot')
     }

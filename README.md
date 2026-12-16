@@ -37,7 +37,11 @@ Enable the performance overlay to read the actual internal size and frame timing
 
 The silhouette at the bottom left drains from the head down. Travel in shade or at night and avoid unnecessary sprinting and jumping. Air temperature peaks after noon and cools until just before sunrise. Direct exposure is sampled from the moving terrain shadow field. Dehydration changes breathing, adds a heartbeat and darkens peripheral vision. The last 15% also reduces sprint speed. Emptying the reserve ends the run.
 
-The open desert cools to −5°C (23°F) at 05:00 and reaches 56°C (133°F) at 14:00. The night cools fastest in the evening. These are local design choices within the 254–332 K long-term limits recorded between 70° N and 70° S in Frank Herbert’s *Dune*, Appendix I, “The Ecology of Dune.” [The Science of Dune, p. 219](https://www.researchgate.net/publication/261064087_The_Shade_of_Uliet_Musings_on_the_Ecology_of_Dune) discusses those climate limits. At a steady walk, a full daylight crossing in open sun costs about one reservoir. The same walk at night costs about a quarter.
+The open desert cools to −5°C (23°F) at 05:00. Afternoon highs vary from 56°C to 60°C (133–140°F) at 14:00. Each day's high is determined by the saved calendar and elapsed days, so resuming a run keeps the same weather. For a peak heat test, open [14:00 on calendar day zero](http://localhost:5173/?stream&hour=14&calendar=0).
+
+The 140°F cap follows the film reference. Herbert’s *Dune*, Appendix I, gives long-term limits of 254–332 K between 70° N and 70° S, discussed in [The Science of Dune, p. 219](https://www.researchgate.net/publication/261064087_The_Shade_of_Uliet_Musings_on_the_Ecology_of_Dune). The daily curve is a gameplay choice.
+
+Starting at sunrise, a full reservoir lasts about 25–26 minutes of steady walking in direct sun without jumping or collecting supplies. Walking through the full 30-minute night costs about 29–30% of a reservoir.
 
 Orange flags mark survey posts. Each post gives up to 35 percentage points of water once per run. The first also grants a thermometer. Once acquired, it shows air temperature above the water gauge. Fahrenheit is the default. Use **Settings → Temperature** for Celsius. Depleted posts stay in place with the beacon off and flag removed.
 
@@ -48,6 +52,8 @@ The server rejects stale checkpoints, unauthorized water increases and writes to
 Use **Settings → Customize HUD** to compare sizes and outline weights for the water silhouette. W07 (Large fine) is the default. W01 retains the original outline. The default T03 temperature display switches from a sun to a crescent at sunset and back at sunrise. Drag the preview slider to compare water levels, then select **Apply**. The choices persist in this browser. The [HUD preview](http://localhost:5173/?hud&hour=17.5&water=57) opens the same picker in an unsaved world with a working thermometer. The picker uses sample values and never changes your water reserve.
 
 ## Test worlds
+
+Choose **Enable diagnostics** on the start screen or press **Esc** and choose it while playing. You can inspect the current spot, fly with **F**, and change the time in **Settings**. Test progress stays separate from your saved run. Choose **Disable diagnostics** to reload your last checkpoint. In a test world opened with a region, seed or HUD link, the button toggles the overlay in place.
 
 Adding `?stream`, `?seed=7109` or a region opens an isolated, unsaved world. These worlds enable free flight, **Return to start** and a time slider in Settings. Add `&hour=0&calendar=4` for a two-moon midnight or `&water=4` for dehydration. Hours use a 24-hour dial and calendar is the starting orbital day. The stream overlay includes air temperature, direct exposure, water use per minute and the illuminated percentage of each moon. Free flight suspends water loss.
 

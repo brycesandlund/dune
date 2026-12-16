@@ -9,18 +9,14 @@ test('one active hour gives two equal half-days with independent lunar orbits', 
   assert.equal(timeLabel(START), '15:36')
   assert.equal(timeLabel(DAY), '00:00')
   let daylight = 0
-  const loss = [0, 0]
   for (let t = 0.5; t < DAY; t++) {
     const sky = heavens(t, 55)
     const sun = sky.solar
     if (sun.y > 0) daylight++
-    loss[Number(sun.y > 0)] += waterRate(airTemperature(t), Math.sqrt(Math.max(0, sun.y)), 3.05)
     for (const d of [sun, sky.first.dir, sky.second.dir, sky.key])
       assert.ok(Math.abs(Math.hypot(d.x, d.y, d.z) - 1) < 1e-10)
   }
   assert.equal(daylight, 1800)
-  assert.ok(Math.abs(loss[1] - 1) < 0.02)
-  assert.ok(loss[0] > 0.25 && loss[0] < 0.34)
   const a = heavens(0, 4),
     b = heavens(DAY, 4)
   assert.ok(Math.abs(a.solar.y - b.solar.y) < 1e-9)
@@ -43,24 +39,63 @@ test('the sun indicator switches at sunrise and sunset, even on later days', () 
 test('open desert drops below freezing before sunrise and stays hottest after noon', () => {
   const air = (hour) => airTemperature((hour / 24) * DAY)
   assert.equal(air(5), -5)
-  assert.equal(air(14), 56)
+  assert.equal(air(14), 60)
   assert.ok(air(6) < 0 && air(0) < 6 && air(12) > 47)
   for (let i = 0; i < 1440; i++) {
     const t = i / 60
     const now = air(t)
     const next = air(t + 1 / 60)
-    assert.ok(now >= -5 && now <= 56)
-    assert.ok(Math.abs(next - now) < 0.18)
+    assert.ok(now >= -5 && now <= 60)
+    assert.ok(Math.abs(next - now) < 0.181)
     assert.ok(t >= 5 && t < 14 ? next > now : next < now)
   }
   assert.ok(waterRate(56, 1, 3.05) > waterRate(49, 1, 3.05))
   assert.ok(waterRate(-5, 0, 0) > 0)
 })
 
+test('daily highs vary with the saved calendar and stay continuous across midnight and dawn', () => {
+  const highs = new Set()
+  const at = (hour) => (hour / 24) * DAY
+  for (const calendar of [0, 55, 352]) {
+    const life = new Survival()
+    life.calendar = calendar
+    for (let day = 0; day < 32; day++) {
+      life.time = day * DAY + at(14)
+      const high = life.air
+      highs.add(high)
+      assert.ok(high >= 56 && high <= 60)
+      assert.equal(airTemperature(life.time, calendar), high)
+      for (const hour of [0, 5]) {
+        const t = (day + 1) * DAY + at(hour)
+        assert.ok(
+          Math.abs(airTemperature(t - 0.01, calendar) - airTemperature(t + 0.01, calendar)) < 0.01,
+        )
+      }
+      assert.equal(airTemperature(day * DAY + at(5), calendar), -5)
+    }
+  }
+  assert.ok(highs.has(56) && highs.has(60))
+  assert.notEqual(airTemperature(at(14), 0), airTemperature(at(14), 55))
+})
+
+test('a full daylight walk needs a refill and nighttime travel costs about 30 percent', () => {
+  // Walk from sunrise through the next dawn with no shelter or jumps.
+  for (const calendar of [0, 55, 352]) {
+    const loss = [0, 0]
+    for (let t = DAY / 4 + 0.5; t < DAY * 1.25; t++) {
+      const sky = heavens(t, calendar)
+      const sun = Math.sqrt(Math.max(0, sky.solar.y))
+      loss[Number(sky.sunUp)] += waterRate(airTemperature(t, calendar), sun, 3.05)
+    }
+    assert.ok(loss[1] > 1.11 && loss[1] < 1.16)
+    assert.ok(loss[0] > 0.28 && loss[0] < 0.3)
+  }
+  assert.ok(waterRate(60, 1, 3.05) > waterRate(56, 1, 3.05))
+})
+
 test('lagged air temperature, shelter, exercise and jumps affect survival', () => {
   assert.ok(airTemperature(2100) > airTemperature(1800))
   assert.ok(airTemperature(750) < airTemperature(900))
-  assert.equal(airTemperature(0), airTemperature(DAY))
   const life = new Survival()
   const sky = heavens(life.time, life.calendar)
   life.sample(sky.solar, 1, 3.05)

@@ -1,4 +1,4 @@
-import { clamp, smooth, mix } from './geography.ts'
+import { cellSeed, clamp, smooth, mix } from './geography.ts'
 
 // One rotation per hour of active play. Hours on the dial are 24 equal
 // divisions of a local day, independent of the length of an Earth hour.
@@ -54,27 +54,32 @@ export function heavens(seconds: number, calendar: number) {
 }
 export type Sky = ReturnType<typeof heavens>
 
-// Appendix I of Dune gives long-term bounds of 254–332 K across the
-// belt between 70° N and 70° S. These are local daily lows/highs in Celsius.
+// Temperatures are Celsius. The hottest afternoon reaches 140°F.
 const LOW_AIR = -5
-export const PEAK_AIR = 56
+export const PEAK_AIR = 60
 
-export function airTemperature(seconds: number) {
-  // Fast morning heating and slower overnight cooling. Hottest at 14:00,
-  // coldest at 05:00. Direct radiation is accounted for separately.
-  const h = ((seconds / DAY) * 24 + 19) % 24
-  // Let stored heat dissipate quickly after sunset, then taper towards dawn.
+export function airTemperature(seconds: number, calendar = 0) {
+  // Change the high at the 05:00 minimum, when both curves meet with
+  // zero slope. The saved calendar and elapsed time reproduce it on reload.
+  const hours = (seconds / DAY) * 24 - 5
+  const day = Math.floor(hours / 24)
+  const h = hours - day * 24
+  // Nine half-degree steps from 56°C to 60°C, peaking at 14:00.
+  const high = PEAK_AIR - ((cellSeed(calendar, day, 0) >>> 0) % 9) * 0.5
   const warmth = h < 9 ? smooth(h / 9) : smooth((24 - h) / 15) ** 1.4
-  return mix(LOW_AIR, PEAK_AIR, warmth)
+  return mix(LOW_AIR, high, warmth)
 }
 
+const DRAIN_SCALE = 1.12
+
 export function waterRate(temperature: number, sunlight: number, speed: number) {
-  const heat = clamp((temperature - 15) / (PEAK_AIR - 15))
+  const degreesAbove15 = clamp(temperature - 15, 0, PEAK_AIR - 15)
   const walking = clamp(speed / 3.05)
   const sprinting = clamp((speed - 3.05) / 3.55)
   const work = 0.53 + 0.47 * walking + 0.94 * sprinting
   // Fraction of a full reservoir lost per second. Even cool rest has a cost.
-  return ((0.215 + 0.39 * heat + 0.77 * sunlight) * work) / 1800
+  const demand = 0.215 + 0.0095 * degreesAbove15 + 0.77 * sunlight
+  return (DRAIN_SCALE * demand * work) / 1800
 }
 
 export function timeLabel(seconds: number) {
@@ -104,7 +109,7 @@ export class Survival {
   sunlight = 0
   calendar = Math.floor(Math.random() * 353)
   get air() {
-    return airTemperature(this.time)
+    return airTemperature(this.time, this.calendar)
   }
   get stress() {
     return smooth(clamp((0.5 - this.water) / 0.5))
@@ -125,6 +130,6 @@ export class Survival {
   advance(dt: number, jumps = 0) {
     if (this.dead) return
     this.time += dt
-    this.water = Math.max(0, this.water - dt * this.rate - jumps * 0.00065)
+    this.water = Math.max(0, this.water - dt * this.rate - jumps * 0.00065 * DRAIN_SCALE)
   }
 }
