@@ -11,7 +11,7 @@ export function gustAt(time: number) {
 // Compacted sand rings most on a hard landing. Deep, loose sand transmits
 // only a muted low thud. Neither effect implies a creature is present.
 export function impact(worm: number, drum: number, landing: boolean) {
-  return (0.012 * worm + 0.15 * drum) * (landing ? 1.42 : 1)
+  return (0.012 * worm + 0.23 * drum) * (landing ? 1.42 : 1)
 }
 
 // Accumulate actual descent on loose sand. A crest crossing or a jump
@@ -174,9 +174,9 @@ export class Soundscape {
     if (resonance > 0.002) {
       const t = ctx.currentTime
       for (const [pitch, weight, decay] of [
-        [81, 1, 0.54],
-        [136, 0.48, 0.37],
-        [203, 0.16, 0.29],
+        [81, 1, 0.54 + 0.15 * drum],
+        [136, 0.48 + 0.18 * drum, 0.37 + 0.12 * drum],
+        [203, 0.16 + 0.16 * drum, 0.29 + 0.07 * drum],
       ]) {
         const tone = ctx.createOscillator(),
           env = ctx.createGain()

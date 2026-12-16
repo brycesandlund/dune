@@ -12,6 +12,23 @@ float rippleLight(vec2 wave, float height, float freqSun, float rise){
   return 1.-.74*smoothstep(0.,.075,horizon)*(1.-smoothstep(-.056,.064,rise-horizon));
 }
 
+// Hairline seams between irregular plates of compacted sand. Compare
+// the two nearest centres and filter the edge over the pixel footprint.
+float plateSeam(vec2 p,float span){
+  vec2 cell=floor(p),f=fract(p);
+  float first=8.,second=8.;
+  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+    vec2 offset=vec2(float(i),float(j));
+    vec2 jitter=textureLod(grain,(cell+offset+.5)/512.,0.).rg-.5;
+    vec2 delta=offset+.5+.79*jitter-f;
+    float d=dot(delta,delta);
+    second=min(second,max(first,d));
+    first=min(first,d);
+  }
+  float w=.017+span;
+  return (1.-smoothstep(0.,w,second-first))*.017/w;
+}
+
 vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 track,float sandWind,vec2 deposit) {
 #ifdef DETAIL
   Ripples r=Ripples(windBands.x,windBands.y,windBands.z,windBands.w,windShape.x,
@@ -28,6 +45,9 @@ vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 t
   float fine=1.-smoothstep(.55,2.95,freq);
   float disturbed=sat(track.r+.62*track.g);
   float crust=drumSand(deposit.y);
+  float span=max(length(dFdx(p)),length(dFdy(p)));
+  float nearBed=1.-smoothstep(38.,130.,dist);
+  float resolved=1.-smoothstep(.07,.44,span);
   float density=r.density*fine*(1.-.84*crust)*(1.-flattening(track.r/46.));
   float grazing=1.-sat(dot(n,-rd));
   // Beyond the displaced mesh, carry the same waveform into a filtered
@@ -47,7 +67,7 @@ vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 t
   float slips=noise(runoff*vec2(.72,.061)+wash*3.3);
   float streak=noise(runoff*vec2(2.35,.096)+vec2(slips+wash,0.));
   float lee=smoothstep(.12,.64,length(n.xz))*(1.-.57*sunlit);
-  float flute=(slips-.5)*.24+(streak-.5)*.11;
+  float flute=((slips-.5)*.24+(streak-.5)*.11)*resolved;
   float strata=sin(r.axis*4.6+2.8*r.broad+r.curl)*(.5+.5*r.eddy)*(1.-smoothstep(38.,175.,dist));
 
   // Grain sizes from a few millimetres to submillimetre. Filter each band
@@ -84,11 +104,19 @@ vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 t
   // Wind sorting over the long, exposed crossings. The red mineral
   // collects in ragged lee-side ribbons and between the ripple crests.
   float scour=noise(vec2(p.x*.29,p.y*1.38-.28*p.x)+wash*2.);
-  float pool=.52*wash+.48*scour;
+  float pool=.52*wash+.48*mix(.5,scour,resolved);
   sand*=1.+min(1.,deposit.y/DEEP)*((pool-.5)*.17+.03*trough);
-  // Wind-polished hardpan shows a muted pewter sheen between scuffs.
-  sand*=mix(vec3(1.),vec3(.76,.81,.9)+.14*(scour-.5),crust);
-  sand+=vec3(.22,.216,.206)*crust*direct*pow(grazing,3.)*(.36+pool);
+  // Preserve the actual ripple height mask. Only the local material
+  // contrast and sheen fade out across the distant dune faces.
+  float hard=nearBed*smoothstep(.02,.83,crust);
+  sand*=mix(vec3(1.),vec3(.57,.68,.82)+.095*(wash-.5),hard);
+  sand+=vec3(.14,.155,.18)*hard*direct*pow(grazing,3.);
+  float closeBed=hard*(1.-smoothstep(8.,26.,dist))*(1.-smoothstep(.015,.065,span));
+  if(closeBed>.001){
+    vec2 warped=p*vec2(1.55,2.12)+.34*vec2(wash,r.broad)+.19*vec2(scour,r.small)+.054*vec2(streak,r.eddy);
+    float seam=plateSeam(warped,span*2.);
+    sand*=1.-closeBed*seam*(.12+.24*wash)*smoothstep(.22,.59,scour);
+  }
   float thread=noise(vec2(.059*p.x,.35*p.y-.06*p.x)+vec2(r.broad,wash));
   float streaks=.34*thread+.43*pool+.23*slips;
   float oxide=smoothstep(.31,1.13,deposit.x*(1.65*streaks-.12+.44*trough+.39*grit));

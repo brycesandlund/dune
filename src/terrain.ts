@@ -29,23 +29,30 @@ export const SIZE = 2 * (RADIUS * TILE + HALO),
 export const LANES = 3 * SIZE + 1
 export const METRES = TILE * STEP
 
-// Rounded troughs, sharp wind-swept crests. Distort two crossing dune trains.
+// Only the dominant dune train breaks into sharp slip faces. Crossing
+// cusps would cut a regular grid of creases across those faces.
 function ridge(t: number) {
   return 1 - Math.sqrt(0.50019 - 0.5 * Math.cos(t))
+}
+function swell(t: number) {
+  const c = Math.cos(t)
+  return 0.32 + c * (0.43 + 0.09 * c)
 }
 function dune(x: number, z: number, noise: ReturnType<typeof noiseSeed>, sea: number) {
   const a = noise(x * 0.004 + 19, z * 0.004),
     b = noise(x * 0.008, z * 0.008 + 5)
   const warp = a * 1.95 + b * 0.73 + 0.24 * noise(x * 0.019, z * 0.019)
-  const longitudinal = ridge(x * 0.039 - z * 0.024 + warp + 0.5)
-  const cross = ridge(z * 0.051 + x * 0.021 - warp * 1.6 + 2.3)
-  const small = ridge(x * 0.106 - z * 0.065 + b * 2 + a * 4)
+  const phase = x * 0.039 - z * 0.024 + warp + 0.5
+  const cross = swell(z * 0.051 + x * 0.021 - warp * 1.6 + 2.3)
+  const small = swell(x * 0.106 - z * 0.065 + b * 2 + a * 4)
   // Wind scallops and asymmetric lobe edges break up long planar slopes.
   const furrows = noise((x * 0.84 - z * 0.53) * 0.087, (z * 0.84 + x * 0.53) * 0.031)
   const lobe = noise(x * 0.036 + 4, z * 0.036 + furrows * 0.14)
   // Wider, more widely separated slip faces out in the great sand seas.
   const far = smooth(clamp((Math.max(Math.abs(x), Math.abs(z)) - 850) / 600)) * sea
-  const great = far > 0 ? ridge(x * 0.019 - z * 0.012 + warp * 0.91 + 1.3) : 0
+  const longitudinal = mix(ridge(phase), swell(phase), smooth(far))
+  const broadPhase = x * 0.019 - z * 0.012 + warp * 0.91 + 1.3
+  const great = far > 0 ? mix(swell(broadPhase), ridge(broadPhase), smooth(far)) : 0
   return (
     0.39 * furrows +
     1.23 * lobe +
