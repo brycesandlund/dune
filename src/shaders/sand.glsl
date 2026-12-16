@@ -109,8 +109,9 @@ vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 t
   // Preserve the actual ripple height mask. Only the local material
   // contrast and sheen fade out across the distant dune faces.
   float hard=nearBed*smoothstep(.02,.83,crust);
-  sand*=mix(vec3(1.),vec3(.615,.714,.839)+.095*(wash-.5),hard);
-  sand+=vec3(.14,.155,.18)*hard*direct*pow(grazing,3.);
+  // Flattened ripples and plate seams carry most of the distinction up close.
+  sand*=mix(vec3(1.),vec3(.846,.886,.936)+.048*(wash-.5),hard);
+  sand+=vec3(.072,.078,.09)*hard*direct*pow(grazing,3.);
   float closeBed=hard*(1.-smoothstep(8.,26.,dist))*(1.-smoothstep(.015,.065,span));
   if(closeBed>.001){
     vec2 warped=p*vec2(1.55,2.12)+.34*vec2(wash,r.broad)+.19*vec2(scour,r.small)+.054*vec2(streak,r.eddy);

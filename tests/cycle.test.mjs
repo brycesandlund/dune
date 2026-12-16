@@ -29,6 +29,17 @@ test('one active hour gives two equal half-days with independent lunar orbits', 
   assert.ok(a.moonPower > 1)
   assert.equal(heavens(0, 25).moonPower, 0)
 })
+test('the sun indicator switches at sunrise and sunset, even on later days', () => {
+  for (const day of [0, 1, 353]) {
+    const dawn = DAY * (day + 0.25)
+    const dusk = DAY * (day + 0.75)
+    assert.equal(heavens(dawn - 0.01, 4).sunUp, false)
+    assert.equal(heavens(dawn, 4).sunUp, true)
+    assert.equal(heavens(dusk - 0.01, 4).sunUp, true)
+    assert.equal(heavens(dusk, 4).sunUp, false)
+  }
+})
+
 test('lagged air temperature, shelter, exercise and jumps affect survival', () => {
   assert.ok(airTemperature(2100) > airTemperature(1800))
   assert.ok(airTemperature(750) < airTemperature(900))

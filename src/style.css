@@ -507,6 +507,7 @@ body:not(.play) #fatigue {
 button .gauge {
   display: block;
   height: calc(var(--height) * var(--scale));
+  overflow: visible;
   width: auto;
   filter: drop-shadow(0 1px 2px #0d131bc9) drop-shadow(0 0 5px #152b4459);
 }
@@ -547,8 +548,16 @@ button .gauge {
   margin-left: 0.08em;
   font-size: 0.8em;
 }
+#reading[data-style='3'] {
+  font-size: clamp(15px, 1.95vh, 23px);
+}
 .temperature[data-style='3'] svg {
   color: #ffd99d;
+  filter: drop-shadow(0 1px 1px #151719ef) drop-shadow(0 0 2px #10171d99);
+}
+.temperature[data-style='3'] .moon {
+  color: #c1e2ff;
+  stroke-linejoin: round;
 }
 .temperature[data-style='4'] {
   flex-direction: column;
@@ -746,10 +755,10 @@ body:has(#gallery[open]) :is(#veil, #stats) {
 }
 #waterChoices button {
   --height: clamp(64px, 7.15vw, 106px);
-  height: calc(var(--height) + 49px);
+  height: calc(var(--height) * 1.25 + 49px);
 }
 #waterChoices .gauge {
-  margin: auto;
+  margin-top: auto;
 }
 #tempChoices button {
   height: 88px;
@@ -757,6 +766,9 @@ body:has(#gallery[open]) :is(#veil, #stats) {
 #tempChoices .temperature {
   font-size: clamp(10px, 0.92vw, 14px);
   margin: auto;
+}
+#tempChoices .temperature[data-style='3'] {
+  font-size: clamp(11px, 1.04vw, 15.5px);
 }
 #selection {
   color: #edcfab;
@@ -823,8 +835,14 @@ body:has(#gallery[open]) :is(#veil, #stats) {
   .choices {
     grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
   }
+  #waterChoices {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
   #waterChoices button {
-    --height: 68px;
+    --height: clamp(44px, 15vw, 72px);
+  }
+  #tempChoices button {
+    height: 66px;
   }
   #gallery h3 {
     font-size: 10px;

@@ -16,7 +16,7 @@ const numbers = (i: number) => String(i).padStart(2, '0')
 const styles = [
   'Coordinates',
   'Horizon',
-  'Sun',
+  'Sun & moon',
   'Ambient',
   'Amber',
   'Thermometer',
@@ -27,8 +27,8 @@ const styles = [
 ]
 
 function gauge(index: number, id: string) {
-  const { path, width, detail, scale = 1 } = gauges[index - 1]
-  return `<svg class="gauge" viewBox="-27 0 108 126" style="--scale:${scale}" aria-hidden="true">
+  const { path, width, scale, edge = 1.45, breadth = 1 } = gauges[index - 1]
+  return `<svg class="gauge" viewBox="-4 0 62 126" style="--scale:${scale};transform:scaleX(${breadth})" aria-hidden="true">
   <defs>
     <linearGradient id="pool${id}" x1="0" y1="0" x2=".13" y2="1">
       <stop stop-color="#94eeff"/><stop offset=".34" stop-color="#3ebdee"/><stop offset="1" stop-color="#2788d9"/>
@@ -36,10 +36,9 @@ function gauge(index: number, id: string) {
     <path id="figure${id}" d="${path}"/>
     <clipPath id="clip${id}"><use href="#figure${id}"/></clipPath>
   </defs>
-  <use href="#figure${id}" fill="#09121e" fill-opacity=".55" stroke="#111c28" stroke-opacity=".58" stroke-width="${width + 1.45}" stroke-linejoin="round"/>
+  <use href="#figure${id}" fill="#09121e" fill-opacity=".55" stroke="#111c28" stroke-opacity=".58" stroke-width="${width + edge}" stroke-linejoin="round"/>
   <g clip-path="url(#clip${id})"><path class="level" fill="url(#pool${id})" stroke="#d8fcff" stroke-width="1.7"/></g>
   <use href="#figure${id}" stroke="#fffaf0" stroke-width="${width}" stroke-linejoin="round" fill="none"/>
-  ${detail ? `<path d="${detail}" fill="none" stroke="#fffbeb" stroke-opacity=".84" stroke-width="1.5" stroke-linecap="round"/>` : ''}
   </svg>`
 }
 
@@ -55,15 +54,19 @@ export function temperature(celsius: number, units = unit.value, decimals = 1) {
 }
 const sun =
   '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>'
+const moon =
+  '<svg class="moon" viewBox="0 0 24 24"><path d="M10 2.5A9.7 9.7 0 1 0 21.5 14 8.7 8.7 0 0 1 10 2.5Z"/></svg>'
 const thermometer =
   '<svg viewBox="0 0 16 28"><path d="M4 18V5a3 3 0 0 1 6 0v13a5 5 0 1 1-6 0ZM7 22V11m6-6h2m-2 5h2m-2 5h2"/><circle cx="7" cy="22" r="1.2"/></svg>'
-function display(node: HTMLElement, style: number, celsius: number, units: string) {
+function display(node: HTMLElement, style: number, celsius: number, units: string, sunUp: boolean) {
   const value = temperature(celsius, units, [2, 3, 6, 9].includes(style) ? 0 : 1)
-  const key = style + value
+  // A rounded reading can stay unchanged through either horizon crossing.
+  const crescent = style === 3 && !sunUp
+  const key = style + value + (crescent ? 'moon' : '')
   if (node.dataset.value === key) return
   node.dataset.value = key
   node.dataset.style = String(style)
-  const icon = style === 3 ? sun : style === 6 ? thermometer : ''
+  const icon = style === 3 ? (sunUp ? sun : moon) : style === 6 ? thermometer : ''
   node.innerHTML = `${icon}<span>${value.slice(0, -2)}<small>${value.slice(-2)}</small></span>`
 }
 
@@ -75,7 +78,13 @@ function selectGauge(index: number) {
   level = water.querySelector<SVGPathElement>('.level')!
 }
 
-export function hud(life: Survival, player: Player, hasThermometer: boolean, motion: number) {
+export function hud(
+  life: Survival,
+  player: Player,
+  hasThermometer: boolean,
+  motion: number,
+  sunUp: boolean,
+) {
   const { time, water: fill, critical } = life
   const tilt =
     motion * (Math.sin(time * 2.4) * 0.48 + Math.sin(player.phase * Math.PI) * player.strideWeight * 1.7)
@@ -86,14 +95,14 @@ export function hud(life: Survival, player: Player, hasThermometer: boolean, mot
   level.style.opacity = String(1 - critical * (0.19 + 0.16 * Math.sin(time * 6)))
   fatigue.style.opacity = String(critical * (0.68 + 0.11 * motion * Math.sin(time * 6)))
   reading.hidden = !hasThermometer
-  if (hasThermometer) display(reading, Number(tempStyle.value), life.air, unit.value)
+  if (hasThermometer) display(reading, Number(tempStyle.value), life.air, unit.value, sunUp)
 }
 
 export function refreshHudSettings() {
   const a = Number(waterStyle.value),
     b = Number(tempStyle.value)
   if (!Number.isInteger(a) || !gauges[a - 1]) waterStyle.value = '1'
-  if (!Number.isInteger(b) || !styles[b - 1]) tempStyle.value = '1'
+  if (!Number.isInteger(b) || !styles[b - 1]) tempStyle.value = '3'
   if (!unit.value) unit.value = 'F'
   byId('stylePair').textContent =
     'W' + numbers(Number(waterStyle.value)) + ' / T' + numbers(Number(tempStyle.value)) + '  ›'
@@ -102,9 +111,9 @@ export function refreshHudSettings() {
 // The picker uses sample values. Styling the locked thermometer must never
 // reveal the temperature in a real run or modify the player's reserves.
 let figure = 1,
-  style = 1,
+  style = 3,
+  previewDay = true,
   units = 'F'
-const sampleAir = 38
 function choices(group: string, names: string[], choose: (i: number) => void) {
   return names.map((name, i) => {
     const button = document.createElement('button')
@@ -138,6 +147,7 @@ buttons.forEach(
     }),
 )
 function preview() {
+  const sampleAir = previewDay ? 38 : 20
   const amount = sample.valueAsNumber / 100
   byId('sampleValue').textContent = sample.value + '%'
   figures.forEach((button, i) => {
@@ -146,19 +156,21 @@ function preview() {
   })
   readings.forEach((button, i) => {
     button.setAttribute('aria-pressed', String(style === i + 1))
-    display(button.querySelector('.temperature')!, i + 1, sampleAir, units)
+    display(button.querySelector('.temperature')!, i + 1, sampleAir, units, previewDay)
   })
   buttons.forEach((button) => button.setAttribute('aria-pressed', String(button.value === units)))
   byId('selection').textContent =
     `W${numbers(figure)}  ${gauges[figure - 1].name}    /    T${numbers(style)}  ${styles[style - 1]}`
   selectGauge(figure)
   fillGauge(level, amount)
+  water.setAttribute('aria-valuenow', sample.value)
   level.style.opacity = '1'
   reading.hidden = false
-  display(reading, style, sampleAir, units)
+  display(reading, style, sampleAir, units, previewDay)
 }
 
-export function openGallery() {
+export function openGallery(sunUp: boolean) {
+  previewDay = sunUp
   figure = Number(waterStyle.value)
   style = Number(tempStyle.value)
   units = unit.value

@@ -43,7 +43,7 @@ The normal URL uses a same-origin anonymous session. Both Vite dev and preview m
 
 The server rejects stale checkpoints, unauthorized water increases and writes to retired runs. Movement and survival are still simulated by the client. This is a local prototype, not a cheat-proof multiplayer service. Hosting the static files alone only supports unsaved test worlds. A deployment needs the same-origin API and persistent storage.
 
-Use **Settings → Customize HUD** to pair a water gauge with a temperature display. Drag the preview slider to compare water levels, then select **Apply**. The choices persist in this browser. The [HUD preview](http://localhost:5173/?hud&hour=17.5&water=57) opens the same picker in an unsaved world with a working thermometer. The picker uses sample values and never changes your water reserve.
+Use **Settings → Customize HUD** to compare sizes and outline weights for the water silhouette. W01 is the original. The default T03 temperature display switches from a sun to a crescent at sunset and back at sunrise. Drag the preview slider to compare water levels, then select **Apply**. The choices persist in this browser. The [HUD preview](http://localhost:5173/?hud&hour=17.5&water=57) opens the same picker in an unsaved world with a working thermometer. The picker uses sample values and never changes your water reserve.
 
 ## Test worlds
 

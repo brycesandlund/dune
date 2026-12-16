@@ -335,7 +335,7 @@ async function main() {
   }
   el('customize').onclick = () => {
     panel.close()
-    openGallery()
+    openGallery(sky.sunUp)
   }
   el('tune').onclick = () => openTab(true)
   el('help').onclick = () => openTab(false)
@@ -592,7 +592,7 @@ async function main() {
         if (player.free) life.time += activeTime
         else life.advance(activeTime, jumps)
         jumps = 0
-        hud(life, player, hudDemo || found.length > 0, range('motion') / 100)
+        hud(life, player, hudDemo || found.length > 0, range('motion') / 100, sky.sunUp)
         if (life.dead) pause()
         else if (life.time - checkpoint >= 5) saveRun()
       }
@@ -637,7 +637,7 @@ async function main() {
     if (first && world.scene.isReady()) {
       first = false
       menu.hidden = false
-      if (hudDemo) openGallery()
+      if (hudDemo) openGallery(sky.sunUp)
       boot.classList.add('loaded')
       setTimeout(() => (boot.hidden = true), 560)
     }

@@ -44,10 +44,13 @@ export function heavens(seconds: number, calendar: number) {
   // Near equal brightness the two opposite shadows fill each other in.
   // Suppress the key at the handoff to avoid snapping the shadow direction.
   const contrast = smooth(clamp(Math.abs(balance) / 0.09))
-  const key = solar.y > 0 ? solar : moonPower > 0 ? moonKey : noon
+  // At the exact horizon, roundoff in cos() can put either crossing on
+  // either side of zero. Count sunrise as day and sunset as night.
+  const sunUp = Math.abs(solar.y) < 1e-10 ? seconds % DAY < DAY / 2 : solar.y > 0
+  const key = sunUp ? solar : moonPower > 0 ? moonKey : noon
   const daylight = smooth(clamp(solar.y / 0.064))
   const beam = daylight + night * clamp(moonPower) * contrast
-  return { solar, first, second, key, night, moonPower, beam, spin }
+  return { solar, sunUp, first, second, key, night, moonPower, beam, spin }
 }
 export type Sky = ReturnType<typeof heavens>
 
