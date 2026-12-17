@@ -132,25 +132,48 @@ export function carapace() {
   return mesh
 }
 
-// One draw for airborne billows, larger ballistic clumps and finer grit.
+// A single draw for the heavy sheets, rim spills and individual grains.
+// The forward charge has a separate depth-sorted plume in plume.ts.
 export function ejecta() {
   const mesh = buffers(),
     random = rand(973)
-  // Batch by spray type so suspended dust is behind the denser fans.
-  // The last three populations only fire during a running breach.
-  const groups = [148, 282, 4670, 400, 560, 2300, 320]
-  for (const [kind, count] of groups.entries()) {
+  function particles(kind: number, count: number) {
     for (let i = 0; i < count; i++) {
       const k = mesh.positions.length / 3
       const seed = [random(), random(), random(), kind]
       for (const u of [-1, 1])
         for (const v of [-1, 1]) {
-          mesh.positions.push(u, v, randomSeed(k / 4))
+          mesh.positions.push(u, v, randomSeed(i + kind * 137))
           mesh.colors.push(...seed)
         }
       mesh.indices.push(k, k + 1, k + 2, k + 2, k + 1, k + 3)
     }
   }
+  particles(0, 215) // drifting dust on a vertical strike
+  particles(1, 325) // bow wave on a vertical strike
+  particles(3, 440) // rim
+  // One axis follows the flank, the other follows elapsed flight time.
+  // Separate layers leave the sand at different angles and speeds.
+  const steps = 72,
+    lanes = 36
+  for (const side of [-1, 1]) {
+    for (let layer = 0; layer < 5; layer++) {
+      for (let j = 0; j <= steps; j++) {
+        for (let i = 0; i <= lanes; i++) {
+          const k = mesh.positions.length / 3
+          mesh.positions.push(i / lanes, j / steps, side)
+          mesh.colors.push(layer / 4, 0, 0, 4)
+          if (i && j) {
+            const prev = k - lanes - 1
+            mesh.indices.push(prev - 1, prev, k, k, k - 1, prev - 1)
+          }
+        }
+      }
+    }
+  }
+  particles(6, 680) // fine sand stripped off the rolling sheets
+  particles(5, 18000) // spray breaking free
+  particles(2, 4670) // grit and grains at the eye
   return mesh
 }
 function randomSeed(index: number) {

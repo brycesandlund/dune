@@ -1,9 +1,44 @@
-uniform vec4 course;
-uniform vec4 eruption;
-uniform vec4 maw;
 varying vec4 plume;
 varying vec2 local;
+// Dense sand is a moving, porous curtain. Erode it along the path
+// of flight into ropes, clumps, then individual grains at the edges.
+vec4 fallingSand(vec2 change){
+  float d=length(point-eye);
+  // Fade folds viewed edge-on, where a collapsed patch covers a pixel
+  // many times. The scattered grains persist beyond the dense base.
+  vec2 footprint=change*screenSize.y*maw.w/max(d,1.);
+  float coverage=1.-smoothstep(14.,60.,max(footprint.x,footprint.y));
+  float alpha=plume.y*smoothstep(.5,6.,d)*coverage;
+  if(alpha<.002)discard;
+  vec2 st=local*vec2(.9,1.3);
+  vec3 eddy=textureLod(grain,(st*.47+.5)/512.,0.).rgb;
+  st+=1.5*eddy.gb;
+  float coarse=skyNoise(st);
+  float ropes=skyNoise(st*vec2(3.7,1.42)+coarse*1.3);
+  float clods=skyNoise(st*vec2(13.6,4.3)+ropes*2.1);
+  float grains=skyNoise(st*vec2(54.,23.)+clods);
+  float f=.23*eddy.r+.24*coarse+.25*ropes+.18*clods+.1*grains;
+  float holes=smoothstep(.32,.69,f-.22*plume.w+.076*grains);
+  float grit=randomPixel(gl_FragCoord.xy);
+  alpha*=holes*(.81+.29*grit)*(1.-smoothstep(.04,.57,plume.w));
+  vec3 rd=normalize(point-eye);
+  float h=(point.y-eruption.x)/maw.w;
+  alpha*=1.-smoothstep(.44,1.49,h+.32*ropes);
+  float reach=length(point.xz-maw.xz)/maw.w;
+  float back=pow(sat(dot(rd,sun)),5.);
+  float high=smoothstep(-.02,1.56,h+.39*coarse+.25*plume.x);
+  float light=.055+(.35*high+.23*smoothstep(.8,2.4,reach)+.086*back)*(1.-.47*dustShade(point));
+  light+=.59*(f-.5)+.32*(grains-.5)+.11*(grit-.5);
+  vec3 sand=mix(vec3(.18,.103,.067),vec3(1.16,.865,.53),sat(light)*(.56+.44*skyLight.z));
+  vec3 col=mix(surfaceLight(sand),air(rd),1.-exp(-d*.001));
+  return vec4(finish(col),alpha);
+}
 void main(){
+  vec2 change=fwidth(local);
+  if(plume.z>2.5){
+    gl_FragColor=fallingSand(change);
+    return;
+  }
   float soft=1.-dot(local,local);
   if(soft<=0. || plume.y<.003)discard;
   // The two broadest cloud layers taper to zero at the silhouette.
@@ -24,21 +59,14 @@ void main(){
   float phase=.29+.30*seed+.23*back+.35*local.y-.20*f+.23*dot(sun,normalize(vec3(local,1.)));
   vec3 dust=mix(vec3(.27,.16,.096),vec3(1.06,.81,.51),sat(phase)*(.44+.56*skyLight.z));
   dust*=1.+.16*(grit-.5)+.09*(fine-.5);
-  if(plume.z>2.5){
-    // Opaque clots in the core of a jet, torn into fine filaments at
-    // the edges. The upper side catches the sun through the dust.
-    vec2 streak=vec2(local.x*13.+seed*41.+2.3*eddy.g,local.y*3.-plume.w*3.);
-    float clot=.55*skyNoise(streak)+.29*skyNoise(streak*3.7+grit)+.16*fine;
-    density=smoothstep(.03,.91,soft)*smoothstep(.24,.68,.42*f+.83*clot+.19*soft-.12);
-    dust*=.39+.92*clot;
-  }else if(plume.z>1.5){
+  if(plume.z>1.5){
     vec2 stream=vec2(8.*local.x+seed*34.+eddy.b,local.y*3.2+course.z*7.);
     float sand=skyNoise(stream)*.58+skyNoise(stream*vec2(5.,3.3))*.42;
     density=soft*smoothstep(.15,.76,sand+.24*f);
     dust*=.91+.46*grit;
   }else if(plume.z>.5){
-    density=smoothstep(.19,.56,soft+.67*(f-.55))*.83;
-    dust*=.43+.85*seed;
+    density=smoothstep(.12,.88,soft+.36*(f-.55))*.72;
+    dust*=.58+.77*fract(seed);
   }
   float mist=.00111;
   if(eruption.z<.5){
@@ -46,10 +74,7 @@ void main(){
     // enough contrast for the silhouette to register above the skyline.
     // Billboard edges can intersect the hollow mesh. Keep the deep
     // throat in darkness and let only the forward spills cross the teeth.
-    vec3 q=(point-maw.xyz)/maw.w;
-    float behind=-dot(q.xz,course.xy);
-    float radial=length(vec2(dot(q.xz,vec2(course.y,-course.x)),q.y));
-    density*=1.-smoothstep(-.11,.15,behind)*(1.-smoothstep(.68,1.07,radial))*smoothstep(.03,.44,course.w);
+    density*=1.-throatMask(point);
     float h=(point.y-eruption.x)/maw.w;
     float shade=smoothstep(-.23,1.64,h+.36*swirl+.19*local.y);
     float core=1.-smoothstep(.38,1.31,length(point.xz-maw.xz)/maw.w);

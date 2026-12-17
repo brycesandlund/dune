@@ -348,3 +348,41 @@ test('overlook frames a maximum-range charge from the ridge all the way to conta
     worm.advance(1 / 30, ground, p, 0)
   assert.ok(worm.caught && w.dive === 0 && w.age > 79 && w.age < 81)
 })
+
+test('a giant carries bass at maximum range, ducks wind on approach and releases it afterwards', () => {
+  const { w, p } = setup(7109, 'overlook')
+  w.age = 5
+  const view = wormView(w, ground, p)
+  const far = wormSound(view, 0, 0, 0)
+  const near = wormSound({ ...view, range: 120 }, 0, 0, 0)
+  const quiet = wormSound(undefined, 0, 0, 0)
+  assert.ok(far.bass[0] > 0.04 && near.bass[0] > far.bass[0])
+  assert.ok(far.bass[4] > 0 && far.sub * 4 > 90)
+  assert.ok(near.windGain > 0 && near.windGain < 0.25 && near.windGain < far.windGain)
+  assert.equal(quiet.windGain, 1)
+})
+
+test('old airborne sand stays above its launch site for the longest dust lifetime', () => {
+  const wake = new Wake()
+  let track
+  for (let age = 0; age <= 20; age += 0.125) {
+    track = wake.sample({ age, x: 30 * age, z: 0, height: age, r: 75, impact: 0, lift: 0 })
+  }
+  // A large plume can hang for 15.7 seconds. Keep both interpolation taps.
+  const index = Math.ceil(15.7 * 4) * 4
+  assert.equal(track[index], (-15.75 * 30) / 75)
+  assert.equal(track[index + 2], -15.75 / 75)
+})
+
+test('the rolling bass falls after a pulse and the sound widens as the front reaches the listener', () => {
+  const { w, p } = setup(7109, 'overlook')
+  const view = wormView(w, ground, p)
+  const at = (age, range = 140) => wormSound({ ...view, age, range, fade: 1 }, 0, 0, 0)
+  const onset = at(0.36)
+  const tail = at(3.1)
+  assert.ok(onset.undertone > tail.undertone * 1.3 && tail.undertone > 25)
+  assert.ok(onset.bass.at(-2) > tail.bass.at(-2))
+  assert.ok(onset.spread > at(0.36, 2100).spread)
+  const silent = wormSound({ ...view, fade: 0 }, 0, 0, 0)
+  assert.ok([...silent.bass, ...silent.noise, silent.voice].every((gain) => gain === 0))
+})

@@ -1,6 +1,3 @@
-uniform vec4 maw;
-uniform vec4 course;
-uniform vec4 eruption;
 varying vec3 hide;
 varying vec3 tissue;
 void main(){
@@ -18,7 +15,7 @@ void main(){
   float ridge=abs(sin(length(p.xy)*11.+p.z*32.+5.*grainA.b+grainB.r*2.));
   float crust=(.57+.45*age+.36*grainB.a+.21*(grainC.g-.5)-.25*pits-.23*pow(ridge,9.));
   n=normalize(n+.37*(grainB.gbr-.5)+.19*(grainC.brg-.5));
-  float lit=skyLight.z*sat(dot(n,sun));
+  float lit=skyLight.z*sat(dot(n,sun))*(1.-.57*dustShade(point));
   float sky=sat(.52+.49*n.y);
   float rim=pow(sat(1.+dot(n,rd)),3.);
   vec3 bounce=vec3(.32,.22,.16)+sky*vec3(.14,.15,.19);

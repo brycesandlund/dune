@@ -1,0 +1,259 @@
+import { clamp, mix, rand, smooth } from './geography.ts'
+import { wakeInterval } from './wake.ts'
+import type { WormView } from './worm.ts'
+import type { Terrain } from './terrain.ts'
+
+type Point = { x: number; y: number; z: number }
+
+// Optical depth seen from the sun. Splat each eddy across the rays it
+// covers, then accumulate from the lit face toward the shadowed face.
+// All coordinates are relative to the moving head, in mouth radii.
+export const dustResolution = 64,
+  dustScale = 5
+const n = dustResolution,
+  plane = n * n,
+  step = dustScale
+export class DustLight {
+  readonly volume = new Uint8Array(n * plane)
+  private field = new Float32Array(n * plane)
+  private right = { x: 0, y: 0, z: 0 }
+  private up = { x: 0, y: 0, z: 0 }
+  private sun!: Point
+  reset(sun: Point) {
+    this.field.fill(0)
+    this.sun = sun
+    const len = Math.hypot(sun.x, sun.z)
+    const x = len ? sun.z / len : 1,
+      z = len ? -sun.x / len : 0
+    this.right = { x, y: 0, z }
+    this.up = { x: z * sun.y, y: x * sun.z - z * sun.x, z: -x * sun.y }
+  }
+  project(p: Point) {
+    const u = n / 2 + step * (p.x * this.right.x + p.z * this.right.z)
+    const v = n / 2 + step * (p.x * this.up.x + p.y * this.up.y + p.z * this.up.z)
+    const w = n / 2 - step * (p.x * this.sun.x + p.y * this.sun.y + p.z * this.sun.z)
+    return { u, v, w }
+  }
+  deposit(u: number, v: number, w: number, size: number, density: number) {
+    if (w < 0 || w >= n - 1 || density <= 0) return
+    const r = Math.max(1.15, size * step)
+    const weight = density * Math.min(1, ((size * step) / r) ** 2)
+    const z = Math.floor(w),
+      blend = w - z
+    const endX = Math.min(n - 1, u + r),
+      endY = Math.min(n - 1, v + r)
+    for (let y = Math.max(0, Math.ceil(v - r)); y <= endY; y++) {
+      const row = 1 - ((y - v) / r) ** 2
+      for (let x = Math.max(0, Math.ceil(u - r)); x <= endX; x++) {
+        const f = row - ((x - u) / r) ** 2
+        if (f <= 0) continue
+        const k = x + n * y + plane * z
+        this.field[k] += weight * f * f * (1 - blend)
+        this.field[k + plane] += weight * f * f * blend
+      }
+    }
+  }
+  integrate() {
+    const grid = this.field
+    // R8 stores 0..5.1 optical depths. At saturation less than 1%
+    // of the direct beam remains, so more precision buys very little.
+    for (let i = 0; i < grid.length; i++) {
+      if (i >= plane) grid[i] += grid[i - plane]
+      this.volume[i] = Math.min(255, grid[i] * 50 + 0.5)
+    }
+  }
+}
+
+// Persistent launch seeds, with groups of eddies sharing an updraft.
+// The suspended load, the rolling shoulders and the low ground surge
+// use different lifetimes. None of them depend on the camera distance.
+const ambientCount = 840,
+  burstCount = 21,
+  fanSize = 14
+const count = ambientCount + burstCount * fanSize
+const ramp = (v: number) => smooth(clamp(v))
+export class Plume {
+  readonly light = new DustLight()
+  private dice = rand(83761)
+  private bursts = Array.from({ length: burstCount }, () => ({
+    phase: this.dice(),
+    angle: this.dice(),
+    span: this.dice(),
+  }))
+  private cells = Array.from({ length: count }, (_, i) => {
+    const dice = this.dice
+    return {
+      band: i < 240 ? 0 : i < 560 ? 1 : 2,
+      burst: i >= ambientCount ? this.bursts[Math.floor((i - ambientCount) / fanSize)] : undefined,
+      seed: dice(),
+      phase: dice(),
+      a: dice(),
+      b: dice(),
+      c: dice(),
+      d: dice(),
+      x: 0,
+      y: 0,
+      z: 0,
+      opacity: 0,
+      size: 0,
+      age: 0,
+      depth: 0,
+      stretch: 0,
+      skew: 0,
+    }
+  })
+  readonly positions = new Float32Array(count * 12)
+  readonly colors = new Float32Array(count * 16)
+  readonly normals = new Float32Array(count * 12)
+  readonly uvs = new Float32Array(count * 8)
+  readonly indices = new Uint16Array(count * 6)
+  constructor() {
+    for (let i = 0; i < count; i++) {
+      const k = i * 4
+      this.uvs.set([-1, -1, 1, -1, 1, 1, -1, 1], i * 8)
+      this.indices.set([k, k + 1, k + 2, k, k + 2, k + 3], i * 6)
+    }
+  }
+  update(
+    view: WormView,
+    trail: number[],
+    ground: Pick<Terrain, 'sample'>,
+    sun: Point,
+    eye: Point,
+    wind: number,
+    gust: number,
+  ) {
+    this.light.reset(sun)
+    const { x, height, z, r, age, dx, dz } = view
+    const scale = Math.sqrt(r / 75)
+    const alignment =
+      ((eye.x - x) * dx + (eye.z - z) * dz) / Math.max(1, Math.hypot(eye.x - x, eye.z - z))
+    // When the camera reaches the front, coalesce overlapping layers.
+    // Keep the full shadow volume and conserve the mean optical depth.
+    const distance = Math.hypot(x - eye.x, height - eye.y, z - eye.z)
+    const near = ramp((5.2 - distance / r) / 3.4)
+    for (const p of this.cells) {
+      const { a, b, c, d, phase, band, burst } = p
+      const high = band === 0,
+        low = band === 2
+      const life =
+        (burst ? 3.42 + burst.span * 1.38 : high ? 10 + 5.7 * c : low ? 1.4 + 1.85 * c : 3.9 + 3.4 * c) *
+        (0.36 + 0.64 * scale)
+      const u = ((burst ? burst.phase + 0.041 * a : phase) + age / life) % 1
+      const seconds = u * life
+      const emitted = (age - seconds) / scale
+      const sample = seconds / wakeInterval,
+        k = 4 * Math.floor(sample),
+        f = sample - Math.floor(sample)
+      const sx = mix(trail[k], trail[k + 4], f),
+        sz = mix(trail[k + 1], trail[k + 5], f)
+      const sy = mix(trail[k + 2], trail[k + 6], f),
+        force = mix(trail[k + 3], trail[k + 7], f)
+      const side = (burst?.angle ?? a) < 0.5 ? -1 : 1
+      const span = Math.abs(2 * a - 1)
+      const pulse =
+        0.49 +
+        0.37 * Math.sin(emitted * 0.89 + 1.4 * side) +
+        0.235 * Math.sin(emitted * 0.51 + side * 3.85) +
+        0.12 * Math.cos(emitted * 2.55 + span * 4.4)
+      const power = clamp(pulse + 0.37 * Math.max(0, force))
+      const lift = Math.sin(Math.PI * u)
+      const loft = 1 - Math.exp(-3.3 * u)
+      const curl = Math.sin(5 * u + 6 * span + side * 2 + emitted * 0.73)
+      const drift = wind * (0.91 + 0.28 * Math.sin(emitted * 0.64) + 0.09 * gust)
+      let lateral: number, forward: number, alt: number
+      if (burst) {
+        // Clusters of heavier sand break through the advancing crust.
+        // Their common launch angle opens into a fan under gravity.
+        const angle = Math.abs(2 * burst.angle - 1)
+        const throwSpeed = (0.72 + 0.75 * b) * (0.41 + 0.72 * power)
+        const launch = 0.52 + angle * 0.53
+        const spread = throwSpeed * u
+        lateral = side * (launch + spread * (0.56 + 1.41 * angle) + 0.18 * (c - 0.5))
+        forward = 1.12 - 0.62 * angle + 0.15 * (a - 0.5) + spread * (1.15 - 0.84 * angle)
+        alt = 0.03 + u * (throwSpeed * (2.68 - 0.88 * angle) - 2.32 * u)
+        p.size = (0.061 + 0.11 * d) * (0.77 + 1.15 * u)
+        p.opacity = (0.24 + 0.89 * power) * ramp((alt + 0.12) / 0.21)
+        p.stretch = 1.05 + 0.79 * b
+      } else if (high) {
+        // Slow dust released behind the front. Shear stretches the
+        // highest material downwind and leaves gaps between columns.
+        lateral = side * (-0.27 + 1.4 * span + loft * (0.11 + 0.83 * b) + 0.57 * curl)
+        forward = -0.24 - 1.32 * d + 0.36 * curl
+        alt =
+          (0.34 + 0.93 * b + 2.87 * power * power) * (0.59 + 0.41 * scale) * loft * (1 - 0.36 * u * u)
+        alt *= 1 + 0.15 * curl
+        p.size = (0.22 + 0.62 * d) * (0.48 + 1.15 * u)
+        p.opacity = (0.096 + 0.71 * power) * (0.9 - 0.25 * b)
+        p.stretch = 0.82 + 0.42 * b
+      } else if (low) {
+        // Each patch follows the local dune at its own position.
+        const angle = span * 1.88
+        lateral = side * Math.sin(angle) * (1.05 + u * (0.57 + 1.17 * d))
+        forward = Math.cos(angle) * (0.76 + u * (0.48 + 0.62 * d)) + 0.24 * curl
+        alt = 0.052 + lift * (0.085 + 0.15 * b + 0.42 * power * power) + 0.05 * curl
+        p.size = (0.14 + 0.25 * d) * (0.79 + 0.57 * u)
+        p.opacity = (0.18 + 0.62 * power) * (0.64 + 0.55 * c)
+        p.stretch = 0.53 + 0.59 * b
+      } else {
+        lateral =
+          side *
+          (-0.12 + 1.21 * span + u * (0.29 + 1.62 * d) + 0.26 * curl + 0.71 * (1 + Math.min(0, force)))
+        forward = 0.82 - 1.28 * c + 0.21 * curl
+        alt = (0.28 + 0.49 * b + 1.56 * power * b) * lift + 0.15 * u
+        p.size = (0.135 + 0.36 * d) * (0.61 + 0.81 * u)
+        p.opacity = 0.11 + 0.65 * power
+        p.stretch = 0.91 + 0.69 * c
+      }
+      const carried = burst ? 0.73 : low ? 0.48 : 1
+      p.x = sx * carried - dz * lateral + dx * forward + drift * u * u * (high ? 4.4 : low ? 0.17 : 0.51)
+      p.z = sz * carried + dx * lateral + dz * forward
+      const floor = ground.sample(x + r * p.x, z + r * p.z)
+      const local = (floor - height) / r
+      p.y = alt + mix(local, sy, low ? 0 : high ? loft : 0.5 * loft)
+      // A buried worm lifts the dune itself. Keep the lowest material
+      // above the moving crest, then fan out around the opening jaw.
+      const cross = p.z * dx - p.x * dz
+      const along = p.x * dx + p.z * dz
+      const swell = clamp(1 - (cross * 0.54) ** 2) * clamp(1 - (along * 0.65) ** 2)
+      if (!high) {
+        p.y += (0.57 * (1 - view.lift) * swell * swell + 0.052) * (1 - u * u)
+        p.opacity *= 1 - view.lift * 0.84 * ramp((1.31 - Math.abs(cross)) / 0.87)
+      }
+      p.age = u
+      p.skew = side * (0.24 + 0.49 * curl) + 0.25 * drift * u
+      if (burst) {
+        p.skew = -side * alignment * (0.48 + 0.83 * c) * (1 - 1.6 * u)
+      }
+      p.opacity *= view.fade * ramp(u / 0.14) * (1 - ramp((u - 0.52) / 0.48))
+      const dist = Math.hypot(x + r * p.x - eye.x, height + r * p.y - eye.y, z + r * p.z - eye.z)
+      p.depth = dist
+      const q = this.light.project(p)
+      this.light.deposit(q.u, q.v, q.w, p.size, p.opacity)
+      const keep = 1 - near * (burst ? 0.38 : 0.66)
+      p.opacity *= (ramp((dist / r - 0.06) / 0.62) * ramp((keep - p.seed + 0.07) / 0.14)) / keep
+    }
+    this.light.integrate()
+    this.cells.sort((a, b) => b.depth - a.depth)
+    for (let i = 0; i < count; i++) {
+      const p = this.cells[i]
+      // Thin, near-camera edges cost the most fill. Constrain their
+      // projected area smoothly as the camera enters the front.
+      const radius = p.size * r
+      const visible = ramp((p.opacity - 0.006) / 0.084)
+      const size = Math.min(radius, (0.09 + 0.062 * visible) * p.depth) * (0.74 + 0.26 * visible)
+      for (let j = 4 * i; j < 4 * i + 4; j++) {
+        this.positions[j * 3] = x + r * p.x
+        this.positions[j * 3 + 1] = height + r * p.y
+        this.positions[j * 3 + 2] = z + r * p.z
+        this.normals[j * 3] = p.size
+        this.normals[j * 3 + 1] = p.stretch
+        this.normals[j * 3 + 2] = p.skew
+        this.colors[j * 4] = p.seed
+        this.colors[j * 4 + 1] = p.age
+        this.colors[j * 4 + 2] = p.opacity < 0.006 ? 0 : size
+        this.colors[j * 4 + 3] = p.opacity
+      }
+    }
+  }
+}

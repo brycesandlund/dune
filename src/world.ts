@@ -1,4 +1,4 @@
-import { wormRenderer, wormUniforms } from './wormRenderer.ts'
+import { wormRenderer, wormUniforms, dustLight } from './wormRenderer.ts'
 import wake from './shaders/wake.glsl?raw'
 import { stations } from './stations.ts'
 import postVertex from './shaders/station.vert.glsl?raw'
@@ -152,7 +152,9 @@ export async function createWorld(
       ...(print ? ['#define PRINTS', '#define EXPOSURE_LIFE ' + exposureLife.toFixed(1)] : []),
       ...(print || mode === 'detail' ? ['#define DETAIL'] : []),
     ]
-    const fragment = land ? visibility + walkerSrc + waves + sandSrc + groundSrc : moons + skySrc
+    const fragment = land
+      ? visibility + walkerSrc + waves + sandSrc + dustLight + groundSrc
+      : moons + skySrc
     const vertexSource = land
       ? surface
       : `
@@ -189,7 +191,7 @@ export async function createWorld(
           ...(print ? ['trailTime'] : []),
           ...(land ? shadowUniforms : []),
         ],
-        samplers: land ? ['grain', 'lightMap', 'shadows', 'oldShadows'] : ['grain'],
+        samplers: land ? ['grain', 'lightMap', 'shadows', 'oldShadows', 'dustField'] : ['grain'],
       },
     )
     mat.backFaceCulling = false
@@ -249,7 +251,7 @@ export async function createWorld(
   const sand = shader('sand', 'terrain')
   const ripples = shader('wind ripples', 'detail')
   const prints = shader('boot tracks', 'prints')
-  const worms = wormRenderer(scene, grain, [sand, ripples, prints, dust])
+  const worms = wormRenderer(scene, grain, [sand, ripples, prints], dust, terrain)
   const tracks = new Tracks(scene, terrain, prints, ripples)
   const post = new ShaderMaterial(
     'survey kit',
@@ -398,6 +400,7 @@ export async function createWorld(
     }
     const transition = Math.min(1, (performance.now() - changed) / 1000)
     for (const mat of lit) mat.setFloat('transition', transition)
+    worms.illuminate(sun, camera.position, wind, gust)
     scene.render()
   }
   return {

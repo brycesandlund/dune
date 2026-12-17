@@ -1,30 +1,51 @@
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { Vector4 } from '@babylonjs/core/Maths/math.vector'
+import { Vector4, type Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
 import { clamp, mix } from './geography.ts'
 import type { Scene } from '@babylonjs/core/scene'
 import type { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import type { WormView } from './worm.ts'
-import { Wake, wakeSamples } from './wake.ts'
+import { Wake, wakeSamples, wakeInterval } from './wake.ts'
 import { carapace, ejecta } from './leviathan.ts'
+import { Constants } from '@babylonjs/core/Engines/constants'
+import { RawTexture3D } from '@babylonjs/core/Materials/Textures/rawTexture3D'
+import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+import lighting from './shaders/dustLight.glsl?raw'
+import { Plume, dustResolution, dustScale } from './plume.ts'
+import type { Terrain } from './terrain.ts'
+import cloudVertex from './shaders/plume.vert.glsl?raw'
+import cloudPixel from './shaders/plume.glsl?raw'
 import shared from './shaders/shared.glsl?raw'
 import bodyVertex from './shaders/leviathan.vert.glsl?raw'
 import bodyPixel from './shaders/leviathan.glsl?raw'
 import sprayVertex from './shaders/ejecta.vert.glsl?raw'
 import sprayPixel from './shaders/ejecta.glsl?raw'
 
+export const dustLight = lighting.replace('DUST_SCALE', dustScale.toFixed(2))
 export const wormUniforms = ['maw', 'course', 'eruption']
 
-export function wormRenderer(scene: Scene, grain: RawTexture, land: ShaderMaterial[]) {
-  function material(name: string, vertexSource: string, source: string, transparent = false) {
+export function wormRenderer(
+  scene: Scene,
+  grain: RawTexture,
+  land: ShaderMaterial[],
+  drift: ShaderMaterial,
+  terrain: Terrain,
+) {
+  function material(
+    name: string,
+    vertexSource: string,
+    source: string,
+    transparent = false,
+    attributes = ['position', 'color'],
+  ) {
     const mat = new ShaderMaterial(
       name,
       scene,
-      { vertexSource, fragmentSource: shared + source },
+      { vertexSource, fragmentSource: shared + dustLight + source },
       {
-        attributes: ['position', 'color'],
+        attributes,
         uniforms: [
           'worldViewProjection',
           'eye',
@@ -37,7 +58,7 @@ export function wormRenderer(scene: Scene, grain: RawTexture, land: ShaderMateri
           'wakeTrail',
           ...wormUniforms,
         ],
-        samplers: ['grain'],
+        samplers: ['grain', 'dustField'],
         needAlphaBlending: transparent,
       },
     )
@@ -50,7 +71,9 @@ export function wormRenderer(scene: Scene, grain: RawTexture, land: ShaderMateri
   const wake = new Wake()
   const dust = material(
     'sand spray',
-    sprayVertex.replace('WAKE_SAMPLES', String(wakeSamples)),
+    sprayVertex
+      .replace('WAKE_SAMPLES', String(wakeSamples))
+      .replace('WAKE_INTERVAL', String(wakeInterval)),
     sprayPixel,
     true,
   )
@@ -67,11 +90,35 @@ export function wormRenderer(scene: Scene, grain: RawTexture, land: ShaderMateri
   const maw = new Vector4(),
     course = new Vector4(),
     eruption = new Vector4()
-  const materials = [body, dust]
+  const cloud = material('suspended sand', cloudVertex, cloudPixel, true, [
+    'position',
+    'color',
+    'normal',
+    'uv',
+  ])
+  const materials = [body, dust, cloud]
+  const field = new RawTexture3D(
+    new Uint8Array(dustResolution ** 3),
+    dustResolution,
+    dustResolution,
+    dustResolution,
+    Constants.TEXTUREFORMAT_RED,
+    scene,
+    false,
+    false,
+    Texture.BILINEAR_SAMPLINGMODE,
+  )
+  field.wrapU = field.wrapV = field.wrapR = Texture.CLAMP_ADDRESSMODE
   const all = [...materials, ...land]
+  for (const mat of all) mat.setTexture('dustField', field)
+  all.push(drift)
   let active: boolean | undefined
   let creature: Mesh | undefined, spray: Mesh | undefined
+  let plume: Plume | undefined, suspended: Mesh | undefined
+  let charge: WormView | undefined
+  let trail: number[]
   function update(view?: WormView) {
+    charge = view
     if (!view && active === false) return
     active = !!view
     if (view) {
@@ -79,7 +126,8 @@ export function wormRenderer(scene: Scene, grain: RawTexture, land: ShaderMateri
       maw.set(x, y, z, r)
       course.set(dx, dz, age, lift)
       eruption.set(height, fade, Number(view.radial), view.elapsed)
-      dust.setArray4('wakeTrail', wake.sample(view))
+      trail = wake.sample(view)
+      dust.setArray4('wakeTrail', trail)
       spray ??= model(dust, ejecta())
       // Upload once during distant wormsign, well before the first breach.
       creature ??= model(body, carapace())
@@ -96,7 +144,31 @@ export function wormRenderer(scene: Scene, grain: RawTexture, land: ShaderMateri
       mat.setVector4('eruption', eruption)
     }
   }
-  return { materials, sprayMaterial: dust, update }
+  function illuminate(sun: Vector3, eye: Vector3, wind: number, gust: number) {
+    if (!charge || charge.radial) {
+      suspended?.setEnabled(false)
+      return
+    }
+    if (!plume || !suspended) {
+      plume = new Plume()
+      suspended = new Mesh(cloud.name, scene)
+      const { positions, colors, normals, uvs, indices } = plume
+      const data = new VertexData()
+      Object.assign(data, { positions, colors, normals, uvs, indices })
+      data.applyToMesh(suspended, true)
+      suspended.isPickable = false
+      suspended.alwaysSelectAsActiveMesh = true
+      suspended.material = cloud
+      suspended.alphaIndex = -1
+    }
+    plume.update(charge, trail, terrain, sun, eye, wind, gust)
+    field.update(plume.light.volume)
+    suspended.updateVerticesData('position', plume.positions)
+    suspended.updateVerticesData('normal', plume.normals)
+    suspended.updateVerticesData('color', plume.colors)
+    suspended.setEnabled(true)
+  }
+  return { materials, sprayMaterial: dust, update, illuminate }
 }
 
 // Apply after the normal gait so these offsets never feed back into

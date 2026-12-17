@@ -20,10 +20,21 @@ export function wormSound(view: WormView | undefined, warning: number, engulfed:
   const burrow = view?.radial ?? false
   const range = view?.range ?? 900
   const gap = Math.max(0, range - (view?.r ?? 0))
-  const approach = smooth(clamp(1 - gap / 720))
+  // Ground conduction starts well outside the last run. Keep the deep
+  // pressure audible between pulses, then bring the cracking bed forward.
+  const approach = 1 / (1 + (gap / (390 + 560 * mass)) ** 1.6)
   const close = smooth(clamp(1 - gap / 125))
   const t = age * (1 - 0.32 * mass)
-  const surge = boom(0.245 * t + 0.077 * Math.sin(t * 1.29) + 0.121 * Math.sin(0.36 * t))
+  const beat = 0.245 * t + 0.077 * Math.sin(t * 1.29) + 0.121 * Math.sin(0.36 * t)
+  const surge = boom(beat)
+  // A much slower, falling resonance after the shock. Vary the descent
+  // and strength with each wave, leaving space between the rolls.
+  const cycle = beat - Math.floor(beat)
+  const roll =
+    (1 - Math.exp(-33 * cycle)) *
+    Math.exp(-3.65 * cycle) *
+    (0.94 + 0.22 * Math.sin(1.81 * t) + 0.14 * Math.sin(4.3 * t))
+  const undertone = (43 - 14 * mass) * (1 + 1.12 * Math.exp(-6 * cycle) + 0.027 * Math.cos(11.3 * t))
   const fractures = boom(0.82 * t + 0.085 * Math.cos(t * 2.3))
   const pulse = 0.5 + 0.5 * Math.sin(3.4 * t + 0.87 * Math.sin(t * 1.6))
   const crush = Math.exp(-engulfed * 3.3) * Number(engulfed > 0)
@@ -34,10 +45,11 @@ export function wormSound(view: WormView | undefined, warning: number, engulfed:
   const volume =
     fade *
     (view
-      ? view.fade * rolling * (0.12 + 0.055 * mass + 0.35 * approach + 0.46 * close)
+      ? view.fade * rolling * (0.16 + 0.14 * mass + 0.46 * approach + 0.24 * close)
       : 0.095 * warning)
+  const windGain = 1 - 0.84 * smooth(clamp(volume / 0.64))
   const under = volume * (burrow ? 1 : 0)
-  const rock = volume * (0.32 + surge * 1.6 + fractures * 0.53 + pulse ** 4 * 0.4)
+  const rock = volume * (0.41 + surge * 1.8 + fractures * 0.74 + pulse ** 4 * 0.48)
   // Long pressure groans pass through the low rolling sound, with
   // shorter answers from the opposite side of the stereo field.
   const moan = 0.5 + 0.5 * Math.sin(0.61 * t + 0.83 * Math.sin(0.39 * t) + 0.27 * Math.cos(0.17 * t))
@@ -48,27 +60,70 @@ export function wormSound(view: WormView | undefined, warning: number, engulfed:
   // that cannot reproduce the deepest note. Let bass outlast the hiss.
   const pitch = (1 - 0.23 * mass) * (0.96 + 0.09 * pulse + 0.21 * crack + 0.12 * surge - 0.08 * lift)
   const sub =
-    (33 - 8 * mass) * (1 + 0.19 * surge + 0.34 * crack + 0.62 * crush + 0.026 * Math.sin(age * 3.3))
+    (34 - 11 * mass) * (1 + 0.19 * surge + 0.34 * crack + 0.62 * crush + 0.026 * Math.sin(age * 3.3))
   const pressure = volume * (0.68 + 0.38 * mass + 0.32 * pulse) + 0.74 * crack + 0.66 * crush
   const air = treble * (0.12 * volume + 0.52 * roar + 0.42 * under)
+  // The two shoulders shed material at different times. Bring them
+  // around the listener as the moving front fills the field of view.
+  const spread = clamp(((view?.r ?? 0) * 4.8) / Math.max(1, range))
+  const flanks = volume * treble * (0.29 + 0.76 * approach + 0.76 * lift + 0.53 * roll)
   const noise = [
-    rock * 2.15 + crush * 2.65 + 1.36 * crack,
-    volume * 0.53 + roar * 0.98 + 1.25 * crack,
-    grit * (air + 0.95 * crack),
+    rock * 2.54 + 2.9 * volume * roll + crush * 2.65 + 1.36 * crack,
+    volume * 1.16 + rock * 1.15 + roar * 0.82 + 1.25 * crack,
+    grit * (air + 0.95 * crack + rock * 0.48 * treble),
     grit * (0.22 * air + 0.19 * crack),
-    2.34 * pressure + rock * 0.96,
-    treble * (0.87 * rock + 1.42 * fractures * close * volume + 0.42 * crack),
+    3.03 * pressure + rock * 0.96,
+    treble * (1.44 * rock + 1.62 * fractures * approach * volume + 0.52 * crack),
     treble * (0.078 * roar + 0.053 * under + 0.14 * volume * close * fractures),
-    swell * 1.85 + under * 0.61 * surge,
-    volume * 0.75 * boom(0.245 * t - 0.12 + 0.077 * Math.sin(t * 1.29) + 0.121 * Math.sin(0.36 * t)),
+    swell * 3.68 + under * 0.61 * surge + 1.36 * pressure,
+    volume * 3.1 * boom(beat - 0.12),
+    flanks * (0.84 + 0.42 * Math.sin(2.17 * t + 0.96 * Math.sin(t * 2.6))),
+    flanks * (0.84 + 0.42 * Math.cos(2.41 * t + 0.89 * Math.sin(t * 1.4))),
   ]
-  const bass = [0.175 * pressure, 0.105 * rock, 0.115 * (rock + crush), 0.068 * pressure]
+  // A short downward pitch sweep on each strike, over a sustained
+  // fundamental. Carry the rhythm up to 100–200 Hz for small drivers.
+  const strike = volume * (surge + 0.56 * fractures) + 0.76 * crack + crush
+  const thump = sub * (1 + 0.46 * surge + 0.21 * fractures)
+  const bass = [
+    0.185 * pressure,
+    0.08 * rock,
+    0.224 * pressure + 0.24 * strike,
+    0.123 * pressure + 0.21 * strike,
+    0.074 * pressure + 0.17 * strike,
+    treble * (0.056 * rock + 0.12 * strike),
+    0.54 * volume * roll,
+    0.28 * volume * roll,
+  ]
   const call =
-    (35 - 11 * mass) *
+    (32 - 12 * mass) *
     (1 + 0.42 * crack + 0.18 * pulse + 0.044 * Math.sin(17 * age)) *
     (0.7 + 0.3 * treble)
   const voice =
-    (0.046 * rock + 0.16 * roar + 0.17 * crack + 0.23 * crush + 0.08 * under * surge + 0.16 * swell) *
+    (0.14 * rock +
+      0.095 * pressure +
+      0.23 * roar +
+      0.17 * crack +
+      0.23 * crush +
+      0.08 * under * surge +
+      0.31 * swell) *
     grit
-  return { pitch, sub, bass, noise, voice, call, treble, crack, pulse, lift, moan }
+  // Make room for simultaneous impact, voice and cascading sand.
+  const headroom = 1 / (1 + 0.23 * approach + 0.31 * crack + 0.18 * crush)
+  return {
+    windGain,
+    spread,
+    thump,
+    undertone,
+    pitch,
+    sub,
+    bass: bass.map((level) => level * headroom),
+    noise: noise.map((level) => level * headroom),
+    voice: voice * headroom,
+    call,
+    treble,
+    crack,
+    pulse,
+    lift,
+    moan,
+  }
 }

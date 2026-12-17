@@ -1,0 +1,39 @@
+// The same sun-aligned optical depth lights the suspended dust, the
+// moving sheets of sand and the surfaces below. Units are mouth radii.
+uniform vec4 maw;
+uniform vec4 course;
+uniform vec4 eruption;
+precision highp sampler3D;
+uniform sampler3D dustField;
+float dustDepth(vec3 relative){
+  vec3 right=length(sun.xz)>.00001?normalize(vec3(sun.z,0.,-sun.x)):vec3(1.,0.,0.);
+  vec3 up=cross(sun,right);
+  vec3 p=vec3(dot(relative,right),dot(relative,up),-dot(relative,sun));
+  // Fade the edges of the moving grid. Rays leaving the far face
+  // keep casting their shadows down-sun, especially at dawn.
+  float edge=max(abs(p.x),abs(p.y));
+  float fade=(1.-smoothstep(5.1,6.1,edge))*smoothstep(-6.1,-5.1,p.z);
+  vec3 uvw=(p*DUST_SCALE+.5)/float(textureSize(dustField,0).x)+.5;
+  return textureLod(dustField,uvw,0.).r*5.1*fade;
+}
+float dustShade(vec3 pos){
+  if(eruption.z>.5 || eruption.y<=0.)return 0.;
+  vec3 v=(pos-vec3(maw.x,eruption.x,maw.z))/maw.w;
+  float fade=1.-smoothstep(6.,10.,length(v));
+  if(fade<=0.)return 0.;
+  return (1.-exp(-.84*dustDepth(v)))*fade;
+}
+
+// Match the bend of the body in leviathan.vert. Keep displaced sand and
+// airborne dust out of the throat without cutting a hole through the wake.
+float throatMask(vec3 pos){
+  if(course.w<=.0 || eruption.z>.5 || eruption.y<=0.)return 0.;
+  vec3 q=(pos-maw.xyz)/maw.w;
+  float d=-dot(q.xz,course.xy);
+  if(d<-.11 || d>4.7)return 0.;
+  float t=course.z*sqrt(19./maw.w);
+  float x=dot(q.xz,vec2(-course.y,course.x))-.66*smoothstep(.35,4.,d)*sin(d*.88-1.1*t);
+  float y=q.y+d*(.05+.36*smoothstep(.32,4.,d));
+  float core=1.-smoothstep(.73,1.04,length(vec2(x,y)));
+  return core*smoothstep(-.11,.15,d)*(1.-smoothstep(4.,4.7,d))*smoothstep(.03,.44,course.w);
+}

@@ -19,8 +19,16 @@ float heave(vec2 q, float t){
   float surge=(.61+.035*pulse)*(1.-surf)*swell;
   surge+=(.22+.04*pulse)*wake+(.025+.17*surf)*shoulder;
   // A train of lower ridges breaks off the moving bow wave.
-  float bow=length(q*vec2(.61,.86))+.045*pulse;
-  surge+=.06*mound((bow-.96)*1.85)*(.5+.5*sin(21.*bow-t*3.8));
+  float bow=length(q*vec2(.61,.86))+.035*pulse;
+  float crest=bow-.85-.048*sin(q.x*8.+t*1.7);
+  float lip=mound(crest*(crest>0.?5.6:2.75))*smoothstep(-.67,.34,q.y);
+  surge+=lip*(.047+.029*surf+.014*sin(q.x*17.-t*4.));
+  surge+=.043*mound((bow-1.04)*2.16)*(.5+.5*sin(22.*bow-t*4.8));
+  // The lower skirt sweeps sideways behind the nose. Overlapping
+  // crests break up the wake before it settles back into the dune.
+  float edge=side-1.23-.4*aft;
+  surge+=surf*mound(edge*1.32)*mound((q.y+.76)*.51)*
+         (.049+.03*sin(edge*17.-t*3.6+1.2*pulse));
   return surge*(1.+.10*sin(q.x*7.+t*2.+q.y*4.)+.047*sin(q.x*13.-q.y*8.-t*5.));
 }
 float collapse(vec2 q, float t){
@@ -50,9 +58,9 @@ void disturb(inout vec3 p,inout vec3 n){
   float h=vertical?collapse(warped,t):heave(warped,t);
   vec2 gradient=vertical?vec2(collapse(warped+e,t),collapse(warped+e.yx,t))-h:
                          vec2(heave(warped+e,t),heave(warped+e.yx,t))-h;
-  float loose=vertical ? 1.-smoothstep(1.18,1.93,length(q)) : smoothstep(.001,.17,h);
+  float loose=vertical ? 1.-smoothstep(1.18,1.93,length(q)) : smoothstep(.001,.094,h);
   upheaval.xy=vec2(loose*strength,h);
-  float footing=smoothstep(.04,vertical?.36:.78,length(p.xz-eye.xz)/maw.w);
+  float footing=smoothstep(.04,vertical?.36:.68,length(p.xz-eye.xz)/maw.w);
   float relief=strength*footing;
   n.xz-=n.y*(across*gradient.x+axis*gradient.y)*relief/e.x;
   p.y+=relief*(maw.w*h+min(1.2,maw.w*.035)*loose*clods.b);
@@ -75,7 +83,7 @@ void disturb(inout vec3 p,inout vec3 n){
     float floorY=maw.y-maw.w*mix(.95,2.8,1.-smoothstep(.23,.92,length(q)));
     p.y=mix(p.y,min(p.y,floorY),hole*opened);
   }else{
-    float trench=(1.-smoothstep(.79,1.13,abs(q.x)))*(1.-smoothstep(.08,.75,q.y))*smoothstep(-5.2,-3.9,q.y);
+    float trench=(1.-smoothstep(.79,1.13,abs(q.x)))*(1.-smoothstep(.08,.75,q.y))*smoothstep(-3.12,-1.72,q.y);
     float floorY=maw.y-maw.w*(.96+max(-q.y,0.)*.43);
     p.y=mix(p.y,min(p.y,floorY),trench*smoothstep(.24,.82,course.w));
   }

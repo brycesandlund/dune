@@ -2,17 +2,16 @@ varying vec3 slope;
 varying vec3 upheaval;
 uniform sampler2D lightMap;
 uniform vec3 stationPoint;
-uniform vec4 maw;
-uniform vec4 course;
-uniform vec4 eruption;
 // The crest cuts the directional beam, and occludes diffuse sky at its base.
 vec2 wormShade(vec3 p){
-  if(course.w<=.0||eruption.y<=0.)return vec2(1.);
+  if(eruption.y<=0.)return vec2(1.);
   vec3 v=(maw.xyz-p)/maw.w;
   if(eruption.z>.5){
     float sink=(1.-smoothstep(.9,1.37,length(v.xz)))*course.w;
     return vec2(1.-.83*sink,1.-.56*sink);
   }
+  float penumbra=dustShade(p);
+  if(course.w<=0.)return vec2(1.-.69*penumbra,1.-.13*penumbra);
   vec3 tail=v-vec3(course.x,.36,course.y)*1.57;
   vec3 a=v-sun*dot(v,sun);
   vec3 b=tail-sun*dot(tail,sun);
@@ -22,7 +21,7 @@ vec2 wormShade(vec3 p){
   float shadeFactor=(1.-smoothstep(.94,1.08+.014*max(0.,depth),gap))*smoothstep(-.38,.52,depth);
   float occlusion=1.-smoothstep(.86,1.78,length(v.xz+.45*course.xy));
   float amount=course.w*eruption.y;
-  return vec2(1.-shadeFactor*amount,1.-occlusion*amount*.69);
+  return vec2((1.-shadeFactor*amount)*(1.-.69*penumbra),(1.-occlusion*amount*.69)*(1.-.13*penumbra));
 }
 // Project the pole and survey case in the dominant light's tangent plane.
 float postShade(vec3 p){
@@ -117,9 +116,15 @@ void main(){
     // Rolling sand loses its ordered wind comb. Uneven bands of loose
     // grains run down the shoulders, or inwards into a collapsing bed.
     vec2 q=p-maw.xz;
-    vec2 flow=eruption.z>.5?normalize(q+vec2(.001)):course.xy;
-    float t=course.z;
-    vec2 st=p+flow*t*.83;
+    vec2 lateral=vec2(-course.y,course.x);
+    float radius=maw.w;
+    float side=dot(q,lateral);
+    float front=dot(q,course.xy);
+    // In the moving frame, sand slides away from the spine while
+    // the leading lip rolls forward. Use local metres to avoid drift.
+    float clock=course.z*sqrt(radius/75.);
+    vec2 stream=vec2(abs(side)-clock*9.,front+clock*11.);
+    vec2 st=eruption.z>.5?p+normalize(q+vec2(.001))*course.z*.83:stream;
     float cell=skyNoise(st*2.7+skyNoise(st*.83)*.4);
     float grit=skyNoise(st*10.2+vec2(cell));
     float froth=smoothstep(.32,.84,cell*.67+grit*.33);
@@ -127,7 +132,14 @@ void main(){
     float spray=smoothstep(.0,.43,upheaval.y);
     vec3 sift=vec3(.47,.31,.20)+vec3(.57,.48,.32)*sat(dot(n,sun))*shadow;
     sift*=1.+.19*clumps+.13*spray;
-    sand=mix(sand,sift,upheaval.x*.48);
+    if(eruption.z<.5){
+      float fold=skyNoise(stream*vec2(.16,.31));
+      float split=skyNoise(stream*vec2(.42,1.64)+fold*1.6);
+      float churn=(.58*fold+.42*split-.47)*(1.-smoothstep(75.,240.,dist));
+      sift*=1.+.76*churn+.2*(grit-.5);
+      sift+=vec3(.13,.095,.064)*spray;
+    }
+    sand=mix(sand,sift,upheaval.x*(eruption.z>.5?.48:.74));
   }
   // Cover the collapsing inner face with falling sand. Project the
   // stream along gravity so the bed texture never stretches down it.
@@ -155,7 +167,7 @@ void main(){
     vec3 stone=sandstone(n,span,dist,shadow);
     col=mix(sand,stone,smoothstep(.18,.94,rock));
   }
-  col*=shade.y*(1.-.48*field.g);
+  col*=mix(shade.y,1.,upheaval.x*.32*(1.-eruption.z))*(1.-.48*field.g);
   vec3 gapToCase=abs(point-stationPoint+vec3(0.,0.,.19))-vec3(.426,.32,.21);
   col*=.58+.42*smoothstep(.0,.18,max(max(gapToCase.x,gapToCase.z),gapToCase.y));
   // Local contact persists in open shade and lifts away with each boot.
@@ -198,7 +210,12 @@ void main(){
     float deep=eruption.z>.5 ? -local.y : -dot(local.xz,course.xy);
     float lateral=eruption.z>.5 ? length(local.xz):abs(dot(local.xz,vec2(course.y,-course.x)));
     float trench=smoothstep(.02,.55,upheaval.z/maw.w);
+    if(eruption.z<.5)trench*=1.-smoothstep(.91,1.45,deep);
     col*=1.-.995*trench*smoothstep(.12,1.2,deep)*(1.-smoothstep(.76,1.05,lateral))*smoothstep(.03,.61,course.w);
+  }
+  if(eruption.y>0. && course.w>0. && eruption.z<.5){
+    float inside=-dot(point.xz-maw.xz,course.xy)/maw.w;
+    col*=1.-.998*throatMask(point)*smoothstep(.1,1.08,inside);
   }
   gl_FragColor=vec4(finish(col),1.);
 }
