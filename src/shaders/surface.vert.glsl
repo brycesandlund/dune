@@ -22,11 +22,12 @@ varying vec4 impression;
 #endif
 #ifdef DETAIL
 uniform sampler2D grain;
+#include<windBed>
+#endif
 uniform sampler2D lightMap;
 uniform vec2 grid;
 uniform vec2 center;
-#include<windBed>
-#endif
+#include<wormWake>
 void main(){
 #ifdef INSTANCES
   // Each instance is one triangle from the underlying dune. Position
@@ -70,6 +71,7 @@ void main(){
     point.y+=amplitude*profile(crests(r))*r.density*coverage*detail;
   }
 #endif
+  disturb(point,slope);
   gl_Position=worldViewProjection*vec4(point,1.);
   float haze=smoothstep(85.,470.,gl_Position.w);
   gl_Position.y+=gl_Position.w*.00032*heat*haze*sin(.62*point.x+clockTime*4.5+sin(point.z*.24-clockTime*1.75));

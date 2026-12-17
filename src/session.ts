@@ -1,3 +1,4 @@
+import type { Worm, WormState } from './worm.ts'
 import type { Survival } from './cycle.ts'
 import type { Player } from './player.ts'
 
@@ -14,6 +15,8 @@ interface Run {
   pitch: number
   found: string[]
   explored: number[]
+  worm?: WormState
+  swallowed?: boolean
 }
 
 async function request<T>(change?: object): Promise<T> {
@@ -38,7 +41,7 @@ export async function session() {
   let pending: Promise<void> = Promise.resolve()
   let latest = run.seq
   let failed = false
-  function save(player: Player, survival: Survival) {
+  function save(player: Player, survival: Survival, worm: Worm) {
     const { x, z, yaw, pitch } = player
     const { time, water } = survival
     const seq = ++latest
@@ -57,6 +60,8 @@ export async function session() {
       time,
       water,
       found: run.found,
+      worm: worm.state,
+      swallowed: worm.caught,
       visits,
     })
       .then(() => {

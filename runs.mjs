@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, randomInt } from 'node:crypto'
 import { validVisit } from './src/exploration.ts'
 import { district, equipment, station, reserve } from './src/sites.ts'
+import { validWorm } from './src/worm.ts'
 import { START } from './src/cycle.ts'
 
 const token = () => randomBytes(24).toString('hex')
@@ -42,7 +43,7 @@ export function runStore(path) {
     if (change) {
       if (!row || change.id !== run.id) return null
       if (change.restart) {
-        if (run.water !== 0) return null
+        if (run.water !== 0 && !run.swallowed) return null
         run = fresh()
       } else {
         const { seq, x, z, yaw, pitch, time, water, found, visits = [] } = change
@@ -50,6 +51,9 @@ export function runStore(path) {
           !Number.isSafeInteger(seq) ||
           seq <= run.seq ||
           run.water === 0 ||
+          run.swallowed ||
+          (change.worm !== undefined && !validWorm(change.worm)) ||
+          (change.swallowed !== undefined && typeof change.swallowed !== 'boolean') ||
           ![x, z, yaw, pitch, time, water].every(Number.isFinite) ||
           Math.abs(x) > 1e6 ||
           Math.abs(z) > 1e6 ||
@@ -91,6 +95,8 @@ export function runStore(path) {
           }
           run.explored = [...known]
         }
+        if (change.worm) run.worm = change.worm
+        if (change.swallowed) run.swallowed = true
         Object.assign(run, { seq, x, z, yaw, pitch, time, water, found })
       }
     }

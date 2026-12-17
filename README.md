@@ -23,6 +23,7 @@ Open the local URL printed by Vite. Choose **Enter desert** to start the soundsc
 | Esc | Pause and release the mouse |
 | E | Recover supplies or an instrument at a flagged post |
 | Scroll wheel or trackpad | Zoom the paracompass in or out while playing |
+| B | Call a worm while standing in worm territory in a test world |
 | F | Toggle free camera in test worlds |
 | Space / C | Rise / descend in free camera |
 | P | Download a PNG at the current internal resolution |
@@ -33,6 +34,14 @@ Open the local URL printed by Vite. Choose **Enter desert** to start the soundsc
 Settings shows the internal render dimensions directly under the resolution label. Auto starts at the window’s backing resolution and adapts to performance. Native tracks the window without frame-based scaling. At 16:9 the 4K, 5K, 6K and 8K presets render 3840 × 2160, 5120 × 2880, 6144 × 3456 and 7680 × 4320. All modes preserve the view and respect the device texture limit and a total pixel budget equivalent to 8K. A larger render than the window is downsampled for display. Open `/?res=4320` to preview 8K without changing the saved resolution.
 
 Enable the performance overlay to read the actual internal size and frame timing. The idle menu limits frames to save power when the overlay is off. Latitude and longitude are shown only in the pause menu.
+
+## Crossing worm territory
+
+Movement builds vibration in deep sand. The hollow sound of compacted drum sand is a warning to stop or turn back. At maximum sensitivity, ordinary walking takes about 44 seconds to attract a worm, sprinting about 23 seconds and crouch-walking about four minutes. A walk on fully compacted drum sand takes just three seconds. A hard landing there can spend almost the entire margin in one impact. Break your rhythm with pauses or head for shallow ground to let vibration subside.
+
+Once a worm comes, stopping leaves it aimed at your last position. Watch for a moving ridge and a plume of sand, often 340–430 m away. Listen for the direction of the rumble. Loud movement can still turn it toward you until it commits. Reach bedrock if you can. In open sand, sprint across its path as the ground splits. Running straight away or jumping over the mouth is a losing bet. A hit ends the run even with full water. A miss buys a short respite.
+
+The three size bands span roughly 18–50 m across. Timing, sizes and the committed charge are gameplay choices. [The desert crossing in Book II](https://www.litcharts.com/lit/dune/book-2-part-7) informed the importance of quiet movement, drum sand and rock. [WIRED’s interview with the effects and sound teams](https://www.wired.com/story/dune-sandworm-vfx/) informed the visible wake and the way the approach sounds before the creature surfaces. The game builds the mesh, displacement, particles and sounds procedurally.
 
 ## Survival and saving
 
@@ -56,7 +65,7 @@ Look for double-striped flags roughly 55–86 m beyond the first orange post. Ea
 
 Scroll up to zoom in or down to zoom out. A distance scale appears briefly while zooming. On foot, you reveal roughly 50 m around your route, including travel before you find the paracompass. Free flight does not reveal terrain. Starting a new run clears all instruments and exploration.
 
-The normal URL uses a same-origin anonymous session. Both Vite dev and preview mount `/api/run` and store the latest run in SQLite at `~/.sirocco-runs.sqlite` by default. Set `ERG_DB` to override the path. The HttpOnly cookie identifies the session. Restoring a copy of the cookie retrieves the latest state, including death. Losing the cookie loses access. The client checkpoints every five active seconds, on pickup and on pause. A crash or lost connection can lose unsaved progress. Use one tab per run. Position, view, water, world seed, local time, lunar date, used posts, instruments and explored terrain persist. Motion and footprints reset on reload.
+The normal URL uses a same-origin anonymous session. Both Vite dev and preview mount `/api/run` and store the latest run in SQLite at `~/.sirocco-runs.sqlite` by default. Set `ERG_DB` to override the path. The HttpOnly cookie identifies the session. Restoring a copy of the cookie retrieves the latest state, including death. Losing the cookie loses access. The client checkpoints every five active seconds, on pickup, on pause, at the start and end of a pursuit and immediately on a fatal strike. A crash or lost connection can lose unsaved progress. Use one tab per run. Position, view, water, world seed, local time, lunar date, used posts, instruments, explored terrain, accumulated vibration and the position and course of a pursuing worm persist. Motion and footprints reset on reload.
 
 The server rejects stale checkpoints, unauthorized water increases and writes to retired runs. Movement and survival are still simulated by the client. This is a local prototype, not a cheat-proof multiplayer service. Hosting the static files alone only supports unsaved test worlds. A deployment needs the same-origin API and persistent storage.
 
@@ -68,7 +77,7 @@ Choose **Enable diagnostics** on the start screen or press **Esc** and choose it
 
 In an unsaved world, choose **Settings → Preview instruments** or [try the full HUD](http://localhost:5173/?instruments&hour=16.8&water=57). Previewing does not claim any items or alter your saved run.
 
-Adding `?stream`, `?seed=7109` or a region opens an isolated, unsaved world. These worlds enable free flight, **Return to start** and a time slider in Settings. Add `&hour=0&calendar=4` for a two-moon midnight or `&water=4` for dehydration. Hours use a 24-hour dial and calendar is the starting orbital day. The stream overlay includes air temperature, direct exposure, water use per minute and the illuminated percentage of each moon. Free flight suspends water loss.
+Adding `?stream`, `?seed=7109` or a region opens an isolated, unsaved world. These worlds enable free flight, **Return to start** and a time slider in Settings. Add `&hour=0&calendar=4` for a two-moon midnight or `&water=4` for dehydration. Hours use a 24-hour dial and calendar is the starting orbital day. The stream overlay includes air temperature, direct exposure, water use per minute and the illuminated percentage of each moon. Free flight suspends water loss and freezes an active pursuit.
 
 
 ## Visit the new terrain
@@ -79,15 +88,16 @@ These links start on foot in the same streamed world. They use test seed 7109. *
 | --- | --- |
 | [Mineral basin](http://localhost:5173/?region=spice) | Watch the low copper haze rise in gusts. At zero wind only a faint mineral tint remains between the ripples. |
 | [Bare flats](http://localhost:5173/?region=flats) | Cross a shallow, gently rolling pan. Compare its low relief to the surrounding slip faces. |
-| [Deep desert](http://localhost:5173/?region=worm) | Start on a compact patch high on a ridge. Jump, listen to the impact, then walk onto loose sand and compare the sound. |
+| [Sandworm encounter](http://localhost:5173/?region=breach) | A 38 m worm approaches across the mineral pan. Stand still to see the full strike or sprint sideways when the head emerges. This test never writes to your run. |
+| [Deep desert](http://localhost:5173/?region=worm) | Start on a compact patch high on a ridge. Jump and take a few steps to attract a worm. Enable diagnostics to inspect vibration, distance and diameter. |
 
-The starting ridge overlooks the rich pan to the left of the sun-facing route. Two basins near the original cliffs have fixed locations to make comparisons repeatable. Farther out, the world seed determines basin locations, orientation, size and mineral deposits. Each pan reserves a gently undulating central apron. The harvester and worm encounters are still future work.
+The starting ridge overlooks the rich pan to the left of the sun-facing route. Two basins near the original cliffs have fixed locations to make comparisons repeatable. Farther out, the world seed determines basin locations, orientation, size and mineral deposits. Each pan reserves a gently undulating central apron. Harvesters are still future work.
 
 ### Open sand and rock
 
 The design draws on [Herbert’s glossary](https://andrejjh.github.io/duneToI.html) for the scale of a crawler and the impact sound of compacted drum sand. The [crossing in Book II](https://www.sparknotes.com/lit/dune/section6/) informs the contrast between rock refuges and exposed sand. [Mining in worm habitat](https://en.wikipedia.org/wiki/Sandworm_%28Dune%29) motivates the overlap between mineral deposits and deep sand.
 
-`Terrain.conditions(x, z)` samples the loaded terrain for rock, flatness, spice, worm habitat strength, a territory flag and drum-sand intensity. A continuous field approximates sand depth across kilometres. Large massifs reduce that depth around their buried shoulders, while exposed rock excludes habitat. Rich basins have deep sand under their floors. Locally compacted patches can ring underfoot. The 135 m shelf reach, habitat threshold, compaction profile and colour treatment are game design choices. Worm activity is still environmental.
+`Terrain.conditions(x, z)` samples the loaded terrain for rock, flatness, spice, worm habitat strength, a territory flag and drum-sand intensity. A continuous field approximates sand depth across kilometres. Large massifs reduce that depth around their buried shoulders, while exposed rock excludes habitat. Rich basins have deep sand under their floors. Locally compacted patches can ring underfoot. The 135 m shelf reach, habitat threshold, compaction profile and colour treatment are game design choices.
 
 ## Test terrain streaming
 
@@ -102,6 +112,7 @@ Open `/?stream&res=2160` for the 4K test view, or `/?stream` to keep the selecte
 - `src/terrain.ts` generates deterministic dunes, rock groups and rubble in world coordinates. The starting massifs retain their authored layout. Try `/?seed=42` for a different world. The default test seed is 7109.
 - `src/terrain.worker.ts` and `src/stream.ts` move a 2.32 km square height field around the player, including a 40 m border for sampling. Each shift copies the overlap, fills the exposed strips, recomputes lighting and builds meshes and wind wisps for incoming 160 m tiles. The renderer keeps 184 active ground tiles. The view fades to the sky gradient and drifting clouds at 940 m along the grid axes and up to 1 km on diagonals. A one-axis shift replaces 14. Nearby sand keeps its original refinement.
 - `src/landscape.ts` stages GPU uploads across frames. Once ready, the new meshes, collision and lighting switch together and outgoing meshes are disposed. The old and new shadow maps blend for one second on local moves. If generation falls too far behind, travel pauses until the ground is ready. The former fixed wall is gone. Precision of fine details will eventually degrade very far from the origin because rendering uses 32-bit coordinates.
+- `src/worm.ts` tracks vibration and simulates one pursuit at a time. The approach samples the loaded height field for sightlines and rock. `src/wormRenderer.ts` and `src/leviathan.ts` reuse the same mesh and particle buffers across encounters. The moving wake is visual. Its displacement affects dunes, ripples and boot prints together, while the swept mouth determines hits.
 - `src/world.ts` sets up Babylon.js and loads its shader compilers locally. WebGPU uses 4× multisample antialiasing by default. Use `/?noaa` to save GPU memory. Use `/?webgl` to test WebGL 2. Serve from localhost or HTTPS for WebGPU.
 - `src/mesh.ts` refines curved crests from 1.25 m spacing to 31.25 cm and stitches the surrounding terrain to those finer edges.
 - `src/ripples.ts` refines nearby sand on a grid of about 2 cm using instanced triangles. The wind field in `src/shaders/ripples.glsl` drives both surface height and lighting. Displacement is strongest within 6 m of the eye and fades to filtered shading at 11 m. Boot impressions share the same edges and compress the ridges. This fine relief leaves the collision surface and camera motion unchanged.
@@ -121,4 +132,4 @@ npm run build
 npm run preview
 ```
 
-Tests cover basin clearances, mineral drift, drum sand, terrain streaming, bounded tile coverage, repeat visits, ripple geometry and transitions, shadow response and alignment, boot deformation and seams, track expiration, movement, footfalls, camera limits and resolution. Tests also integrate a full day, check temperature and hydration, and exercise anonymous saves, pickups and permadeath. The build type-checks the TypeScript and emits the browser application in `dist/`. Open the preview URL and verify entry, mouse capture, movement, pause, free camera and screenshot capture on the target GPU.
+Tests cover basin clearances, mineral drift, drum sand, terrain streaming, bounded tile coverage, repeat visits, ripple geometry and transitions, shadow response and alignment, boot deformation and seams, track expiration, movement, footfalls, camera limits and resolution. They check worm triggers, pursuit, escape, collision and checkpoint recovery. Tests also integrate a full day, check temperature and hydration, and exercise anonymous saves, pickups and permadeath. The build type-checks the TypeScript and emits the browser application in `dist/`. Open the preview URL and verify entry, mouse capture, movement, pause, free camera and screenshot capture on the target GPU.

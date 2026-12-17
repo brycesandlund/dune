@@ -1,3 +1,4 @@
+import type { WormView } from './worm.ts'
 import type { Player } from './player.ts'
 import { clamp, smooth } from './terrain.ts'
 
@@ -66,6 +67,12 @@ export class Soundscape {
   private sand!: ReturnType<Soundscape['layer']>
   private cloth!: ReturnType<Soundscape['layer']>
   private resonance!: GainNode
+  private rumbling = false
+  private tremors: ReturnType<Soundscape['layer']>[] = []
+  private bellow!: OscillatorNode
+  private throat!: BiquadFilterNode
+  private voice!: GainNode
+  private rumble: { osc: OscillatorNode; amp: GainNode }[] = []
   private song = new DuneSong()
   private traveller?: Player
 
@@ -171,6 +178,92 @@ export class Soundscape {
     source.connect(filter).connect(amp).connect(pan).connect(this.bus)
     source.start(0, Math.random() * 8)
     return { amp, filter, pan }
+  }
+  // The ground conducts the low pulses long before the higher, directional
+  // sound of air and gravel escapes. Build this bank only on first use.
+  quake(view: WormView | undefined, pressure: number, engulfed: number) {
+    if (!this.ctx || !this.playing || !this.volume) return
+    const ctx = this.ctx,
+      t = ctx.currentTime
+    const warning = smooth(clamp((pressure - 0.55) / 0.45))
+    // Send the final fade to silence once, then stop scheduling automation.
+    const active = !!view || warning > 0
+    if (!active && !this.rumbling) return
+    this.rumbling = active
+    if (!this.tremors.length) {
+      for (const [hz, q] of [
+        [64, 0.85],
+        [148, 1.3],
+        [480, 1.7],
+        [1900, 0.52],
+      ])
+        this.tremors.push(this.layer(hz, q))
+      // A falling, rough-edged call rides above the sub-bass. Its upper
+      // partials keep the breach audible on small speakers.
+      this.bellow = ctx.createOscillator()
+      const partials = new Float32Array([
+        0, 0.24, 0.41, 0.52, 0.31, 0.48, 0.17, 0.06, 0.25, 0.07, 0.04, 0.02,
+      ])
+      this.bellow.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(partials.length), partials))
+      this.throat = ctx.createBiquadFilter()
+      this.throat.type = 'lowpass'
+      this.throat.Q.value = 3.5
+      this.voice = ctx.createGain()
+      this.voice.gain.value = 0
+      this.bellow.connect(this.throat).connect(this.voice).connect(this.bus)
+      this.bellow.start()
+      for (const hz of [38, 76, 114]) {
+        const osc = ctx.createOscillator(),
+          amp = ctx.createGain()
+        osc.frequency.value = hz
+        amp.gain.value = 0
+        osc.connect(amp).connect(this.bus)
+        osc.start()
+        this.rumble.push({ osc, amp })
+      }
+    }
+    const age = view ? view.age + engulfed : t
+    const lift = view?.lift ?? 0
+    const pulse = 0.5 + 0.5 * Math.cos(5.7 * age + 0.57 * Math.sin(3.1 * age))
+    const crush = Math.exp(-engulfed * 5.4) * Number(engulfed > 0)
+    const fade = 1 - smooth(clamp(engulfed / 1.1))
+    const mass = view ? view.r / 19 : 1
+    const volume =
+      fade *
+      (view
+        ? view.fade * (0.16 + 0.47 * clamp(1 - view.range / 375)) + 0.48 * view.shake
+        : 0.09 * warning)
+    const crack = view?.impact ?? 0
+    const roll = volume * (0.47 + 0.76 * pulse ** 4) + 0.5 * crack
+    const roar = volume * lift * (0.9 + 0.1 * Math.sin(age * 23))
+    const treble = 1 - smooth(clamp(engulfed / 0.25))
+    const grit = 0.83 + 0.17 * Math.sin(59 * age + 2.4 * Math.cos(17 * age))
+    const amps = [
+      roll * 2.6 + crush * 3,
+      volume * 0.57 + roar * 1.16 + 1.6 * crack,
+      treble * grit * (0.21 * volume + 0.42 * roar + 1.12 * crack),
+      treble * grit * (0.027 * volume + 0.14 * roar + 0.26 * crack),
+    ]
+    const pitch =
+      (1.07 - 0.13 * mass) *
+      (0.96 + 0.09 * pulse + 0.06 * Math.sin(2.18 * age) + lift * 0.15 - 0.38 * (1 - treble))
+    const call = (32 + 21 * crack + 6 * pulse + 1.6 * Math.sin(age * 21)) * (1.17 - mass * 0.18)
+    this.bellow.frequency.setTargetAtTime(call * (0.67 + 0.33 * treble), t, 0.025)
+    this.throat.frequency.setTargetAtTime(165 + 144 * crack + 94 * lift + 45 * pulse, t, 0.034)
+    this.voice.gain.setTargetAtTime(
+      (0.04 * roll + 0.19 * roar + 0.15 * crack + 0.3 * crush) * grit,
+      t,
+      0.036,
+    )
+    this.tremors.forEach(({ amp, pan, filter }, i) => {
+      amp.gain.setTargetAtTime(amps[i], t, 0.046)
+      pan.pan.setTargetAtTime((view?.pan ?? 0) * (0.14 + i * 0.24) * treble, t, 0.12)
+      filter.frequency.setTargetAtTime([64, 153, 420 + 190 * pulse, 2050][i] * pitch, t, 0.08)
+    })
+    this.rumble.forEach(({ osc, amp }, i) => {
+      osc.frequency.setTargetAtTime([39, 78.8, 116][i] * pitch, t, 0.047)
+      amp.gain.setTargetAtTime((roll + crush) * [0.14, 0.072, 0.035][i], t, 0.04)
+    })
   }
   // Different transients for heel, breaking crust, grit and fabric.
   step(side: number, speed: number, worm: number, drum: number) {

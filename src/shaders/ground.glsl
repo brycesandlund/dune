@@ -1,6 +1,24 @@
 varying vec3 slope;
 uniform sampler2D lightMap;
 uniform vec3 stationPoint;
+uniform vec4 maw;
+uniform vec4 course;
+uniform vec4 eruption;
+// The crest cuts the directional beam, and occludes diffuse sky at its base.
+vec2 wormShade(vec3 p){
+  if(course.w<=.0||eruption.y<=0.)return vec2(1.);
+  vec3 v=(maw.xyz-p)/maw.w;
+  vec3 tail=v-vec3(course.x,.36,course.y)*1.57;
+  vec3 a=v-sun*dot(v,sun);
+  vec3 b=tail-sun*dot(tail,sun);
+  float k=sat(-dot(a,b-a)/max(.001,dot(b-a,b-a)));
+  float gap=length(mix(a,b,k));
+  float depth=dot(mix(v,tail,k),sun);
+  float shadeFactor=(1.-smoothstep(.94,1.08+.014*max(0.,depth),gap))*smoothstep(-.38,.52,depth);
+  float occlusion=1.-smoothstep(.86,1.78,length(v.xz+.45*course.xy));
+  float amount=course.w*eruption.y;
+  return vec2(1.-shadeFactor*amount,1.-occlusion*amount*.69);
+}
 // Project the pole and survey case in the dominant light's tangent plane.
 float postShade(vec3 p){
   if(dot(p,p)>900.)return 0.;
@@ -69,7 +87,8 @@ void main(){
   float shadow=visibility(p), rock=field.b;
   // Steep cliff edges can cross the interpolated sand/stone mask.
   rock=max(rock,1.-smoothstep(.38,.64,n.y));
-  shadow*=skyLight.z*(1.-silhouette(point))*(1.-postShade(point-stationPoint));
+  vec2 shade=wormShade(point);
+  shadow*=shade.x*skyLight.z*(1.-silhouette(point))*(1.-postShade(point-stationPoint));
   float day=smoothstep(.06,.58,solar.y);
   float a=noise(p*.22), b=noise(p*.67);
   vec2 track=vec2(0.);
@@ -97,7 +116,7 @@ void main(){
     vec3 stone=sandstone(n,span,dist,shadow);
     col=mix(sand,stone,smoothstep(.18,.94,rock));
   }
-  col*=1.-.48*field.g;
+  col*=shade.y*(1.-.48*field.g);
   vec3 gapToCase=abs(point-stationPoint+vec3(0.,0.,.19))-vec3(.426,.32,.21);
   col*=.58+.42*smoothstep(.0,.18,max(max(gapToCase.x,gapToCase.z),gapToCase.y));
   // Local contact persists in open shade and lifts away with each boot.

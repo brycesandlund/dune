@@ -1154,3 +1154,13 @@ body:not(.play) :is(.instrument, #paracompass) {
     bottom: 0.45em;
   }
 }
+#blackout {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: #060403;
+  opacity: 0;
+}
+body.engulfed :is(#vitals, #paracompass, #collect, #fatigue) {
+  display: none;
+}

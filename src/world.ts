@@ -1,3 +1,5 @@
+import { wormRenderer, wormUniforms } from './wormRenderer.ts'
+import wake from './shaders/wake.glsl?raw'
 import { stations } from './stations.ts'
 import postVertex from './shaders/station.vert.glsl?raw'
 import postFragment from './shaders/station.glsl?raw'
@@ -135,7 +137,7 @@ export async function createWorld(
   const sun = new Vector3(),
     screen = new Vector2()
   const waves = '#define RIPPLE_RADIUS ' + RIPPLE_RADIUS.toFixed(1) + '\n' + rippleSrc
-  const surface = surfaceSrc.replace('#include<windBed>', waves)
+  const surface = surfaceSrc.replace('#include<windBed>', waves).replace('#include<wormWake>', wake)
   function shader(name: string, mode: 'sky' | 'terrain' | 'detail' | 'prints') {
     const land = mode !== 'sky'
     const print = mode === 'prints'
@@ -179,7 +181,7 @@ export async function createWorld(
           'eye',
           ...daylight,
           ...(land
-            ? ['heat', 'stationPoint']
+            ? ['heat', 'stationPoint', ...wormUniforms]
             : ['moonA', 'moonB', 'pole', 'west', 'sidereal', 'skyTime']),
           'screenSize',
           'wind',
@@ -244,6 +246,7 @@ export async function createWorld(
   const sand = shader('sand', 'terrain')
   const ripples = shader('wind ripples', 'detail')
   const prints = shader('boot tracks', 'prints')
+  const worms = wormRenderer(scene, grain, [sand, ripples, prints])
   const tracks = new Tracks(scene, terrain, prints, ripples)
   const post = new ShaderMaterial(
     'survey kit',
@@ -328,9 +331,16 @@ export async function createWorld(
   function exposure(x: number, z: number) {
     return terrain.visibility(x, z, current)
   }
-  function animate(player: Player, clock: number, breath: number, windTime: number, wind: number) {
-    body.setEnabled(!player.free)
-    if (player.free) {
+  function animate(
+    player: Player,
+    clock: number,
+    breath: number,
+    windTime: number,
+    wind: number,
+    swallowed = false,
+  ) {
+    body.setEnabled(!player.free && !swallowed)
+    if (player.free || swallowed) {
       pose.joints[3] = 0
     } else {
       pose.update(player, clock, breath)
@@ -372,7 +382,7 @@ export async function createWorld(
     dust.setFloat('gust', gust)
     dust.setFloat('altitude', camera.position.y - terrain.sample(camera.position.x, camera.position.z))
     tracks.updateSurface(camera.position.x, camera.position.z)
-    for (const mat of [air, dust, ...lit]) {
+    for (const mat of [air, dust, ...lit, ...worms.materials]) {
       mat.setVector3('eye', camera.position)
       mat.setVector2('screenSize', screen)
       mat.setVector3('sun', sun)
@@ -387,6 +397,7 @@ export async function createWorld(
   }
   return {
     camera,
+    worms,
     scene,
     render,
     exposure,
