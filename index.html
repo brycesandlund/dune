@@ -13,8 +13,71 @@
     <div id="veil"></div>
     <div id="fatigue"></div>
     <div id="vitals">
+      <div id="chronometer" class="instrument" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9.4" />
+          <path d="M12 6.2V12l4.1 2.4M12 2.6v1.7M12 19.7v1.7M2.6 12h1.7M19.7 12h1.7" />
+        </svg>
+        <time id="localTime" aria-label="Local time"></time>
+        <span id="horizon"></span>
+      </div>
       <span id="reading" class="temperature" hidden></span>
       <div id="water" role="meter" aria-label="Water" aria-valuemin="0" aria-valuemax="100"></div>
+      <div id="hydration" class="instrument" hidden>
+        <div class="reserve">
+          <svg viewBox="0 0 20 24" aria-hidden="true">
+            <path d="M10 1.8C8 6.4 3 11.2 3 15a7 7 0 1 0 14 0c0-3.8-5-8.6-7-13.2Z" />
+            <path d="M6.5 15a3.5 3.5 0 0 0 3 3.5" />
+          </svg>
+          <span id="remaining"></span>
+        </div>
+        <span id="estimate"></span>
+        <span id="loss"></span>
+      </div>
+    </div>
+    <div
+      id="paracompass"
+      role="img"
+      aria-label="Explored terrain, north up. Arrow shows your heading."
+      hidden
+    >
+      <div id="mapWindow"><canvas id="chart"></canvas></div>
+      <svg id="bezel" viewBox="0 0 200 200" aria-hidden="true">
+        <g fill="none" stroke="currentColor">
+          <circle cx="100" cy="100" r="98" stroke-width="1.2" />
+          <circle cx="100" cy="100" r="86" stroke-opacity=".65" stroke-width=".85" />
+          <circle
+            cx="100"
+            cy="100"
+            r="93"
+            stroke-width="4"
+            stroke-dasharray="1 8.739"
+            transform="rotate(-.31 100 100)"
+            opacity=".75"
+          />
+          <circle
+            cx="100"
+            cy="100"
+            r="92"
+            stroke-width="8"
+            stroke-dasharray="1.3 46.871"
+            transform="rotate(-.405 100 100)"
+          />
+          <path d="M3 100h12m170 0h12M100 185v12" stroke-width="2" />
+        </g>
+        <path fill="#ffc577" d="M100 1l-5 12 5-2 5 2Z" />
+        <path d="M97 26v-9l6 9v-9" fill="none" stroke="currentColor" stroke-width="1.7" />
+      </svg>
+      <svg id="needle" viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d="M12 1L21 21 12 17 3 21Z"
+          fill="#fffbeb"
+          stroke="#181513"
+          stroke-width="1.6"
+          stroke-linejoin="round"
+        />
+        <path d="M12 5.2 12 15.4 6 18Z" fill="#75cfee" />
+      </svg>
     </div>
     <button id="collect" hidden></button>
     <div id="saveAlert" hidden role="alert">
@@ -136,6 +199,7 @@
           >Head motion<input id="motion" type="range" min="0" max="100" value="70" /><output></output
         ></label>
         <button id="customize">Customize HUD <span id="stylePair" class="mono"></span></button>
+        <label class="debug">Preview instruments<input id="previewInstruments" type="checkbox" /></label>
         <label>Show performance<input id="perf" type="checkbox" /></label>
         <div class="row">
           <button class="link" id="defaults">Reset settings</button
@@ -168,9 +232,9 @@
           <dd>Esc</dd>
         </dl>
         <p>
-          Travel in shade or by moonlight to conserve water. Look for orange survey flags to recover
-          water and a thermometer. Once found, the temperature appears above the water gauge. An empty
-          silhouette ends your run.
+          Travel in shade or by moonlight to conserve water. An empty silhouette ends your run. Orange
+          flags mark water and a thermometer. Look for double stripes on the other flags to find a
+          chronometer (gold), paracompass (teal) or hydration monitor (blue).
         </p>
       </section>
       <button class="enter" id="back">Done</button>

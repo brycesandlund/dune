@@ -22,6 +22,18 @@ function orbit(angle: number, declination = 0): Direction {
     z: west.z * a + noon.z * b + pole.z * d,
   }
 }
+const sunrise = DAY / 4,
+  sunset = (3 * DAY) / 4
+
+export function daylightAt(seconds: number) {
+  const local = seconds % DAY
+  return local >= sunrise && local < sunset
+}
+
+export function nextHorizon(seconds: number) {
+  return daylightAt(seconds) ? 'Sunset ' + timeLabel(sunset) : 'Sunrise ' + timeLabel(sunrise)
+}
+
 export function heavens(seconds: number, calendar: number) {
   const date = seconds / DAY + calendar
   const hourAngle = tau * (seconds / DAY - 0.5)
@@ -46,7 +58,7 @@ export function heavens(seconds: number, calendar: number) {
   const contrast = smooth(clamp(Math.abs(balance) / 0.09))
   // At the exact horizon, roundoff in cos() can put either crossing on
   // either side of zero. Count sunrise as day and sunset as night.
-  const sunUp = Math.abs(solar.y) < 1e-10 ? seconds % DAY < DAY / 2 : solar.y > 0
+  const sunUp = daylightAt(seconds)
   const key = sunUp ? solar : moonPower > 0 ? moonKey : noon
   const daylight = smooth(clamp(solar.y / 0.064))
   const beam = daylight + night * clamp(moonPower) * contrast
@@ -80,6 +92,18 @@ export function waterRate(temperature: number, sunlight: number, speed: number) 
   // Fraction of a full reservoir lost per second. Even cool rest has a cost.
   const demand = 0.215 + 0.0095 * degreesAbove15 + 0.77 * sunlight
   return (DRAIN_SCALE * demand * work) / 1800
+}
+
+// Estimate at current conditions in minutes of play, independent of the
+// accelerated local clock. Avoid false precision except near exhaustion.
+export function hydrationEstimate(water: number, rate: number) {
+  if (rate <= 0) return 'Paused'
+  const seconds = water / rate
+  if (seconds < 60) return '≈' + Math.ceil(seconds) + ' sec left'
+  const minutes = Math.round(seconds / 60)
+  const hours = Math.floor(minutes / 60)
+  if (!hours) return '≈' + minutes + ' min left'
+  return '≈' + hours + 'h' + (minutes % 60 ? ' ' + (minutes % 60) + 'm' : '') + ' left'
 }
 
 export function timeLabel(seconds: number) {

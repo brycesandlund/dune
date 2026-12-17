@@ -3,15 +3,23 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Terrain } from './terrain.ts'
-import { station } from './sites.ts'
+import { district, type Equipment, type Instrument, type Site } from './sites.ts'
+
+const pennants = {
+  chronometer: [1, 0.68, 0.13],
+  paracompass: [0.12, 0.73, 0.65],
+  hydration: [0.17, 0.52, 1],
+}
 
 // Desert survey post. All rigid parts and the woven wind vane share a
 // single mesh. The case is half buried to seat it on uneven ground.
-function post(scene: Scene, material: ShaderMaterial, spent: boolean) {
+function post(scene: Scene, material: ShaderMaterial, spent: boolean, item?: Instrument) {
   const positions: number[] = [],
     colors: number[] = [],
     normals: number[] = [],
     indices: number[] = []
+  const flag = item ? pennants[item] : [0.84, 0.268, 0.09]
+  const lamp = item ? flag.map((channel) => 0.25 + 0.75 * channel) : [1, 0.72, 0.29]
   const iron = [0.23, 0.205, 0.18],
     bronze = [0.64, 0.44, 0.22],
     canvas = [0.83, 0.73, 0.56],
@@ -38,6 +46,33 @@ function post(scene: Scene, material: ShaderMaterial, spent: boolean) {
   ) {
     part(VertexData.CreateBox({ width, height, depth }), x, y, z, tint, kind)
   }
+  // Brass dial with a recessed face. Its hands, compass needle and
+  // graduations are small raised pieces on the instrument panel.
+  function hand(
+    angle: number,
+    length: number,
+    width: number,
+    color: number[],
+    depth: number,
+    start = 0,
+  ) {
+    const shape = VertexData.CreateBox({ width, height: length, depth: 0.003 })
+    const p = shape.positions!
+    const normal = shape.normals!
+    const c = Math.cos(angle),
+      s = Math.sin(angle)
+    for (let i = 0; i < p.length; i += 3) {
+      const x = p[i],
+        y = p[i + 1] + start
+      p[i] = c * x + s * y
+      p[i + 1] = c * y - s * x
+      const nx = normal[i],
+        ny = normal[i + 1]
+      normal[i] = c * nx + s * ny
+      normal[i + 1] = c * ny - s * nx
+    }
+    part(shape, 0, 1.045, depth, color)
+  }
   // Octagonal mast, brass compression fittings and beacon.
   function cylinder(y: number, height: number, diameter: number, col: number[], kind = 0) {
     const count = 12
@@ -59,16 +94,43 @@ function post(scene: Scene, material: ShaderMaterial, spent: boolean) {
   cylinder(2.55, 0.29, 0.038, dark)
   for (const y of [0.64, 0.69, 1.48, 1.56, 1.68, 2.03, 2.36])
     cylinder(y, 0.042, y < 1.7 ? 0.146 : 0.09, bronze)
-  cylinder(1.61, 0.074, 0.133, spent ? dark : [1, 0.8, 0.34], spent ? 0 : 1)
+  cylinder(1.61, 0.074, 0.133, spent ? dark : lamp, spent ? 0 : 1)
   box(0, 1.02, -0.06, 0.285, 0.39, 0.16, iron)
   box(0, 1.02, -0.145, 0.252, 0.349, 0.02, bronze)
   box(0, 1.045, -0.162, 0.207, 0.193, 0.015, dark)
-  for (let i = 0; i < 6; i++)
-    box(-0.077 + i * 0.03, 1.035, -0.171, 0.014, 0.065 + i * 0.01, 0.005, canvas)
+  if (!spent && item && item !== 'hydration') {
+    const compass = item === 'paracompass'
+    for (let i = 0; i < 24; i++) {
+      const major = i % (compass ? 6 : 2) === 0
+      hand(
+        (i * Math.PI) / 12,
+        major ? 0.018 : 0.008,
+        major ? 0.006 : 0.003,
+        major ? canvas : bronze,
+        -0.172,
+        0.077,
+      )
+    }
+    hand(compass ? -0.54 : 0.95, 0.064, 0.009, lamp, -0.174, 0.03)
+    hand(compass ? Math.PI - 0.54 : -1.3, 0.046, 0.009, canvas, -0.178, 0.021)
+    box(0, 1.045, -0.18, 0.014, 0.014, 0.009, bronze)
+  } else if (!spent) {
+    for (let i = 0; i < 6; i++)
+      box(
+        -0.077 + i * 0.03,
+        1.035,
+        -0.171,
+        0.014,
+        0.065 + i * 0.01,
+        0.005,
+        item ? lamp : canvas,
+        item ? 1 : 0,
+      )
+  }
   for (const x of [-0.08, 0, 0.08]) box(x, 0.907, -0.167, 0.041, 0.022, 0.016, dark)
   box(0, 0.062, -0.19, 0.86, 0.74, 0.46, iron)
   box(0, 0.449, -0.19, 0.9, 0.069, 0.495, dark)
-  box(0, 0.514, -0.19, 0.88, 0.088, 0.48, canvas)
+  box(0, 0.514, -0.19, 0.88, 0.088, 0.48, item ? flag : canvas)
   for (const x of [-0.28, 0.28]) {
     box(x, 0.244, -0.19, 0.061, 0.64, 0.494, dark)
     box(x, 0.407, -0.446, 0.086, 0.105, 0.035, bronze)
@@ -86,11 +148,12 @@ function post(scene: Scene, material: ShaderMaterial, spent: boolean) {
       for (const t of [i / 32, (i + 1) / 32]) {
         for (const h of [0, 0.5, 1]) {
           positions.push(
-            0.018 + (0.94 - 0.18 * Math.max(0, 1 - Math.abs(h - 0.5) * 2) * t ** 4) * t,
-            2.04 + 0.32 * h - 0.09 * t,
+            0.018 + ((item ? 1.28 : 0.94) - 0.18 * Math.max(0, 1 - Math.abs(h - 0.5) * 2) * t ** 4) * t,
+            2.04 + (item ? 0.46 : 0.32) * h - 0.09 * t,
             0.05,
           )
-          colors.push(...(i >= 4 && i <= 6 ? canvas : [0.84, 0.268, 0.09]), 2)
+          const stripe = (i >= 4 && i <= 6) || (item && i >= 9 && i <= 10)
+          colors.push(...(stripe ? canvas : flag), 2)
           normals.push(0, 0, -1)
         }
       }
@@ -104,33 +167,46 @@ function post(scene: Scene, material: ShaderMaterial, spent: boolean) {
   return mesh
 }
 export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrain) {
-  const base = post(scene, material, false)
+  const models = new Map<Instrument | undefined, Mesh>()
   const empty = post(scene, material, true)
-  base.setEnabled(false)
   empty.setEnabled(false)
+  function template(item?: Instrument) {
+    let model = models.get(item)
+    if (!model) {
+      model = post(scene, material, false, item)
+      model.setEnabled(false)
+      models.set(item, model)
+    }
+    return model
+  }
+  const ridge = district(terrain.seed, 0, 0)
   const active = new Map<string, Mesh>()
+  let flags: Site[] = []
   let last = ''
-  function refresh(x: number, z: number, found: string[]) {
+  function refresh(x: number, z: number, found: string[], gear: Equipment) {
     const a = Math.round(x / 440),
       b = Math.round(z / 440)
     const signature = [a, b, found.length, terrain.cx, terrain.cz].join('/')
     if (signature === last) return
     last = signature
+    flags = []
     const keep = new Set<string>()
     for (let i = a - 1; i <= a + 1; i++)
       for (let j = b - 1; j <= b + 1; j++) {
-        const id = i + ',' + j
-        const used = found.includes(id)
-        const site = station(terrain.seed, i, j)
-        keep.add(id)
-        const old = active.get(id)
-        if (old && old.metadata.spent === used) continue
-        old?.dispose()
-        const mesh = (used ? empty : base).clone(id)
-        mesh.metadata = { spent: used }
-        mesh.setEnabled(true)
-        mesh.position.set(site.x, terrain.sample(site.x, site.z), site.z)
-        active.set(id, mesh)
+        for (const site of !i && !j ? ridge : district(terrain.seed, i, j)) {
+          const { id, item } = site
+          const spent = item ? gear[item] : found.includes(id)
+          if (!spent) flags.push(site)
+          keep.add(id)
+          const old = active.get(id)
+          if (old && old.metadata.spent === spent) continue
+          old?.dispose()
+          const mesh = (spent ? empty : template(item)).clone(id)
+          mesh.metadata = { spent, site }
+          mesh.setEnabled(true)
+          mesh.position.set(site.x, terrain.sample(site.x, site.z), site.z)
+          active.set(id, mesh)
+        }
       }
     for (const [id, mesh] of active)
       if (!keep.has(id)) {
@@ -139,7 +215,7 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
       }
   }
   function nearby(player: { x: number; y: number; z: number }) {
-    for (const [id, mesh] of active) {
+    for (const mesh of active.values()) {
       const pos = mesh.position
       const dx = player.x - pos.x,
         dz = player.z - pos.z
@@ -148,11 +224,28 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
         player.x = pos.x + 0.72 * (distance ? dx / distance : 1)
         player.z = pos.z + 0.72 * (distance ? dz / distance : 0)
       }
-      if (!mesh.metadata.spent && Math.hypot(distance, player.y - pos.y) < 2.6) return id
+      if (!mesh.metadata.spent && Math.hypot(distance, player.y - pos.y) < 2.6)
+        return mesh.metadata.site as Site
     }
   }
   function closest(x: number, z: number) {
-    return active.get(Math.round(x / 440) + ',' + Math.round(z / 440))?.position
+    let nearest: Mesh | undefined
+    let distance = Infinity
+    for (const mesh of active.values()) {
+      const d = (mesh.position.x - x) ** 2 + (mesh.position.z - z) ** 2
+      if (d < distance) {
+        distance = d
+        nearest = mesh
+      }
+    }
+    return nearest?.position
   }
-  return { refresh, nearby, closest }
+  return {
+    refresh,
+    nearby,
+    closest,
+    get flags() {
+      return flags
+    },
+  }
 }

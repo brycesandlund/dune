@@ -66,18 +66,25 @@ function dune(x: number, z: number, noise: ReturnType<typeof noiseSeed>, sea: nu
   )
 }
 
+// The starting ridge lies inside the open dune field, away from rock
+// formations and flats. Sample it without constructing a streaming window.
+export function ridgeHeight(seed: number) {
+  const noise = noiseSeed(seed)
+  return (x: number, z: number) => dune(x, z, noise, 0)
+}
+
 // Screen random starts before generating a whole terrain window. Choose
 // an open ridge with a sightline to the first flag.
 export function openRidge(seed: number, flag: { x: number; z: number }) {
-  const noise = noiseSeed(seed)
-  const start = dune(-1, 101, noise, 0)
-  const end = dune(flag.x, flag.z, noise, 0)
+  const height = ridgeHeight(seed)
+  const start = height(-1, 101)
+  const end = height(flag.x, flag.z)
   if (start < 22 || Math.abs(end - start) > 7) return false
   for (let k = 1; k < 10; k++) {
     const t = k / 10
-    if (dune(mix(-1, flag.x, t), mix(101, flag.z, t), noise, 0) > mix(start, end, t) + 1.6) return false
+    if (height(mix(-1, flag.x, t), mix(101, flag.z, t)) > mix(start, end, t) + 1.6) return false
   }
-  return dune(-14, 151, noise, 0) < start - 5
+  return height(-14, 151) < start - 5
 }
 
 type Rock = [number, number, number, number, number]

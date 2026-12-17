@@ -1,4 +1,5 @@
-import type { Survival } from './cycle.ts'
+import { daylightAt, hydrationEstimate, nextHorizon, timeLabel, type Survival } from './cycle.ts'
+import type { Equipment } from './sites.ts'
 import type { Player } from './player.ts'
 import { gauges } from './gauges.ts'
 
@@ -74,6 +75,13 @@ function display(node: HTMLElement, style: number, celsius: number, units: strin
   node.innerHTML = `${icon}<span>${value.slice(0, -2)}<small>${value.slice(-2)}</small></span>`
 }
 
+const chronometer = byId('chronometer')
+const hydration = byId('hydration')
+function text(id: string, value: string) {
+  const node = byId(id)
+  if (node.textContent !== value) node.textContent = value
+}
+
 let level: SVGPathElement
 function selectGauge(index: number) {
   if (water.dataset.style === String(index)) return
@@ -82,13 +90,7 @@ function selectGauge(index: number) {
   level = water.querySelector<SVGPathElement>('.level')!
 }
 
-export function hud(
-  life: Survival,
-  player: Player,
-  hasThermometer: boolean,
-  motion: number,
-  sunUp: boolean,
-) {
+export function hud(life: Survival, player: Player, gear: Equipment, motion: number) {
   const { time, water: fill, critical } = life
   const tilt =
     motion * (Math.sin(time * 2.4) * 0.48 + Math.sin(player.phase * Math.PI) * player.strideWeight * 1.7)
@@ -98,8 +100,21 @@ export function hud(
   water.setAttribute('aria-valuenow', String(Math.round(100 * fill)))
   level.style.opacity = String(1 - critical * (0.19 + 0.16 * Math.sin(time * 6)))
   fatigue.style.opacity = String(critical * (0.68 + 0.11 * motion * Math.sin(time * 6)))
-  reading.hidden = !hasThermometer
-  if (hasThermometer) display(reading, Number(tempStyle.value), life.air, unit.value, sunUp)
+  reading.hidden = !gear.thermometer
+  if (gear.thermometer) display(reading, Number(tempStyle.value), life.air, unit.value, daylightAt(time))
+  chronometer.hidden = !gear.chronometer
+  if (gear.chronometer) {
+    text('localTime', timeLabel(time))
+    text('horizon', nextHorizon(time))
+  }
+  hydration.hidden = !gear.hydration
+  if (gear.hydration) {
+    const rate = player.free ? 0 : life.rate
+    text('remaining', fill > 0 && fill < 0.001 ? '<0.1%' : (100 * fill).toFixed(1) + '%')
+    text('estimate', hydrationEstimate(fill, rate))
+    text('loss', (rate ? '−' : '') + (rate * 6000).toFixed(2) + '%/min')
+    hydration.classList.toggle('low', fill < 0.15)
+  }
 }
 
 export function refreshHudSettings() {

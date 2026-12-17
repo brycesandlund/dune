@@ -13,9 +13,10 @@ interface Run {
   yaw: number
   pitch: number
   found: string[]
+  explored: number[]
 }
 
-async function request(change?: object): Promise<Run> {
+async function request<T>(change?: object): Promise<T> {
   const response = await fetch(
     '/api/run',
     change
@@ -32,7 +33,8 @@ async function request(change?: object): Promise<Run> {
 }
 
 export async function session() {
-  const run = await request()
+  const run = await request<Run>()
+  let acknowledged = run.explored.length
   let pending: Promise<void> = Promise.resolve()
   let latest = run.seq
   let failed = false
@@ -40,8 +42,25 @@ export async function session() {
     const { x, z, yaw, pitch } = player
     const { time, water } = survival
     const seq = ++latest
-    pending = request({ id: run.id, seq, x, z, yaw, pitch, time, water, found: run.found })
+    // Resend outstanding cells until acknowledged, even on a pagehide save.
+    // If offline for several minutes, prioritize the latest part of the route
+    // so an oversized map can never block a water or death checkpoint.
+    const end = run.explored.length
+    const visits = run.explored.slice(Math.max(acknowledged, end - 512))
+    pending = request<{ seq: number }>({
+      id: run.id,
+      seq,
+      x,
+      z,
+      yaw,
+      pitch,
+      time,
+      water,
+      found: run.found,
+      visits,
+    })
       .then(() => {
+        acknowledged = Math.max(acknowledged, end)
         if (seq === latest) failed = false
       })
       .catch(() => {

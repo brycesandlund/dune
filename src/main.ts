@@ -1,6 +1,8 @@
 import { coordinates, DAY, heavens, PEAK_AIR, Survival, timeLabel } from './cycle.ts'
 import { session } from './session.ts'
-import { reserve } from './sites.ts'
+import { equipment, labels, reserve, type Site } from './sites.ts'
+import { Exploration } from './exploration.ts'
+import { paracompass } from './paracompass.ts'
 import {
   applyHud,
   gallery,
@@ -48,7 +50,9 @@ async function main() {
   const params = new URLSearchParams(location.search)
   let diagnostics = params.has('stream')
   const hudDemo = params.has('hud')
-  const testLink = hudDemo || params.has('seed') || params.has('region')
+  const preview = slider('previewInstruments')
+  preview.checked = params.has('instruments')
+  const testLink = preview.checked || hudDemo || params.has('seed') || params.has('region')
   let account =
     diagnostics || testLink
       ? undefined
@@ -63,6 +67,10 @@ async function main() {
   }
   const savedRun = account?.run
   const found = savedRun?.found ?? []
+  const exploration = new Exploration(savedRun?.explored)
+  const gear = equipment(found)
+  if (hudDemo) gear.thermometer = true
+  const allGear = { thermometer: true, chronometer: true, paracompass: true, hydration: true }
   const life = new Survival()
   if (savedRun) {
     life.calendar = savedRun.calendar
@@ -100,7 +108,8 @@ async function main() {
   let sky = initial
   let checkpoint = life.time
   let jumps = 0
-  let site: string | undefined
+  let site: Site | undefined
+  let map: ReturnType<typeof paracompass> | undefined
   const collect = el('collect')
   function saveRun() {
     const active = account
@@ -111,14 +120,26 @@ async function main() {
     })
   }
   function recover() {
-    if (!playing || player.free || !site || found.includes(site)) return
-    const first = found.length === 0
-    found.push(site)
-    life.water = Math.min(1, life.water + reserve)
+    if (!playing || player.free || !site || found.includes(site.id)) return
+    const { id, item } = site
+    const first = !gear.thermometer
+    found.push(id)
+    if (item) gear[item] = true
+    else {
+      gear.thermometer = true
+      life.water = Math.min(1, life.water + reserve)
+    }
     site = undefined
     collect.hidden = true
     saveRun()
-    message(first ? 'Water recovered  ·  Thermometer found' : 'Water recovered', 3000)
+    message(
+      item
+        ? labels[item] + ' recovered'
+        : first
+          ? 'Water recovered  ·  Thermometer found'
+          : 'Water recovered',
+      3000,
+    )
   }
   collect.onclick = recover
   function describeSand() {
@@ -615,18 +636,32 @@ async function main() {
       )
     }
     if (!waiting) {
-      world.sites.refresh(player.x, player.z, found)
+      world.sites.refresh(player.x, player.z, found, gear)
       site = player.free ? undefined : world.sites.nearby(player)
       collect.hidden = !site
       if (site && playing)
         collect.textContent =
-          (touch ? '' : 'E  ·  ') + (found.length ? 'Recover water' : 'Recover water & thermometer')
+          (touch ? '' : 'E  ·  ') +
+          'Recover ' +
+          (site.item
+            ? labels[site.item].toLowerCase()
+            : gear.thermometer
+              ? 'water'
+              : 'water & thermometer')
       life.sample(sky.solar, world.exposure(player.x, player.z), Math.hypot(player.vx, player.vz))
       if (playing) {
         if (player.free) life.time += activeTime
-        else life.advance(activeTime, jumps)
+        else {
+          exploration.visit(player.x, player.z)
+          life.advance(activeTime, jumps)
+        }
         jumps = 0
-        hud(life, player, hudDemo || found.length > 0, range('motion') / 100, sky.sunUp)
+        const visible = !account && preview.checked ? allGear : gear
+        hud(life, player, visible, range('motion') / 100)
+        if (visible.paracompass) {
+          map ??= paracompass(terrain, exploration)
+          map(player.x, player.z, player.yaw, world.sites.flags)
+        } else if (map) el('paracompass').hidden = true
         if (life.dead) pause()
         else if (life.time - checkpoint >= 5) saveRun()
       }

@@ -21,7 +21,7 @@ Open the local URL printed by Vite. Choose **Enter desert** to start the soundsc
 | Space | Jump |
 | C | Crouch |
 | Esc | Pause and release the mouse |
-| E | Recover water and a thermometer at a survey post |
+| E | Recover supplies or an instrument at a flagged post |
 | F | Toggle free camera in test worlds |
 | Space / C | Rise / descend in free camera |
 | P | Download a PNG at the current internal resolution |
@@ -45,7 +45,17 @@ Starting at sunrise, a full reservoir lasts about 25–26 minutes of steady walk
 
 Orange flags mark survey posts. Each post gives up to 35 percentage points of water once per run. The first also grants a thermometer. Once acquired, it shows air temperature above the water gauge. Fahrenheit is the default. Use **Settings → Temperature** for Celsius. Depleted posts stay in place with the beacon off and flag removed.
 
-The normal URL uses a same-origin anonymous session. Both Vite dev and preview mount `/api/run` and store the latest run in SQLite at `~/.sirocco-runs.sqlite` by default. Set `ERG_DB` to override the path. The HttpOnly cookie identifies the session. Restoring a copy of the cookie retrieves the latest state, including death. Losing the cookie loses access. The client checkpoints every five active seconds, on pickup and on pause. A crash or lost connection can lose unsaved progress. Use one tab per run. Position, view, water, world seed, local time, lunar date and used posts persist. Motion and footprints reset on reload.
+Look for double-striped flags roughly 55–86 m beyond the first orange post. Each holds a different instrument. Their locations vary by run, and you can collect them in any order. Other districts offer a second chance to find missing gear. Walk up and press **E** or tap the prompt. Only orange posts replenish water.
+
+| Flag | Instrument | What it shows |
+| --- | --- | --- |
+| Gold | Chronometer | Local 24-hour time above the temperature, plus the next sunset (18:00) or sunrise (06:00). |
+| Teal | Paracompass | A north-up terrain map spanning 180 m, with your position and heading at the center. Black areas are unexplored. Colored diamonds mark unclaimed flags on revealed ground. |
+| Blue | Hydration monitor | Water percentage, estimated play time left at the current loss rate, and percentage points lost per real minute. Changes in exertion, shade and temperature affect the estimate. |
+
+On foot, you reveal roughly 50 m around your route, including travel before you find the paracompass. Free flight does not reveal terrain. Starting a new run clears all instruments and exploration.
+
+The normal URL uses a same-origin anonymous session. Both Vite dev and preview mount `/api/run` and store the latest run in SQLite at `~/.sirocco-runs.sqlite` by default. Set `ERG_DB` to override the path. The HttpOnly cookie identifies the session. Restoring a copy of the cookie retrieves the latest state, including death. Losing the cookie loses access. The client checkpoints every five active seconds, on pickup and on pause. A crash or lost connection can lose unsaved progress. Use one tab per run. Position, view, water, world seed, local time, lunar date, used posts, instruments and explored terrain persist. Motion and footprints reset on reload.
 
 The server rejects stale checkpoints, unauthorized water increases and writes to retired runs. Movement and survival are still simulated by the client. This is a local prototype, not a cheat-proof multiplayer service. Hosting the static files alone only supports unsaved test worlds. A deployment needs the same-origin API and persistent storage.
 
@@ -54,6 +64,8 @@ Use **Settings → Customize HUD** to compare sizes and outline weights for the 
 ## Test worlds
 
 Choose **Enable diagnostics** on the start screen or press **Esc** and choose it while playing. You can inspect the current spot, fly with **F**, and change the time in **Settings**. Test progress stays separate from your saved run. Choose **Disable diagnostics** to reload your last checkpoint. In a test world opened with a region, seed or HUD link, the button toggles the overlay in place.
+
+In an unsaved world, choose **Settings → Preview instruments** or [try the full HUD](http://localhost:5173/?instruments&hour=16.8&water=57). Previewing does not claim any items or alter your saved run.
 
 Adding `?stream`, `?seed=7109` or a region opens an isolated, unsaved world. These worlds enable free flight, **Return to start** and a time slider in Settings. Add `&hour=0&calendar=4` for a two-moon midnight or `&water=4` for dehydration. Hours use a 24-hour dial and calendar is the starting orbital day. The stream overlay includes air temperature, direct exposure, water use per minute and the illuminated percentage of each moon. Free flight suspends water loss.
 

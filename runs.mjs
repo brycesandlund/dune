@@ -1,7 +1,8 @@
 import { openRidge } from './src/terrain.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, randomInt } from 'node:crypto'
-import { station, reserve } from './src/sites.ts'
+import { validVisit } from './src/exploration.ts'
+import { district, equipment, station, reserve } from './src/sites.ts'
 import { START } from './src/cycle.ts'
 
 const token = () => randomBytes(24).toString('hex')
@@ -24,6 +25,7 @@ const fresh = () => ({
   yaw: 0.04,
   pitch: -0.19,
   found: [],
+  explored: [],
 })
 
 // Each anonymous key addresses only the latest state. A retired run ID
@@ -36,13 +38,14 @@ export function runStore(path) {
   function update(session, change) {
     const row = read.get(session)
     let run = row ? JSON.parse(row.state) : fresh()
+    run.explored ??= []
     if (change) {
       if (!row || change.id !== run.id) return null
       if (change.restart) {
         if (run.water !== 0) return null
         run = fresh()
       } else {
-        const { seq, x, z, yaw, pitch, time, water, found } = change
+        const { seq, x, z, yaw, pitch, time, water, found, visits = [] } = change
         if (
           !Number.isSafeInteger(seq) ||
           seq <= run.seq ||
@@ -55,6 +58,8 @@ export function runStore(path) {
           time > 1e9 ||
           water < 0 ||
           water > 1 ||
+          !Array.isArray(visits) ||
+          visits.length > 512 ||
           !Array.isArray(found) ||
           found.length < run.found.length ||
           found.length > run.found.length + 1 ||
@@ -63,19 +68,29 @@ export function runStore(path) {
           return null
         let extra = 0
         if (found.length > run.found.length) {
-          const i = Math.round(x / 440),
-            j = Math.round(z / 440),
-            key = i + ',' + j
-          const site = station(run.seed, i, j)
+          const site = district(run.seed, Math.round(x / 440), Math.round(z / 440)).find(
+            ({ id }) => id === found.at(-1),
+          )
           if (
-            found.at(-1) !== key ||
-            run.found.includes(key) ||
+            !site ||
+            run.found.includes(site.id) ||
+            (site.item && equipment(run.found)[site.item]) ||
             Math.hypot(x - site.x, z - site.z) > 3.5
           )
             return null
-          extra = reserve
+          if (!site.item) extra = reserve
         }
         if (water > run.water + extra) return null
+        // Overlapping keepalive requests may repeat unacknowledged cells.
+        if (visits.length) {
+          const known = new Set(run.explored)
+          for (const key of visits) {
+            if (known.has(key)) continue
+            if (!validVisit(key, x, z, time - run.time)) return null
+            known.add(key)
+          }
+          run.explored = [...known]
+        }
         Object.assign(run, { seq, x, z, yaw, pitch, time, water, found })
       }
     }
@@ -120,7 +135,8 @@ export function api(store) {
             '; Max-Age=31536000; Path=/api; HttpOnly; SameSite=Strict' +
             (req.socket.encrypted ? '; Secure' : ''),
         )
-      res.end(JSON.stringify(state))
+      // A checkpoint acknowledges the delta. Only a load needs the whole map.
+      res.end(JSON.stringify(change && !change.restart ? { seq: state.seq } : state))
     } catch (error) {
       if (error instanceof SyntaxError) return fail(400)
       console.error(error)
