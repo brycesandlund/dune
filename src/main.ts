@@ -783,7 +783,6 @@ async function main() {
       charge && (!worm.caught || playing) ? wormView(charge, terrain, player, engulfed) : undefined
     world.worms.update(view)
     audio.update(dt, wind, player, gust, sky.night, life.stress, life.critical)
-    audio.quake(view, worm.state.pressure, engulfed)
     const camera = world.camera
     const breathing = ((0.008 + 0.009 * player.sprint) * Math.sin(clock * 1.43) * range('motion')) / 100
     camera.position.set(player.x, player.y + player.eye + player.bob + breathing, player.z)
@@ -801,6 +800,7 @@ async function main() {
       camera.position.z -= Math.cos(bearing) * 190
       camera.position.y += 200
     } else if (view && !player.free) wormCamera(camera, view, range('motion') / 100, engulfed)
+    audio.quake(view, worm.state.pressure, engulfed, camera)
     world.tracks.setWake(view, camera.position)
     if (playing && worm.caught)
       blackout.style.opacity = String(clamp((engulfed - (charge?.below ? 1.56 : 0.38)) / 0.68))

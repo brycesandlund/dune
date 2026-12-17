@@ -1,6 +1,38 @@
 import { clamp, smooth } from './geography.ts'
 import type { WormView } from './worm.ts'
 
+export interface Listener {
+  position: { x: number; y: number; z: number }
+  rotation: { x: number; y: number }
+}
+
+// Local right, forward and up use Babylon's left-handed camera convention.
+// A buried head radiates from the sand above it. As the jaw rises, the
+// acoustic centre follows it up. Inside the mouth the sound surrounds us.
+export function wormSource(view: WormView, listener: Listener) {
+  const {
+    position,
+    rotation: { x: pitch, y: yaw },
+  } = listener
+  const x = view.x - position.x
+  const y = Math.max(view.height, view.y) - position.y
+  const z = view.z - position.z
+  const distance = Math.hypot(x, y, z)
+  const span = Math.max(distance, 0.85 * view.r)
+  const right = (x * Math.cos(yaw) - z * Math.sin(yaw)) / span
+  const forward = x * Math.sin(yaw) + z * Math.cos(yaw)
+  const facing = (forward * Math.cos(pitch) - y * Math.sin(pitch)) / span
+  const away = clamp(0.5 * (distance / span - facing))
+  const pan = right * (0.79 - 0.16 * clamp(view.r / span))
+  // Large sources carry farther. The stereo panner folds both channels
+  // towards one ear at the sides, so compensate for the summed bass.
+  const range = distance / (90 + 3.8 * view.r)
+  const carry = (1 + range ** 1.22) ** -0.36
+  const gain = (carry * (1 - 0.68 * away)) / Math.sqrt(1 + Math.abs(pan))
+  const cutoff = 680 + (15400 * (1 - away) ** 2) / (1 + 1.6 * range)
+  return { distance, pan, gain, cutoff }
+}
+
 // Timed against simulation time so the pulse, rupture and impact stay
 // together through pauses. A pressure wave has a sharp attack and a
 // softer second arrival from surrounding dunes.
@@ -13,12 +45,17 @@ function boom(phase: number) {
   )
 }
 
-export function wormSound(view: WormView | undefined, warning: number, engulfed: number, clock: number) {
+export function wormSound(
+  view: WormView | undefined,
+  warning: number,
+  engulfed: number,
+  clock: number,
+  range = view?.range ?? 900,
+) {
   const age = view?.age ?? clock
   const mass = clamp(((view?.r ?? 19) - 9) / 66)
   const lift = view?.lift ?? 0
   const burrow = view?.radial ?? false
-  const range = view?.range ?? 900
   const gap = Math.max(0, range - (view?.r ?? 0))
   // Ground conduction starts well outside the last run. Keep the deep
   // pressure audible between pulses, then bring the cracking bed forward.
@@ -43,11 +80,11 @@ export function wormSound(view: WormView | undefined, warning: number, engulfed:
   const crack = (view?.impact ?? 0) * treble
   const rolling = burrow ? 0.58 + 0.42 * smooth(clamp(1 + (view?.elapsed ?? 0) / 8)) : 1
   const volume =
-    fade *
-    (view
-      ? view.fade * rolling * (0.16 + 0.14 * mass + 0.46 * approach + 0.24 * close)
-      : 0.095 * warning)
+    fade * (view ? view.fade * rolling * (0.16 + 0.14 * mass + 0.46 * approach + 0.24 * close) : 0)
   const windGain = 1 - 0.84 * smooth(clamp(volume / 0.64))
+  // Before a creature has a location, pressure is a quiet vibration of
+  // the bed alone. No calls or impacts until the actual encounter.
+  const bed = view ? 0 : warning * 0.095 * fade
   const under = volume * (burrow ? 1 : 0)
   const rock = volume * (0.41 + surge * 1.8 + fractures * 0.74 + pulse ** 4 * 0.48)
   // Long pressure groans pass through the low rolling sound, with
@@ -65,17 +102,18 @@ export function wormSound(view: WormView | undefined, warning: number, engulfed:
   const air = treble * (0.12 * volume + 0.52 * roar + 0.42 * under)
   // The two shoulders shed material at different times. Bring them
   // around the listener as the moving front fills the field of view.
-  const spread = clamp(((view?.r ?? 0) * 4.8) / Math.max(1, range))
+  const spread = clamp(((view?.r ?? 0) * 1.85) / Math.max(1, range))
   const flanks = volume * treble * (0.29 + 0.76 * approach + 0.76 * lift + 0.53 * roll)
   const noise = [
     rock * 2.54 + 2.9 * volume * roll + crush * 2.65 + 1.36 * crack,
     volume * 1.16 + rock * 1.15 + roar * 0.82 + 1.25 * crack,
     grit * (air + 0.95 * crack + rock * 0.48 * treble),
-    grit * (0.22 * air + 0.19 * crack),
-    3.03 * pressure + rock * 0.96,
+    grit * (0.22 * air + 0.19 * crack + 0.14 * roar * close * treble),
+    3.03 * pressure + rock * 0.96 + bed * 4,
     treble * (1.44 * rock + 1.62 * fractures * approach * volume + 0.52 * crack),
-    treble * (0.078 * roar + 0.053 * under + 0.14 * volume * close * fractures),
-    swell * 3.68 + under * 0.61 * surge + 1.36 * pressure,
+    treble *
+      (0.078 * roar + 0.053 * under + 0.14 * volume * close * fractures + 0.062 * roar * close * grit),
+    swell * 3.68 + under * 0.61 * surge + 1.36 * pressure + bed * 1.6,
     volume * 3.1 * boom(beat - 0.12),
     flanks * (0.84 + 0.42 * Math.sin(2.17 * t + 0.96 * Math.sin(t * 2.6))),
     flanks * (0.84 + 0.42 * Math.cos(2.41 * t + 0.89 * Math.sin(t * 1.4))),

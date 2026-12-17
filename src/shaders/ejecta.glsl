@@ -35,6 +35,24 @@ vec4 fallingSand(vec2 change){
 }
 void main(){
   vec2 change=fwidth(local);
+  if(plume.z>3.5){
+    float d=length(point-eye);
+    float alpha=plume.y*smoothstep(.08,.42,d/maw.w);
+    if(alpha<.005)discard;
+    float ridge=skyNoise(local*vec2(.66,.44));
+    float ropes=skyNoise(local*vec2(4.,.8)+ridge*.85);
+    float trail=skyNoise(local*vec2(12.,2.4)+ropes*1.75);
+    float grit=skyNoise(local*vec2(37.,13.)+trail*2.);
+    float density=.32*ridge+.26*ropes+.26*trail+.16*grit;
+    alpha*=smoothstep(.395,.715,density-.12*plume.w);
+    float h=(point.y-maw.y)/maw.w;
+    float beam=(1.-.82*dustShade(point))*smoothstep(-.53,1.12,h);
+    float light=.21+.56*beam*skyLight.z+.58*(density-.5)+.32*(grit-.5);
+    vec3 sand=vec3(.88,.582,.354)*light;
+    vec3 col=mix(surfaceLight(sand),air(normalize(point-eye)),1.-exp(-d*.001));
+    gl_FragColor=vec4(finish(col),alpha);
+    return;
+  }
   if(plume.z>2.5){
     gl_FragColor=fallingSand(change);
     return;
@@ -82,6 +100,10 @@ void main(){
     dust*=.83+.29*swirl+.13*(fine-.5);
     dust+=vec3(.129,.097,.062)*shade*skyLight.z;
     mist=mix(.0011,.00043,smoothstep(360.,1200.,length(point-eye)));
+  }
+  if(plume.z>1.5 && eruption.z<.5){
+    // Sunlight catches broken rivulets spilling over the crown.
+    dust+=vec3(.22,.15,.085)*skyLight.z*sat((point.y-maw.y)/maw.w);
   }
   if(density*plume.y<.002)discard;
   float fog=1.-exp(-length(point-eye)*mist);

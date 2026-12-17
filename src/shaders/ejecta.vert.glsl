@@ -91,6 +91,32 @@ void castSand(bool grains){
   }
   gl_Position=worldViewProjection*vec4(point,1.);
 }
+// A porous sheet spilling down from the upper lip. Neighbouring streams
+// leave together, then accelerate and separate as they fall.
+void shedSand(){
+  float r=maw.w, side=position.z, u=position.y;
+  float t=course.z*sqrt(19./r);
+  float a=position.x*1.89;
+  float start=t-1.85*u;
+  float f=sin(a*11.+side*7.+start*.83)+.54*cos(a*23.-start*2.3)+.28*sin(a*53.+start*.94);
+  float launch=.885+.024*f;
+  float radius=launch-.22*u*u;
+  float lateral=radius*sin(a)+.049*sin(a*5.+start)*u;
+  float y=radius*cos(a)-u*u*(.92+.18*f)+.028*sin(a*13.+t);
+  float ahead=.008+u*(.33+.053*f)-.14*u*u;
+  vec2 axis=course.xy;
+  vec2 xz=axis*ahead+side*vec2(-axis.y,axis.x)*lateral;
+  xz.x+=wind*.058*u*u;
+  point=maw.xyz+r*vec3(xz.x,y,xz.y);
+  float opacity=eruption.y*smoothstep(.23,.85,course.w);
+  opacity*=smoothstep(.04,.21,u)*(1.-smoothstep(.28,.89,u));
+  opacity*=smoothstep(0.,.07,a)*(1.-smoothstep(1.45,1.89,a));
+  opacity*=.22+.68*smoothstep(-.73,1.27,f);
+  local=vec2(a*side*14.,start*4.);
+  plume=vec4(f,opacity,4.,u);
+  gl_Position=worldViewProjection*vec4(point,1.);
+}
+
 void placeSand(){
   float r=maw.w, t=course.z*sqrt(19./r), surf=course.w;
   vec2 axis=course.xy, across=vec2(-axis.y,axis.x);
@@ -101,7 +127,8 @@ void placeSand(){
       gl_Position=vec4(2.,2.,2.,1.);
       return;
     }
-    castSand(color.w>4.5);
+    if(color.w>6.5)shedSand();
+    else castSand(color.w>4.5);
     return;
   }
   bool sheet=color.w==3.;
@@ -163,13 +190,14 @@ void placeSand(){
       height=.058+.16*color.z+.21*surf-.97*cycle*cycle;
       opacity=sin(3.14159*cycle)*.56*smoothstep(-3.5,-1.7,eruption.w);
     }else{
-      size*=.71;
-      float a=(color.x-.5)*3.78;
-      offset=across*(.96*sin(a)+.17*(color.z-.5))+axis*(.05+.25*cycle);
-      height=(maw.y-eruption.x)/r+.98*cos(a)+.09*color.y-1.24*cycle*cycle;
-      opacity=sin(3.14159*cycle)*(.45-.24*surf)*smoothstep(.12,.61,surf);
+      size*=.85;
+      float a=(color.x-.5)*4.2;
+      float spill=sin(a*9.+t*.92)+.67*sin(a*17.-t*1.5)+.32*cos(a*33.+t*2.7);
+      offset=across*((.98-.22*cycle*cycle)*sin(a)+.13*(color.z-.5))+axis*(.11+.24*cycle);
+      height=(maw.y-eruption.x)/r+.98*cos(a)+.09*color.y-.91*cycle*cycle;
+      opacity=sin(3.14159*cycle)*(.21+.37*smoothstep(-.36,1.35,spill))*smoothstep(.12,.61,surf);
       // Leave sand cascading off the crown while the head sinks back.
-      offset+=launch(cycle*.54).xy*.5;
+      offset+=launch(cycle*.54).xy*.31;
     }
   }
   if(fine){
@@ -184,13 +212,13 @@ void placeSand(){
   // Resolve the last few metres into short, independent bursts of grit.
   // Tile launch sites in world space. The grains follow ballistic arcs
   // even when the wind is still or the player runs across the wake.
-  if(color.w==2. && seed<.32){
+  if(fine && seed<(eruption.z>.5?.32:.43)){
     float flight=.39+1.24*color.z;
     float u=fract(course.z/flight+position.z*9.);
     vec2 launch=mod(color.xy*16.-eye.xz+8.,16.)-8.;
     vec2 q=(eye.xz+launch-maw.xz)/r;
     float aft=clamp(-dot(q,axis),0.,2.8);
-    float close=1.-smoothstep(1.3,2.15,length(q+axis*aft));
+    float close=1.-smoothstep(1.4,2.56,length(q+axis*aft));
     vec2 thrust=axis*.46+across*sign(dot(q,across));
     if(eruption.z>.5){
       close=(1.-smoothstep(1.,1.43,length(q)))*smoothstep(-6.,-1.6,eruption.w);
@@ -203,6 +231,7 @@ void placeSand(){
     float visibility=smoothstep(.45,1.7,near)*(1.-smoothstep(4.2,7.,length(launch)));
     float alpha=close*visibility*eruption.y*.69*4.*u*(1.-u);
     float radius=(.002+.012*color.x*color.x)*step(.003,alpha);
+    if(eruption.z<.5)radius*=1.26;
     vec3 right=normalize(cross(vec3(0.,1.,0.),eye-origin+vec3(.0001)));
     point=origin+radius*(right*position.x+vec3(0.,position.y*(1.+abs(2.*u-1.)),0.));
     local=position.xy;

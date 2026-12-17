@@ -152,25 +152,25 @@ export function ejecta() {
   particles(0, 215) // drifting dust on a vertical strike
   particles(1, 325) // bow wave on a vertical strike
   particles(3, 440) // rim
-  // One axis follows the flank, the other follows elapsed flight time.
-  // Separate layers leave the sand at different angles and speeds.
-  const steps = 72,
-    lanes = 36
-  for (const side of [-1, 1]) {
-    for (let layer = 0; layer < 5; layer++) {
-      for (let j = 0; j <= steps; j++) {
-        for (let i = 0; i <= lanes; i++) {
-          const k = mesh.positions.length / 3
-          mesh.positions.push(i / lanes, j / steps, side)
-          mesh.colors.push(layer / 4, 0, 0, 4)
-          if (i && j) {
-            const prev = k - lanes - 1
-            mesh.indices.push(prev - 1, prev, k, k, k - 1, prev - 1)
-          }
+  // One axis follows the launch edge and the other follows time of flight.
+  function sheet(kind: number, side: number, layer: number, steps: number, lanes: number) {
+    for (let j = 0; j <= steps; j++) {
+      for (let i = 0; i <= lanes; i++) {
+        const k = mesh.positions.length / 3
+        mesh.positions.push(i / lanes, j / steps, side)
+        mesh.colors.push(layer, 0, 0, kind)
+        if (i && j) {
+          const prev = k - lanes - 1
+          mesh.indices.push(prev - 1, prev, k, k, k - 1, prev - 1)
         }
       }
     }
   }
+  for (const side of [-1, 1]) {
+    for (let layer = 0; layer < 5; layer++) sheet(4, side, layer / 4, 72, 36)
+  }
+  // Loose sand slipping off the crown and down the shoulders.
+  for (const side of [-1, 1]) sheet(7, side, 0, 28, 80)
   particles(6, 680) // fine sand stripped off the rolling sheets
   particles(5, 18000) // spray breaking free
   particles(2, 4670) // grit and grains at the eye

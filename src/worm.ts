@@ -351,7 +351,6 @@ export function wormView(w: Charge, ground: Ground, p: Traveller, engulfed = 0) 
   const x = w.x + (radial ? dx * w.remaining : 0)
   const z = w.z + (radial ? dz * w.remaining : 0)
   const range = Math.hypot(x - p.x, z - p.z)
-  const pan = (Math.cos(p.yaw) * (x - p.x) - Math.sin(p.yaw) * (z - p.z)) / Math.max(1, range)
   const surge = lift * (1 - ramp((near - 0.28) / 0.29))
   const plunge = lift * ramp((near - 0.34) / 0.22) * (1 - ramp((near - 0.56) / 0.4))
   const height = radial
@@ -380,7 +379,6 @@ export function wormView(w: Charge, ground: Ground, p: Traveller, engulfed = 0) 
     lift,
     fade,
     range,
-    pan,
     shake,
     height,
     impact,

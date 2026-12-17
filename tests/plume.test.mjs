@@ -33,7 +33,19 @@ test('suspended sand shadows only the rays behind it, including overhead light',
 const sun = { x: 0, y: 1, z: 0 }
 const eye = { x: 0, y: 5, z: 0 }
 const flat = { sample: () => 0 }
-const view = { age: 30, x: 0, z: 600, r: 75, height: 0, dx: 0, dz: -1, lift: 0, impact: 0, fade: 1 }
+const view = {
+  age: 30,
+  near: 0.72,
+  x: 0,
+  z: 600,
+  r: 75,
+  height: 0,
+  dx: 0,
+  dz: -1,
+  lift: 0,
+  impact: 0,
+  fade: 1,
+}
 const wake = new Wake()
 for (let age = 10; age < 30; age += 0.25) wake.sample({ ...view, age, z: view.z + (30 - age) * 28 })
 const trail = wake.sample(view)
@@ -77,4 +89,34 @@ test('plume stays finite through close passes and clears both dust and shade aft
     assert.ok(plume.light.volume.every((v) => v === 0))
     for (let i = 3; i < plume.colors.length; i += 4) assert.equal(plume.colors[i], 0)
   }
+})
+
+test('the low burst enters ahead of the lip during a breach and clears after it passes', () => {
+  const plume = new Plume()
+  const bed = { sample: () => 0 }
+  const clouds = (lift) => {
+    plume.update({ ...view, lift }, trail, bed, sun, { x: 0, y: 5, z: 495 }, 0.8, 0.9)
+    const seeds = new Set()
+    for (let i = 0; i < plume.positions.length; i += 12) {
+      const k = (i / 12) * 16
+      const y = plume.positions[i + 1],
+        z = plume.positions[i + 2]
+      if (plume.colors[k + 3] > 0.04 && z < view.z && y < view.r * 0.36) seeds.add(plume.colors[k])
+    }
+    return seeds
+  }
+  const before = clouds(0)
+  const raised = clouds(1)
+  assert.ok([...raised].filter((seed) => !before.has(seed)).length > 60)
+  assert.deepEqual(clouds(0), before)
+})
+
+test('a flyover keeps the same physical charge and shadow as a view from the sand', () => {
+  const low = new Plume(),
+    high = new Plume()
+  const head = { ...view, lift: 1, impact: 0.65 }
+  low.update(head, trail, flat, sun, { x: 0, y: 2, z: 490 }, 1, 0.8)
+  high.update(head, trail, flat, sun, { x: 0, y: 205, z: 315 }, 1, 0.8)
+  assert.deepEqual(locations(low), locations(high))
+  assert.deepEqual(low.light.volume, high.light.volume)
 })

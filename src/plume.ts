@@ -70,7 +70,8 @@ export class DustLight {
 const ambientCount = 840,
   burstCount = 21,
   fanSize = 14
-const count = ambientCount + burstCount * fanSize
+const sprayStart = ambientCount + burstCount * fanSize
+const count = sprayStart + 168
 const ramp = (v: number) => smooth(clamp(v))
 export class Plume {
   readonly light = new DustLight()
@@ -82,15 +83,36 @@ export class Plume {
   }))
   private cells = Array.from({ length: count }, (_, i) => {
     const dice = this.dice
+    const burst =
+      i >= ambientCount && i < sprayStart
+        ? this.bursts[Math.floor((i - ambientCount) / fanSize)]
+        : undefined
+    const seed = dice(),
+      phase = dice(),
+      a = dice(),
+      b = dice(),
+      c = dice(),
+      d = dice()
+    const high = i < 240,
+      low = i >= 560,
+      spray = i >= sprayStart
+    let lifetime = 3.9 + 3.4 * c
+    if (spray) lifetime = 0.74 + 0.91 * c
+    else if (burst) lifetime = 3.42 + burst.span * 1.38
+    else if (high) lifetime = 10 + 5.7 * c
+    else if (low) lifetime = 1.4 + 1.85 * c
     return {
-      band: i < 240 ? 0 : i < 560 ? 1 : 2,
-      burst: i >= ambientCount ? this.bursts[Math.floor((i - ambientCount) / fanSize)] : undefined,
-      seed: dice(),
-      phase: dice(),
-      a: dice(),
-      b: dice(),
-      c: dice(),
-      d: dice(),
+      high,
+      low,
+      spray,
+      burst,
+      lifetime,
+      seed,
+      phase,
+      a,
+      b,
+      c,
+      d,
       x: 0,
       y: 0,
       z: 0,
@@ -132,13 +154,17 @@ export class Plume {
     // Keep the full shadow volume and conserve the mean optical depth.
     const distance = Math.hypot(x - eye.x, height - eye.y, z - eye.z)
     const near = ramp((5.2 - distance / r) / 3.4)
+    // The charge controls the physical spray. Flying the camera around
+    // it should only change the visible level of detail.
+    const advance = ramp((view.near - 0.04) / 0.76)
+    const breach = view.lift * (0.5 + 0.5 * advance + 0.21 * view.impact)
     for (const p of this.cells) {
-      const { a, b, c, d, phase, band, burst } = p
-      const high = band === 0,
-        low = band === 2
-      const life =
-        (burst ? 3.42 + burst.span * 1.38 : high ? 10 + 5.7 * c : low ? 1.4 + 1.85 * c : 3.9 + 3.4 * c) *
-        (0.36 + 0.64 * scale)
+      const { a, b, c, d, phase, high, low, spray, burst } = p
+      if (spray && view.lift === 0) {
+        p.opacity = 0
+        continue
+      }
+      const life = p.lifetime * (0.36 + 0.64 * scale)
       const u = ((burst ? burst.phase + 0.041 * a : phase) + age / life) % 1
       const seconds = u * life
       const emitted = (age - seconds) / scale
@@ -162,7 +188,18 @@ export class Plume {
       const curl = Math.sin(5 * u + 6 * span + side * 2 + emitted * 0.73)
       const drift = wind * (0.91 + 0.28 * Math.sin(emitted * 0.64) + 0.09 * gust)
       let lateral: number, forward: number, alt: number
-      if (burst) {
+      if (spray) {
+        // The leading edge scours the bed. Sand races just ahead
+        // of the jaw, rolls over the low ridge and settles quickly.
+        const roll =
+          (0.55 + 0.45 * Math.sin(span * 14 + side * 2.1 + emitted * 4)) * (0.66 + 0.34 * power)
+        lateral = side * (span * 1.14 + u * (0.06 + 0.33 * b))
+        forward = 0.2 + 0.86 * d - 0.21 * span + u * (0.14 + 0.54 * b)
+        alt = 0.018 + lift * (0.026 + 0.15 * b * roll)
+        p.size = (0.045 + 0.094 * c) * (0.58 + 0.72 * u)
+        p.opacity = view.lift * (0.25 + 0.93 * roll) * (1 - ramp((view.near - 0.89) / 0.08))
+        p.stretch = 0.62 + 0.52 * b
+      } else if (burst) {
         // Clusters of heavier sand break through the advancing crust.
         // Their common launch angle opens into a fan under gravity.
         const angle = Math.abs(2 * burst.angle - 1)
@@ -191,7 +228,13 @@ export class Plume {
         const angle = span * 1.88
         lateral = side * Math.sin(angle) * (1.05 + u * (0.57 + 1.17 * d))
         forward = Math.cos(angle) * (0.76 + u * (0.48 + 0.62 * d)) + 0.24 * curl
-        alt = 0.052 + lift * (0.085 + 0.15 * b + 0.42 * power * power) + 0.05 * curl
+        // The lower jaw pushes a new bank of loose sand ahead of it.
+        // Fast rolls overtake the low dust and fall back across the teeth.
+        forward += breach * (0.15 + 0.35 * d) * lift
+        alt =
+          0.052 +
+          lift * (0.085 + 0.15 * b + 0.42 * power * power + breach * (0.055 + 0.116 * power)) +
+          0.05 * curl
         p.size = (0.14 + 0.25 * d) * (0.79 + 0.57 * u)
         p.opacity = (0.18 + 0.62 * power) * (0.64 + 0.55 * c)
         p.stretch = 0.53 + 0.59 * b
@@ -205,7 +248,7 @@ export class Plume {
         p.opacity = 0.11 + 0.65 * power
         p.stretch = 0.91 + 0.69 * c
       }
-      const carried = burst ? 0.73 : low ? 0.48 : 1
+      const carried = spray ? 0.35 : burst ? 0.73 : low ? 0.48 : 1
       p.x = sx * carried - dz * lateral + dx * forward + drift * u * u * (high ? 4.4 : low ? 0.17 : 0.51)
       p.z = sz * carried + dx * lateral + dz * forward
       const floor = ground.sample(x + r * p.x, z + r * p.z)
@@ -216,9 +259,15 @@ export class Plume {
       const cross = p.z * dx - p.x * dz
       const along = p.x * dx + p.z * dz
       const swell = clamp(1 - (cross * 0.54) ** 2) * clamp(1 - (along * 0.65) ** 2)
-      if (!high) {
+      if (spray) {
+        // Follow the narrow moving lip, which lies above the static terrain.
+        const bow = Math.hypot(0.61 * cross, 0.86 * along)
+        p.y += 0.068 * clamp(1 - ((bow - 0.85) * 3.1) ** 2) ** 2 + 0.08 * span ** 3
+      } else if (!high) {
         p.y += (0.57 * (1 - view.lift) * swell * swell + 0.052) * (1 - u * u)
-        p.opacity *= 1 - view.lift * 0.84 * ramp((1.31 - Math.abs(cross)) / 0.87)
+        const center = ramp((1.31 - Math.abs(cross)) / 0.87)
+        p.opacity *= 1 - view.lift * (low ? 0.71 - 0.19 * advance : 0.78) * center
+        p.opacity *= 1 + breach * (low ? 0.59 : 0.16)
       }
       p.age = u
       p.skew = side * (0.24 + 0.49 * curl) + 0.25 * drift * u
@@ -230,8 +279,14 @@ export class Plume {
       p.depth = dist
       const q = this.light.project(p)
       this.light.deposit(q.u, q.v, q.w, p.size, p.opacity)
-      const keep = 1 - near * (burst ? 0.38 : 0.66)
-      p.opacity *= (ramp((dist / r - 0.06) / 0.62) * ramp((keep - p.seed + 0.07) / 0.14)) / keep
+      const keep = 1 - near * (spray ? 0.1 : burst ? 0.38 : low ? 0.54 : 0.66)
+      // Keep loose sand at eye level as the front reaches the viewer.
+      const clearance = spray
+        ? ramp((dist - 0.38) / (1 + r * 0.083))
+        : low
+          ? ramp((dist - 0.6) / (2 + 0.29 * r))
+          : ramp((dist / r - 0.06) / 0.62)
+      p.opacity *= (clearance * ramp((keep - p.seed + 0.07) / 0.14)) / keep
     }
     this.light.integrate()
     this.cells.sort((a, b) => b.depth - a.depth)

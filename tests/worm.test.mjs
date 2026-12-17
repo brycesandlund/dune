@@ -5,7 +5,7 @@ import { Terrain } from '../src/terrain.ts'
 import { nextCenter } from '../src/stream.ts'
 import { Worm, validWorm, disturbance, wormView, encounters } from '../src/worm.ts'
 import { Wake } from '../src/wake.ts'
-import { wormSound } from '../src/wormSound.ts'
+import { wormSound, wormSource } from '../src/wormSound.ts'
 import { carapace, ejecta } from '../src/leviathan.ts'
 
 const sand = { worm: 1, drum: 0, rock: false }
@@ -385,4 +385,50 @@ test('the rolling bass falls after a pulse and the sound widens as the front rea
   assert.ok(onset.spread > at(0.36, 2100).spread)
   const silent = wormSound({ ...view, fade: 0 }, 0, 0, 0)
   assert.ok([...silent.bass, ...silent.noise, silent.voice].every((gain) => gain === 0))
+})
+
+const listener = (yaw, pitch = 0, y = 0) => ({
+  position: { x: 0, y, z: 0 },
+  rotation: { x: pitch, y: yaw },
+})
+
+test('the acoustic bearing follows the camera through a turn, including the radial strike', () => {
+  const { w, p } = setup(7109, 'overlook')
+  for (const radial of [false, true]) {
+    const head = { ...wormView(w, ground, p), x: 0, y: -16, z: 280, radial }
+    const front = wormSource(head, listener(0))
+    const back = wormSource(head, listener(Math.PI))
+    const left = wormSource(head, listener(Math.PI / 2))
+    const right = wormSource(head, listener(-Math.PI / 2))
+    assert.ok(left.pan < -0.6 && right.pan > 0.6)
+    assert.equal(left.gain, right.gain)
+    assert.ok(front.gain > left.gain && left.gain > back.gain)
+    assert.ok(front.gain > back.gain * 2 && front.cutoff > back.cutoff)
+    assert.equal(front.pan, 0)
+    assert.ok(Math.abs(back.pan) < 1e-6)
+  }
+})
+
+test('the listener hears the surface of buried sand, the raised jaw and the approach from above', () => {
+  const { w, p } = setup(7109, 'overlook')
+  const head = { ...wormView(w, ground, p), x: 0, y: -45, z: 0 }
+  const farToNear = [2500, 1200, 600, 280, 100, 30].map((z) => wormSource({ ...head, z }, listener(0)))
+  for (let i = 1; i < farToNear.length; i++) {
+    assert.ok(farToNear[i].gain > farToNear[i - 1].gain)
+    assert.ok(farToNear[i].cutoff > farToNear[i - 1].cutoff)
+  }
+  const down = wormSource(head, listener(0, Math.PI / 2, 200))
+  const up = wormSource(head, listener(0, -Math.PI / 2, 200))
+  assert.equal(down.distance, 200)
+  assert.ok(down.gain > up.gain)
+  assert.equal(wormSource({ ...head, y: 68 }, listener(0, 0, 200)).distance, 132)
+  const inside = wormSource(head, listener(Math.PI / 2))
+  assert.ok(Math.abs(inside.pan) < 1e-6 && inside.gain === 1)
+})
+
+test('pressure alone can stir the ground without projecting a worm call', () => {
+  const warning = wormSound(undefined, 1, 0, 4)
+  assert.equal(warning.voice, 0)
+  assert.ok(warning.bass.every((gain) => gain === 0))
+  assert.ok(warning.noise.some((gain) => gain > 0))
 })

@@ -1,4 +1,4 @@
-import { wormSound } from './wormSound.ts'
+import { type Listener, wormSound, wormSource } from './wormSound.ts'
 import type { WormView } from './worm.ts'
 import type { Player } from './player.ts'
 import { clamp, smooth } from './terrain.ts'
@@ -72,6 +72,9 @@ export class Soundscape {
   private rumbling = false
   private lastView?: WormView
   private tremors: ReturnType<Soundscape['layer']>[] = []
+  private wormBus!: GainNode
+  private wormPan!: StereoPannerNode
+  private wormFilter!: BiquadFilterNode
   private bellow!: OscillatorNode
   private throat!: BiquadFilterNode
   private voice!: GainNode
@@ -205,15 +208,15 @@ export class Soundscape {
     const impact = view.fade * (slam ? 1 : 0.79) * (0.55 + 0.45 * weight)
     if (impact <= 0) return
     for (const [delay, gain, bearing] of [
-      [0, 1, view.pan * 0.29],
-      [0.31 + 0.21 * weight, 0.38, -0.76 + view.pan * 0.23],
-      [0.52 + 0.32 * weight, 0.29, 0.73 + view.pan * 0.23],
+      [0, 1, 0],
+      [0.31 + 0.21 * weight, 0.38, -0.48],
+      [0.52 + 0.32 * weight, 0.29, 0.43],
     ]) {
       const t = ctx.currentTime + delay
       const env = ctx.createGain()
       const pan = ctx.createStereoPanner()
       pan.pan.value = bearing
-      env.connect(pan).connect(this.bus)
+      env.connect(pan).connect(this.wormBus)
       const duration = 1.07 + 1.78 * weight
       env.gain.setValueAtTime(0, t)
       env.gain.linearRampToValueAtTime(impact * gain, t + (delay ? 0.106 : 0.025))
@@ -249,7 +252,7 @@ export class Soundscape {
 
   // The ground conducts the low pulses long before the higher, directional
   // sound of air and gravel escapes. Build this bank only on first use.
-  quake(view: WormView | undefined, pressure: number, engulfed: number) {
+  quake(view: WormView | undefined, pressure: number, engulfed: number, listener: Listener) {
     if (!this.ctx || !this.playing || !this.volume) return
     const ctx = this.ctx,
       t = ctx.currentTime
@@ -260,11 +263,16 @@ export class Soundscape {
     this.rumbling = active
     const prev = this.lastView
     this.lastView = view
-    if (view && prev && view.age > prev.age) {
-      if (prev.lift < 0.33 && view.lift >= 0.33) this.rupture(view, false)
-      if (prev.impact < 0.72 && view.impact >= 0.72) this.rupture(view, true)
-    }
     if (!this.tremors.length) {
+      // Move the entire mix together, including the tails of sounds
+      // already playing when the listener turns or the head passes by.
+      this.wormBus = ctx.createGain()
+      this.wormBus.gain.value = 0
+      this.wormPan = ctx.createStereoPanner()
+      this.wormFilter = ctx.createBiquadFilter()
+      this.wormFilter.type = 'lowpass'
+      this.wormFilter.Q.value = -3
+      this.wormBus.connect(this.wormFilter).connect(this.wormPan).connect(this.bus)
       for (const [hz, q] of [
         [64, 0.85],
         [148, 1.3],
@@ -278,7 +286,7 @@ export class Soundscape {
         [142, 0.84], // rolling shoulders
         [162, 0.92],
       ])
-        this.tremors.push(this.layer(hz, q))
+        this.tremors.push(this.layer(hz, q, this.wormBus))
       // A falling, rough-edged call rides above the sub-bass. Its upper
       // partials keep the breach audible on small speakers.
       this.bellow = ctx.createOscillator()
@@ -291,17 +299,25 @@ export class Soundscape {
       this.throat.Q.value = 3.5
       this.voice = ctx.createGain()
       this.voice.gain.value = 0
-      this.bellow.connect(this.throat).connect(this.voice).connect(this.bus)
+      this.bellow.connect(this.throat).connect(this.voice).connect(this.wormBus)
       this.bellow.start()
       for (const hz of [31, 32, 62, 93, 124, 186, 43, 86]) {
         const osc = ctx.createOscillator(),
           amp = ctx.createGain()
         osc.frequency.value = hz
         amp.gain.value = 0
-        osc.connect(amp).connect(this.bus)
+        osc.connect(amp).connect(this.wormBus)
         osc.start()
         this.rumble.push({ osc, amp })
       }
+    }
+    const source = view && wormSource(view, listener)
+    this.wormBus.gain.setTargetAtTime(source?.gain ?? (active ? 1 : 0), t, 0.033)
+    this.wormPan.pan.setTargetAtTime(source?.pan ?? 0, t, 0.025)
+    this.wormFilter.frequency.setTargetAtTime(source?.cutoff ?? 1600, t, 0.04)
+    if (view && prev && view.age > prev.age) {
+      if (prev.lift < 0.33 && view.lift >= 0.33) this.rupture(view, false)
+      if (prev.impact < 0.72 && view.impact >= 0.72) this.rupture(view, true)
     }
     const {
       windGain,
@@ -319,7 +335,7 @@ export class Soundscape {
       pulse,
       lift,
       moan,
-    } = wormSound(view, warning, engulfed, t)
+    } = wormSound(view, warning, engulfed, t, source?.distance)
     this.windBus.gain.setTargetAtTime(windGain, t, active ? 0.16 : 0.55)
     this.bellow.frequency.setTargetAtTime(call, t, 0.03)
     this.throat.frequency.setTargetAtTime((170 + 140 * crack + 86 * lift + 40 * pulse) * pitch, t, 0.04)
@@ -337,14 +353,11 @@ export class Soundscape {
       137 + 56 * pulse,
       151 + 48 * moan,
     ]
-    const widths = [0.09, 0.36, 0.62, 0.79, 0.02, 0.56, 0.94, 0.26, -0.68]
-    const direction = view?.radial ? 0.32 * Math.sin(view.age * 2.1) : (view?.pan ?? 0)
-    const width = 0.32 + 0.61 * spread
-    const flanks = [direction * (1 - width) - width, direction * (1 - width) + width]
+    const width = (0.1 + 0.81 * spread) * treble
     this.tremors.forEach(({ amp, pan, filter }, i) => {
       amp.gain.setTargetAtTime(noise[i], t, i === 4 ? 0.1 : 0.034)
-      const bearing = i < widths.length ? direction * widths[i] : flanks[i - widths.length]
-      pan.pan.setTargetAtTime(bearing * treble, t, 0.1)
+      // Only the last two layers belong to the separate shoulders.
+      if (i >= 9) pan.pan.setTargetAtTime(i === 9 ? -width : width, t, 0.08)
       filter.frequency.setTargetAtTime(frequencies[i] * pitch, t, 0.059)
     })
     const tones = [
