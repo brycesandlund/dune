@@ -2,36 +2,57 @@ import { clamp, mix, smooth } from './terrain.ts'
 import type { Player } from './player.ts'
 
 // The marker and the shoe share a centre, in metres in the player's frame.
-// One phase unit is a footfall. During stance the foot travels backwards
-// relative to the hips, then clears the ground on the return stroke.
+// One phase unit is a footfall, two a complete left/right cycle.
 export function stance(side: number) {
   return { x: side * 0.135, z: 0.06 + side * 0.023, yaw: side * 0.115 }
 }
 
-export function footfall(p: Player, side: number, phase = p.phase) {
+export function gait(p: Player) {
   const speed = Math.hypot(p.vx, p.vz)
   const crouch = clamp((1.7 - p.eye) / 0.68)
-  const effort = p.strideWeight * clamp(speed / (3 - 1.5 * crouch))
+  const effort = p.strideWeight * smooth(clamp(speed / (3 - 1.5 * crouch)))
   const c = Math.cos(p.yaw),
     s = Math.sin(p.yaw)
   const lateral = (p.vx * c - p.vz * s) / Math.max(0.001, speed)
   const forward = (p.vx * s + p.vz * c) / Math.max(0.001, speed)
+  // Ease into longer steps with actual speed, including when exhausted.
+  // Changing the sprint key mid-step must never change the cadence instantly.
+  const run = clamp((speed - 3.05) / 3.55)
+  const span = mix(1.13 + 0.68 * run, 0.68, crouch)
+  return { effort, crouch, lateral, forward, span, run }
+}
+
+// Load the leading leg just after contact, then rise through push-off.
+// This motion belongs to the body even when camera bob is disabled.
+export function strideRise(phase: number, run: number) {
+  const beat = Math.PI * 2 * (phase - 0.17)
+  return -(0.018 + 0.024 * run) * (Math.cos(beat) + 0.12 * Math.cos(beat * 2))
+}
+
+export function footfall(p: Player, side: number, phase = p.phase, stride = gait(p)) {
+  const { crouch, effort, lateral, forward, span, run } = stride
   const rest = stance(side)
   const t = (phase + (side < 0 ? 1 : 0)) % 2
-  const length = mix(0.354, 0.24, crouch) + 0.05 * p.sprint
-  // A faster stride shortens the contact time and increases airtime.
-  const support = (2 * length) / mix(0.88 + 0.51 * p.sprint, 0.62, crouch)
-  const returnPhase = clamp((t - support) / (2 - support))
-  const stroke = t < support ? 1 - (2 * t) / support : 2 * smooth(returnPhase) - 1
-  const swing = Math.sin(Math.PI * returnPhase) ** 2
+  const reach = mix(0.34, 0.24, crouch)
+  const push = mix(0.37 + 0.036 * run, 0.24, crouch)
+  const support = (reach + push) / span
+  const u = clamp((t - support) / (2 - support))
+  // Match ground speed at both ends of swing but limit the overshoot
+  // on a long stride so the ankle stays within reach of the hip.
+  const tangent = (2 - support) * span * u * (1 - u) * (1 - 2 * u)
+  const travel =
+    t < support ? reach - span * t : mix(-push, reach, smooth(u)) - tangent / (1 + 8 * u * (1 - u))
+  // The running heel leaves first, while the toe is still pushing off.
+  const release = support - 0.15 * run
+  const arc = Math.PI * clamp((t - release) / (2 - release))
+  const lift = Math.sin(arc) ** 2 * (1 + 0.73 * Math.cos(arc))
+  const strideWidth = 0.03 + 0.013 * run
   return {
-    x: rest.x + side * (-0.03 * effort + 0.045 * crouch) + lateral * stroke * 0.075 * effort,
-    z:
-      mix(rest.z, 0.06, effort) +
-      forward * stroke * length * effort -
-      side * Math.abs(lateral) * 0.065 * effort,
-    yaw: rest.yaw + effort * lateral * 0.29,
-    lift: swing * effort * (0.135 + 0.135 * p.sprint),
-    swing: -side * Math.cos(Math.PI * phase) * effort * (forward + 0.26 * Math.abs(lateral)),
+    x: rest.x + side * (-strideWidth * effort + 0.045 * crouch) + lateral * travel * 0.22 * effort,
+    z: mix(rest.z, 0, effort) + forward * travel * effort - side * Math.abs(lateral) * 0.065 * effort,
+    yaw: rest.yaw + effort * (lateral * 0.29 - side * 0.07),
+    lift: lift * effort * (0.122 + 0.133 * run - 0.04 * crouch),
+    // Trail with the toe down, then turn the heel under for touchdown.
+    pitch: Math.sin(2 * arc) * lift * forward * effort * (0.43 + 0.36 * run),
   }
 }

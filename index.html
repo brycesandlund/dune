@@ -19,7 +19,15 @@
           <path d="M12 6.2V12l4.1 2.4M12 2.6v1.7M12 19.7v1.7M2.6 12h1.7M19.7 12h1.7" />
         </svg>
         <time id="localTime" aria-label="Local time"></time>
-        <span id="horizon"></span>
+        <time id="horizon">
+          <svg viewBox="0 0 28 24" aria-hidden="true">
+            <path
+              d="M2 19h24M6 22h16M7 19a7 7 0 0 1 14 0M2 14l2.5 1M26 14l-2.5 1M5.5 8.5l2 2M22.5 8.5l-2 2"
+            />
+            <path class="direction" d="M14 2v7M10.7 5.7 14 9l3.3-3.3" />
+          </svg>
+          <span id="eventTime"></span>
+        </time>
       </div>
       <span id="reading" class="temperature" hidden></span>
       <div id="water" role="meter" aria-label="Water" aria-valuemin="0" aria-valuemax="100"></div>
@@ -68,6 +76,7 @@
         <path fill="#ffc577" d="M100 1l-5 12 5-2 5 2Z" />
         <path d="M97 26v-9l6 9v-9" fill="none" stroke="currentColor" stroke-width="1.7" />
       </svg>
+      <span id="mapScale" aria-hidden="true"></span>
       <svg id="needle" viewBox="0 0 24 24" aria-hidden="true">
         <path
           d="M12 1L21 21 12 17 3 21Z"
@@ -224,6 +233,8 @@
           <dd class="debug">F</dd>
           <dt class="debug">Rise / descend in free camera</dt>
           <dd class="debug">Space / C</dd>
+          <dt>Zoom paracompass</dt>
+          <dd>Scroll wheel</dd>
           <dt>Save screenshot</dt>
           <dd>P</dd>
           <dt>Toggle sound</dt>

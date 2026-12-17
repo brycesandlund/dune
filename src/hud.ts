@@ -1,4 +1,11 @@
-import { daylightAt, hydrationEstimate, nextHorizon, timeLabel, type Survival } from './cycle.ts'
+import {
+  daylightAt,
+  hydrationEstimate,
+  horizonTime,
+  nextHorizon,
+  timeLabel,
+  type Survival,
+} from './cycle.ts'
 import type { Equipment } from './sites.ts'
 import type { Player } from './player.ts'
 import { gauges } from './gauges.ts'
@@ -76,6 +83,7 @@ function display(node: HTMLElement, style: number, celsius: number, units: strin
 }
 
 const chronometer = byId('chronometer')
+const horizon = byId('horizon') as HTMLTimeElement
 const hydration = byId('hydration')
 function text(id: string, value: string) {
   const node = byId(id)
@@ -105,7 +113,13 @@ export function hud(life: Survival, player: Player, gear: Equipment, motion: num
   chronometer.hidden = !gear.chronometer
   if (gear.chronometer) {
     text('localTime', timeLabel(time))
-    text('horizon', nextHorizon(time))
+    const event = daylightAt(time) ? 'sunset' : 'sunrise'
+    if (horizon.dataset.event !== event) {
+      horizon.dataset.event = event
+      horizon.ariaLabel = nextHorizon(time)
+      horizon.dateTime = horizonTime(time)
+      text('eventTime', horizon.dateTime)
+    }
   }
   hydration.hidden = !gear.hydration
   if (gear.hydration) {

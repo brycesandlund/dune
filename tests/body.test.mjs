@@ -154,3 +154,53 @@ test('the drape stays joined through strides and crouches on a slope', () => {
     }
   }
 })
+
+test('walk and sprint keep cadence consistent and move the arms opposite the boots', () => {
+  for (const sprint of [false, true]) {
+    const keys = new Set(sprint ? ['KeyW', 'ShiftLeft'] : ['KeyW'])
+    const speed = sprint ? 6.6 : 3.05
+    const pose = new Pose()
+    for (const rate of [24, 60, 120]) {
+      const p = new Player(flat)
+      Object.assign(p, { yaw: 0, vz: speed })
+      const hits = []
+      for (let frame = 0; frame < 2 * rate; frame++) {
+        p.move(1 / rate, keys, (...hit) => hits.push(hit), 0)
+      }
+      close(p.phase, (2 * speed) / (sprint ? 1.81 : 1.13))
+      close(p.bob, 0)
+      assert.equal(hits.length, Math.floor(p.phase))
+      for (let i = 1; i < hits.length; i++) {
+        close(hits[i][1] - hits[i - 1][1], sprint ? 1.81 : 1.13)
+      }
+      for (const phase of [0, 1]) {
+        p.phase = phase
+        pose.update(p, 0, 0)
+        const depth = (joint) => pose.joints[4 * joint + 2]
+        const boots = depth(12) - depth(5)
+        assert.ok(boots * (depth(14) - depth(7)) < 0)
+        assert.ok(boots * (depth(16) - depth(9)) < 0)
+      }
+    }
+  }
+})
+
+test('swing is continuous through touchdown and rolls heel to toe on both sides', () => {
+  const p = new Player(flat)
+  p.yaw = 0
+  for (const speed of [3.05, 6.6]) {
+    p.vz = speed
+    for (const side of [-1, 1]) {
+      const contact = side < 0 ? 1 : 2
+      const foot = (t) => footfall(p, side, contact + t)
+      close(foot(0).lift, 0)
+      close(foot(0).pitch, 0)
+      assert.ok(foot(-0.35).pitch < 0)
+      assert.ok(foot(0.92).pitch > 0)
+      const dt = 0.00001
+      const incoming = (foot(0).z - foot(-dt).z) / dt
+      const planted = (foot(dt).z - foot(0).z) / dt
+      assert.ok(Math.abs(incoming - planted) < 0.001)
+    }
+  }
+})

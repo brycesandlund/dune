@@ -30,8 +30,12 @@ export function daylightAt(seconds: number) {
   return local >= sunrise && local < sunset
 }
 
+export function horizonTime(seconds: number) {
+  return timeLabel(daylightAt(seconds) ? sunset : sunrise)
+}
+
 export function nextHorizon(seconds: number) {
-  return daylightAt(seconds) ? 'Sunset ' + timeLabel(sunset) : 'Sunrise ' + timeLabel(sunrise)
+  return (daylightAt(seconds) ? 'Sunset ' : 'Sunrise ') + horizonTime(seconds)
 }
 
 export function heavens(seconds: number, calendar: number) {

@@ -1,4 +1,4 @@
-import { footfall } from './gait.ts'
+import { footfall, gait, strideRise } from './gait.ts'
 import { Terrain, clamp, mix } from './terrain.ts'
 
 // Side zero denotes a single landing impact centred between both boots.
@@ -92,6 +92,11 @@ export class Player {
     this.x = x
     this.z = z
     const h = g.sample(x, z)
+    this.eye = mix(this.eye, crouch && !this.free ? 1.02 : 1.7, smooth)
+    // Bring both feet under the hips before landing resets the phase,
+    // then ease back into the stride. Prints and skin use the same weight.
+    this.strideWeight = clamp(this.strideWeight + dt * (this.airborne ? -4 : 6))
+    const stride = gait(this)
     if (this.free) {
       this.y = clamp(
         this.y + dt * speed * (pressed('Space') - Number(crouch) - walk * Math.sin(this.pitch)),
@@ -102,9 +107,6 @@ export class Player {
       const oldPhase = this.phase
       const prev = Math.floor(oldPhase)
       const jumping = this.airborne
-      // Bring both feet under the hips before the landing resets the step
-      // phase, then ease back into the running stride.
-      this.strideWeight = clamp(this.strideWeight + dt * (jumping ? -4 : 6))
       if (this.airborne) {
         const gravity = 10.5
         this.y += this.vy * dt - 0.5 * gravity * dt * dt
@@ -119,11 +121,11 @@ export class Player {
         }
       } else {
         this.y = clamp(mix(this.y, h, 1 - Math.exp(-dt * 19)), h - 0.22, h + 0.36)
-        this.phase += length / (run && !crouch ? 1.39 : crouch ? 0.62 : 0.88)
+        this.phase += length / stride.span
       }
       if (!jumping && Math.floor(this.phase) > prev) {
         const side = prev % 2 ? 1 : -1
-        const foot = footfall(this, side, prev + 1)
+        const foot = footfall(this, side, prev + 1, stride)
         // Emit at the actual phase crossing, even at low frame rates.
         const overshoot = (this.phase - prev - 1) / (this.phase - oldPhase)
         step(
@@ -136,18 +138,17 @@ export class Player {
       }
     }
     const effort = this.free || this.airborne ? 0 : clamp(length / dt / 3)
-    this.eye = mix(this.eye, crouch && !this.free ? 1.02 : 1.7, smooth)
     this.bob = mix(
       this.bob,
-      -Math.cos(this.phase * Math.PI * 2) * effort * (run ? 0.054 : 0.034) * motion,
-      smooth,
+      strideRise(this.phase, stride.run) * effort * motion,
+      1 - Math.exp(-dt * 20),
     )
     this.roll = mix(
       this.roll,
       (Math.sin(this.phase * Math.PI) * 0.007 * effort + strafe * 0.013) * motion,
       smooth,
     )
-    this.sprint = mix(this.sprint, clamp((length / dt - 3.4) * 0.34) * effort, dt * 2)
+    this.sprint = mix(this.sprint, stride.run * effort, 1 - Math.exp(-dt * 6))
     const shelter = g.sample(x - 14, z - 3) - h
     this.exposure = mix(this.exposure, clamp(0.83 - shelter * 0.08, 0.18, 1.23), dt * 2)
   }

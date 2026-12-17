@@ -1,7 +1,7 @@
 import { Matrix, Vector3 as V } from '@babylonjs/core/Maths/math.vector.js'
 import type { Player } from './player.ts'
 import { clamp, mix, smooth } from './terrain.ts'
-import { footfall } from './gait.ts'
+import { footfall, gait, strideRise } from './gait.ts'
 
 // Bone zero is the torso. Each side has a thigh, calf, boot, upper arm,
 // forearm and hand. Adjacent bones blend at the knees, ankles and elbows.
@@ -36,7 +36,9 @@ function bend(hip: V, ankle: V, toward: V) {
   const distance = Math.max(0.001, leg.length())
   const axis = leg.scale(1 / distance)
   const along = (distance * distance + thigh * thigh - shin * shin) / (2 * distance)
-  const height = Math.sqrt(Math.max(0.002, thigh * thigh - along * along))
+  // A soft limit keeps the knee from snapping straight at full extension.
+  const flex = thigh * thigh - along * along
+  const height = Math.sqrt(0.001 + 0.5 * (flex + Math.hypot(flex, 0.006)))
   return hip.add(axis.scale(along)).add(
     toward
       .subtract(axis.scale(V.Dot(toward, axis)))
@@ -61,25 +63,37 @@ export class Pose {
     }
     const ground = (x: number, z: number) =>
       p.ground.sample(p.x + c * x + s * z, p.z + c * z - s * x) - p.y
-    const crouch = clamp((1.7 - p.eye) / 0.68)
+    const stride = gait(p)
+    const { crouch, effort, forward, lateral, run } = stride
     const jump = p.airborne ? smooth(clamp(-ground(0, 0) * 1.85)) : 0
-    const motion = p.strideWeight * clamp(Math.hypot(p.vx, p.vz) * 0.34)
-    const sway = 0.022 * motion * Math.sin(p.phase * Math.PI)
-    const hips = new V(sway, 0.941 - 0.475 * crouch + p.bob * 0.57, -0.068 - 0.144 * crouch)
+    const beat = p.phase * Math.PI
+    const drive = effort * (forward + 0.22 * Math.abs(lateral))
+    const rise = strideRise(p.phase, run) * effort
+    // Transfer weight onto the supporting leg. The pelvis leads the
+    // advancing knee and the shoulders turn against it, slightly later.
+    const sway = (0.029 - 0.012 * run) * effort * Math.sin(beat + 0.39)
+    const hipTurn = 0.019 * drive * Math.cos(beat + 0.15)
+    const twist = (0.12 + 0.06 * run) * drive * Math.cos(beat - 0.14)
+    const hips = new V(
+      sway,
+      0.941 - 0.475 * crouch - (0.034 + 0.028 * run) * effort * (1 - crouch) + rise,
+      -0.068 - 0.144 * crouch - 0.03 * drive * run,
+    )
     const chest = new V(
-      -sway * 0.38,
-      p.eye - 0.27 + p.bob + breath,
-      -0.015 + 0.052 * crouch + 0.031 * p.sprint,
+      sway * 0.46,
+      p.eye - 0.27 + 0.68 * rise - 0.028 * effort + breath,
+      -0.015 + 0.052 * crouch + drive * (0.016 + 0.045 * run),
     )
     const neckPitch = (p.pitch - 0.45 + 0.18 * crouch) / (1.06 + 0.18 * crouch)
     this.lean = (0.35 + 0.16 * crouch + 0.038 * p.sprint) * smooth(clamp(neckPitch))
-    segment(this.bones[0], chest, hips, 0.49, -0.49)
+    const across = new V(Math.cos(twist), 0, -Math.sin(twist))
+    frame(this.bones[0], hips, chest.subtract(hips).scale(1 / 0.49), across)
     mark(0, V.Zero())
     mark(1, hips)
     mark(2, chest)
-    mark(3, new V(0, p.eye + p.bob + breath - 0.029, chest.z + 0.052 + 0.25 * this.lean))
+    mark(3, new V(sway * 0.2, p.eye + 0.44 * rise + breath - 0.029, chest.z + 0.052 + 0.25 * this.lean))
     for (const { sign, base } of sides) {
-      const foot = footfall(p, sign)
+      const foot = footfall(p, sign, p.phase, stride)
       const x = foot.x,
         z = foot.z + jump * sign * 0.135
       const h = ground(x, z)
@@ -88,28 +102,34 @@ export class Pose {
       const lift = foot.lift + jump * (0.12 + 0.046 * sign)
       const sole = new V(x, mix(clamp(h, -0.38, 0.42), 0, jump) + lift - 0.009, z)
       const boot = this.bones[base + 2]
-      const normal = new V(-dx * (1 - jump), 1, -dz * (1 - jump) + lift * 1.5).normalize()
+      const normal = new V(-dx * (1 - jump), 1, -dz * (1 - jump) + foot.pitch + 0.2 * jump).normalize()
       frame(boot, sole, normal, new V(Math.cos(foot.yaw), 0, -Math.sin(foot.yaw)))
       boot.setTranslation(sole.subtract(V.TransformNormal(bootOrigin, boot)))
       const ankle = V.TransformCoordinates(anklePivot, boot)
-      const hip = hips.add(new V(sign * 0.099, 0, 0))
+      const hip = hips.add(new V(sign * 0.099, -sign * sway * 0.22, sign * hipTurn))
       const knee = bend(hip, ankle, new V(sign * (0.14 + 0.38 * crouch), 0, 1))
       segment(this.bones[base], hip, knee, thigh)
       segment(this.bones[base + 1], knee, ankle, shin, thigh)
 
-      const swing = foot.swing * (1 - jump * 0.8)
+      // The upper arm opposes the leading thigh. Let the forearm and
+      // relaxed hand follow through at different points in the stride.
+      const swing = -sign * drive * Math.cos(beat - 0.24)
+      const follow = -sign * drive * Math.cos(beat - 0.58)
       const idle = Math.sin(clock * 1.43 + sign * 0.67)
-      const shoulder = chest.add(new V(sign * 0.207, 0, 0.028 * swing))
-      const a = -0.225 + 0.48 * swing - 0.26 * p.sprint + 0.21 * jump + 0.54 * crouch + 0.022 * idle
+      const shoulder = chest.add(across.scale(sign * 0.207))
+      shoulder.y += sign * sway * 0.34
+      const a =
+        -0.15 + (0.34 + 0.24 * run) * swing - 0.18 * run + 0.21 * jump + 0.54 * crouch + 0.018 * idle
       const b =
-        0.6 + 0.55 * swing + 0.67 * p.sprint + 0.62 * crouch + 0.71 * jump + 0.055 * sign + 0.025 * idle
-      const spread = 0.28 + 0.28 * crouch + 0.37 * jump
+        0.33 + (0.39 + 0.27 * run) * follow + 0.72 * run + 0.62 * crouch + 0.71 * jump + 0.021 * idle
+      const spread = 0.205 + 0.23 * crouch + 0.32 * jump + run * (0.086 - 0.065 * swing)
       function reach(start: V, length: number, angle: number, side: number) {
         return start.add(new V(sign * side, -Math.cos(angle), Math.sin(angle)).normalize().scale(length))
       }
       const elbow = reach(shoulder, upperArm, a, spread)
-      const wrist = reach(elbow, forearm, b, 0.165 + 0.13 * crouch - 0.155 * p.sprint + 0.048 * idle)
-      const hand = reach(wrist, 0.157, b - 0.21, -0.112 + 0.066 * idle)
+      const inward = (0.086 + 0.063 * run) * follow + 0.098 * run
+      const wrist = reach(elbow, forearm, b, 0.065 + 0.13 * crouch - inward + 0.021 * idle)
+      const hand = reach(wrist, 0.157, b - 0.17 + 0.11 * (follow - swing), -0.06 - inward)
       segment(this.bones[base + 3], shoulder, elbow, upperArm)
       segment(this.bones[base + 4], elbow, wrist, forearm, upperArm)
       // Relax the palms inwards and roll the knuckles up as the hands rise.

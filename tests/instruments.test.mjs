@@ -3,6 +3,7 @@ import test from 'node:test'
 import { DAY, nextHorizon, hydrationEstimate, waterRate } from '../src/cycle.ts'
 import { Exploration, CELL, cellKey, validVisit } from '../src/exploration.ts'
 import { district, equipment, labels, station } from '../src/sites.ts'
+import { zoomRadius } from '../src/paracompass.ts'
 import { runStore } from '../runs.mjs'
 
 test('the chronometer switches to the next crossing at both horizons and wraps overnight', () => {
@@ -120,4 +121,20 @@ test('server preserves pre-compass travel and independent equipment, then resets
   const next = save({ id: run.id, restart: true })
   assert.deepEqual(next.found, [])
   assert.deepEqual(next.explored, [])
+})
+
+test('paracompass normalizes wheel units, reverses small scrolls and bounds large ones', () => {
+  const start = 90
+  const closer = zoomRadius(start, -96, 0)
+  assert.ok(closer < start)
+  assert.equal(zoomRadius(start, -3, 1), closer)
+  assert.ok(Math.abs(zoomRadius(closer, 96, 0) - start) < 0.0001)
+  let low = start,
+    high = start
+  for (let i = 0; i < 10; i++) {
+    low = zoomRadius(low, -1, 2)
+    high = zoomRadius(high, 1, 2)
+  }
+  assert.equal(low, 45)
+  assert.equal(high, 270)
 })

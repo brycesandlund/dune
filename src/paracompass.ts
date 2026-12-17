@@ -1,18 +1,22 @@
 import { west } from './cycle.ts'
 import type { Site } from './sites.ts'
 import { CELL, cellKey, type Exploration } from './exploration.ts'
-import { HALF, N, STEP, type Terrain } from './terrain.ts'
+import { clamp, HALF, N, STEP, type Terrain } from './terrain.ts'
 
 // Paint a small, world-aligned chart with a margin. Walking translates it
 // under the bezel. Turning only rotates the needle. The terrain itself
 // needs resampling about once per 20 m, independently of frame rate.
 const colors = { water: '#ff8342', chronometer: '#ffda63', paracompass: '#6ce7be', hydration: '#69bdff' }
-const RADIUS = 90
-const MARGIN = 20
 const REVEAL = 54
-const HALF_CHART = RADIUS + MARGIN
-const SCALE = 2 / STEP
-const SIZE = 2 * HALF_CHART * SCALE
+const SIZE = 544
+const MARGIN = 20
+
+// Normalize trackpad pixels and mouse notches. Limit large momentum
+// events so a single flick never skips the entire range.
+export function zoomRadius(radius: number, deltaY: number, mode: number) {
+  const pixels = deltaY * (mode === 1 ? 32 : mode === 2 ? 300 : 1)
+  return clamp(radius * Math.exp(clamp(pixels * 0.002, -0.55, 0.55)), 45, 270)
+}
 // East points right and north points up, using the same pole as coordinates().
 const northRotation = Math.atan2(-west.z, -west.x)
 
@@ -24,19 +28,19 @@ function layer(size: number) {
 
 // Static raking light keeps dunes legible even on a moonless night.
 // Interpolate the streamed heights before drawing the contour lines.
-function relief(ctx: CanvasRenderingContext2D, terrain: Terrain, x: number, z: number) {
+function relief(ctx: CanvasRenderingContext2D, terrain: Terrain, x: number, z: number, detail: number) {
   const { height, light, cx, cz } = terrain
-  const left = Math.round((x - cx + HALF - HALF_CHART) / STEP)
-  const top = Math.round((z - cz + HALF + HALF_CHART) / STEP)
+  const left = Math.round((x - cx + HALF) / STEP) - SIZE / (2 * detail)
+  const top = Math.round((z - cz + HALF) / STEP) + SIZE / (2 * detail)
   const image = ctx.createImageData(SIZE, SIZE)
   const pixels = image.data
   let p = 0
   for (let row = 0; row < SIZE; row++) {
-    const base = (top - (row >> 1)) * N + left
-    const v = (row % 2) / 2
+    const base = (top - Math.floor(row / detail)) * N + left
+    const v = (row % detail) / detail
     for (let col = 0; col < SIZE; col++) {
-      const k = base + (col >> 1)
-      const u = (col % 2) / 2
+      const k = base + Math.floor(col / detail)
+      const u = (col % detail) / detail
       const h = height[k]
       const dx = height[k + 1] - h,
         dy = height[k - N] - h
@@ -62,11 +66,13 @@ export function paracompass(terrain: Terrain, exploration: Exploration) {
   const bezel = document.getElementById('paracompass')!
   const map = document.getElementById('chart') as HTMLCanvasElement
   const needle = document.getElementById('needle')!
+  const bar = document.getElementById('mapScale')!
   const chart = map.getContext('2d')!
   map.width = map.height = SIZE
-  map.style.width = map.style.height = (100 * HALF_CHART) / RADIUS + '%'
+  map.style.width = map.style.height = '100%'
   const ground = layer(SIZE)
-  const r = REVEAL * SCALE
+  const revealed = layer(SIZE)
+  const r = (REVEAL * 4) / STEP
   const stamp = layer(Math.ceil(2 * r))
   const gradient = stamp.createRadialGradient(r, r, 0, r, r, r)
   gradient.addColorStop(0.84, '#fff')
@@ -77,31 +83,53 @@ export function paracompass(terrain: Terrain, exploration: Exploration) {
     centerZ = Infinity,
     seen = -1
 
+  let radius = 90,
+    target = radius,
+    detail = 2
+  let scale = detail / STEP,
+    halfChart = SIZE / (2 * scale)
+  let hideBar: number
+  function zoom(delta: number, mode: number) {
+    target = zoomRadius(target, delta, mode)
+    bar.classList.add('show')
+    clearTimeout(hideBar)
+    hideBar = window.setTimeout(() => bar.classList.remove('show'), 1500)
+  }
   let marked: Site[] | undefined
-  function reveal(flags: Site[]) {
+  function reveal() {
     // Look up only the cells around the chart, even after a long run.
-    const reach = HALF_CHART + REVEAL
-    chart.clearRect(0, 0, SIZE, SIZE)
+    const reach = halfChart + REVEAL
+    const brush = REVEAL * scale
+    revealed.clearRect(0, 0, SIZE, SIZE)
     for (let j = Math.ceil((centerZ - reach) / CELL); j * CELL <= centerZ + reach; j++) {
       for (let i = Math.ceil((centerX - reach) / CELL); i * CELL <= centerX + reach; i++) {
         if (!exploration.cells.has(cellKey(i, j))) continue
-        const x = (HALF_CHART + i * CELL - centerX) * SCALE
-        const y = (HALF_CHART + centerZ - j * CELL) * SCALE
-        chart.drawImage(stamp.canvas, x - r, y - r)
+        const x = (halfChart + i * CELL - centerX) * scale
+        const y = (halfChart + centerZ - j * CELL) * scale
+        revealed.drawImage(stamp.canvas, x - brush, y - brush, 2 * brush, 2 * brush)
       }
     }
-    chart.globalCompositeOperation = 'source-in'
-    chart.drawImage(ground.canvas, 0, 0)
+    revealed.globalCompositeOperation = 'source-in'
+    revealed.drawImage(ground.canvas, 0, 0)
+    revealed.globalCompositeOperation = 'source-over'
+    seen = exploration.cells.size
+  }
+
+  function markFlags(flags: Site[]) {
+    chart.clearRect(0, 0, SIZE, SIZE)
+    chart.drawImage(revealed.canvas, 0, 0)
     // Draw unclaimed flags only through the same exploration mask. A
     // cache on the far side of the map never leaks through the black.
     chart.globalCompositeOperation = 'source-atop'
     for (const site of flags) {
       const dx = site.x - centerX,
         dz = site.z - centerZ
-      if (Math.max(Math.abs(dx), Math.abs(dz)) > HALF_CHART) continue
+      if (Math.max(Math.abs(dx), Math.abs(dz)) > halfChart) continue
       chart.save()
-      chart.translate((HALF_CHART + dx) * SCALE, (HALF_CHART - dz) * SCALE)
+      chart.translate((halfChart + dx) * scale, (halfChart - dz) * scale)
       chart.rotate(Math.PI / 4 - northRotation)
+      const size = (radius * scale) / ((90 * 2) / STEP)
+      chart.scale(size, size)
       chart.fillStyle = '#211915'
       chart.fillRect(-8, -8, 16, 16)
       chart.fillStyle = colors[site.item ?? 'water']
@@ -110,21 +138,41 @@ export function paracompass(terrain: Terrain, exploration: Exploration) {
     }
     marked = flags
     chart.globalCompositeOperation = 'source-over'
-    seen = exploration.cells.size
   }
 
-  return (x: number, z: number, yaw: number, flags: Site[]) => {
+  function update(x: number, z: number, yaw: number, flags: Site[], dt: number) {
     bezel.hidden = false
-    if (Math.max(Math.abs(x - centerX), Math.abs(z - centerZ)) > MARGIN - STEP) {
+    const zooming = target !== radius
+    if (zooming) {
+      radius += (target - radius) * (1 - Math.exp(-dt * 18))
+      if (Math.abs(target - radius) < 0.1) radius = target
+      // The circular opening occupies 86% of the housing diameter.
+      const metres = radius < 75 ? 25 : radius < 150 ? 50 : 100
+      bar.style.width = (43 * metres) / radius + '%'
+      if (bar.textContent !== metres + ' m') bar.textContent = metres + ' m'
+    }
+    // More samples per terrain cell at close range. Leave a small dead
+    // band at each boundary so trackpad jitter doesn't rebuild the chart.
+    let next = detail
+    if (radius < 55) next = 4
+    else if (radius > 130) next = 1
+    else if ((detail === 4 && radius > 62) || (detail === 1 && radius < 115)) next = 2
+    if (next !== detail || Math.max(Math.abs(x - centerX), Math.abs(z - centerZ)) > MARGIN) {
+      detail = next
+      scale = detail / STEP
+      halfChart = SIZE / (2 * scale)
       centerX = Math.round(x / STEP) * STEP
       centerZ = Math.round(z / STEP) * STEP
-      relief(ground, terrain, centerX, centerZ)
+      relief(ground, terrain, centerX, centerZ, detail)
       seen = -1
     }
-    if (seen !== exploration.cells.size || marked !== flags) reveal(flags)
-    const dx = ((centerX - x) * 50) / HALF_CHART
-    const dy = ((z - centerZ) * 50) / HALF_CHART
-    map.style.transform = `translate(-50%, -50%) rotate(${northRotation}rad) translate(${dx}%, ${dy}%)`
+    const changed = seen !== exploration.cells.size
+    if (changed) reveal()
+    if (changed || zooming || marked !== flags) markFlags(flags)
+    const dx = ((centerX - x) * 50) / halfChart
+    const dy = ((z - centerZ) * 50) / halfChart
+    map.style.transform = `translate(-50%, -50%) scale(${halfChart / radius}) rotate(${northRotation}rad) translate(${dx}%, ${dy}%)`
     needle.style.transform = `rotate(${yaw + northRotation}rad)`
   }
+  return { update, zoom }
 }

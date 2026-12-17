@@ -1,8 +1,12 @@
 // Project the same joints used by the skin into the sun's image plane.
 uniform vec4 joints[18];
-float limb(vec2 p,vec2 a,vec2 b,float thickness){
+float taper(vec2 p,vec2 a,vec2 b,float startRadius,float endRadius){
   vec2 d=b-a;
-  return length(p-a-d*sat(dot(p-a,d)/max(dot(d,d),.000001)))-thickness;
+  float t=sat(dot(p-a,d)/max(dot(d,d),.000001));
+  return length(p-a-d*t)-mix(startRadius,endRadius,t);
+}
+float limb(vec2 p,vec2 a,vec2 b,float thickness){
+  return taper(p,a,b,thickness,thickness);
 }
 vec2 projectJoint(int i,vec3 across,vec3 up){
   vec3 v=joints[i].xyz-joints[0].xyz;
@@ -26,7 +30,9 @@ float silhouette(vec3 p){
   vec2 hips=projectJoint(1,across,up);
   vec2 chest=projectJoint(2,across,up);
   vec2 head=projectJoint(3,across,up);
-  float d=limb(q,hips,chest,.208);
+  vec2 waist=mix(hips,chest,.36);
+  float d=taper(q,hips,waist,.194,.164);
+  d=min(d,taper(q,waist,chest,.164,.205));
   vec2 left=projectJoint(4,across,up),right=projectJoint(11,across,up);
   vec2 hemL=mix(left,projectJoint(5,across,up),.73);
   vec2 hemR=mix(right,projectJoint(12,across,up),.73);
@@ -46,13 +52,16 @@ float silhouette(vec3 p){
     vec2 hand=projectJoint(k+6,across,up);
     d=min(d,limb(q,ankle,knee,.081));
     d=min(d,limb(q,knee,mix(knee,ankle,.67),.119));
-    d=min(d,limb(q,knee,hips+(shoulder-chest)*.49,.127));
+    // Hips counter-rotate against the shoulders. Keep the robe
+    // gathered at the waist even when a knee drives forward.
+    d=min(d,taper(q,knee,hips,.131,.178));
     d=min(d,limb(q,ankle,toe,.075));
-    d=min(d,limb(q,chest,shoulder,.104));
-    d=min(d,limb(q,shoulder,elbow,.117));
-    d=min(d,limb(q,elbow,mix(elbow,wrist,.64),.116));
-    d=min(d,limb(q,mix(elbow,wrist,.65),wrist,.059));
-    d=min(d,limb(q,wrist,hand,.046));
+    vec2 cuff=mix(elbow,wrist,.61);
+    d=min(d,taper(q,chest,shoulder,.137,.099));
+    d=min(d,taper(q,shoulder,elbow,.105,.092));
+    d=min(d,taper(q,elbow,cuff,.096,.08));
+    d=min(d,taper(q,cuff,wrist,.06,.042));
+    d=min(d,taper(q,wrist,hand,.046,.033));
   }
   float pen=.011+max(0.,along)*.014;
   return (1.-smoothstep(-pen,pen,d))*smoothstep(-.53,-.08,along)*(1.-smoothstep(17.,28.,along));

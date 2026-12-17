@@ -111,6 +111,23 @@ async function main() {
   let site: Site | undefined
   let map: ReturnType<typeof paracompass> | undefined
   const collect = el('collect')
+  addEventListener(
+    'wheel',
+    (event) => {
+      if (
+        !playing ||
+        !map ||
+        el('paracompass').hidden ||
+        event.ctrlKey ||
+        event.metaKey ||
+        !event.deltaY
+      )
+        return
+      event.preventDefault()
+      map.zoom(event.deltaY, event.deltaMode)
+    },
+    { passive: false },
+  )
   function saveRun() {
     const active = account
     if (!active) return
@@ -660,7 +677,7 @@ async function main() {
         hud(life, player, visible, range('motion') / 100)
         if (visible.paracompass) {
           map ??= paracompass(terrain, exploration)
-          map(player.x, player.z, player.yaw, world.sites.flags)
+          map.update(player.x, player.z, player.yaw, world.sites.flags, dt)
         } else if (map) el('paracompass').hidden = true
         if (life.dead) pause()
         else if (life.time - checkpoint >= 5) saveRun()

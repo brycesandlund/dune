@@ -1008,13 +1008,25 @@ body:not(.play) :is(.instrument, #paracompass) {
   color: #ffdfaf;
 }
 #horizon {
-  margin-left: 0.45em;
-  padding-left: 0.9em;
+  display: flex;
+  align-items: center;
+  gap: 0.42em;
+  margin-left: 0.42em;
+  padding-left: 0.82em;
   border-left: 1px solid #fff2d4aa;
-  text-transform: uppercase;
-  font-size: max(11px, 0.74em);
-  letter-spacing: 0.095em;
-  line-height: 1.25;
+  font-size: 0.88em;
+}
+#horizon svg {
+  width: 1.78em;
+  height: 1.5em;
+  color: #ffb579;
+  stroke-width: 1.8;
+}
+#horizon[data-event='sunrise'] svg {
+  color: #ffe29f;
+}
+#horizon[data-event='sunrise'] .direction {
+  transform: translateY(11px) scaleY(-1);
 }
 #hydration {
   position: absolute;
@@ -1067,6 +1079,32 @@ body:not(.play) :is(.instrument, #paracompass) {
   position: absolute;
   left: 50%;
   top: 50%;
+}
+#mapScale {
+  position: absolute;
+  left: 50%;
+  bottom: 20%;
+  transform: translateX(-50%);
+  color: var(--paper);
+  opacity: 0;
+  text-align: center;
+  white-space: nowrap;
+  font:
+    400 clamp(9px, 1.3vh, 14px)/1.25 'IBM Plex Mono',
+    monospace;
+  filter: drop-shadow(0 1px 1px #130f0aff) drop-shadow(0 0 2px #130f0a);
+  transition: opacity 0.35s;
+}
+#mapScale.show {
+  opacity: 1;
+  transition-duration: 0.1s;
+}
+#mapScale::after {
+  content: '';
+  display: block;
+  height: 3px;
+  border: 1px solid;
+  border-top: 0;
 }
 #bezel,
 #needle {

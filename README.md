@@ -22,6 +22,7 @@ Open the local URL printed by Vite. Choose **Enter desert** to start the soundsc
 | C | Crouch |
 | Esc | Pause and release the mouse |
 | E | Recover supplies or an instrument at a flagged post |
+| Scroll wheel or trackpad | Zoom the paracompass in or out while playing |
 | F | Toggle free camera in test worlds |
 | Space / C | Rise / descend in free camera |
 | P | Download a PNG at the current internal resolution |
@@ -49,11 +50,11 @@ Look for double-striped flags roughly 55–86 m beyond the first orange post. Ea
 
 | Flag | Instrument | What it shows |
 | --- | --- | --- |
-| Gold | Chronometer | Local 24-hour time above the temperature, plus the next sunset (18:00) or sunrise (06:00). |
-| Teal | Paracompass | A north-up terrain map spanning 180 m, with your position and heading at the center. Black areas are unexplored. Colored diamonds mark unclaimed flags on revealed ground. |
+| Gold | Chronometer | Local 24-hour time above the temperature, plus a horizon icon and the next sunset (↓ 18:00) or sunrise (↑ 06:00). |
+| Teal | Paracompass | A north-up terrain map spanning 90–540 m (180 m by default), with your position and heading at the center. Black areas are unexplored. Colored diamonds mark unclaimed flags on revealed ground. |
 | Blue | Hydration monitor | Water percentage, estimated play time left at the current loss rate, and percentage points lost per real minute. Changes in exertion, shade and temperature affect the estimate. |
 
-On foot, you reveal roughly 50 m around your route, including travel before you find the paracompass. Free flight does not reveal terrain. Starting a new run clears all instruments and exploration.
+Scroll up to zoom in or down to zoom out. A distance scale appears briefly while zooming. On foot, you reveal roughly 50 m around your route, including travel before you find the paracompass. Free flight does not reveal terrain. Starting a new run clears all instruments and exploration.
 
 The normal URL uses a same-origin anonymous session. Both Vite dev and preview mount `/api/run` and store the latest run in SQLite at `~/.sirocco-runs.sqlite` by default. Set `ERG_DB` to override the path. The HttpOnly cookie identifies the session. Restoring a copy of the cookie retrieves the latest state, including death. Losing the cookie loses access. The client checkpoints every five active seconds, on pickup and on pause. A crash or lost connection can lose unsaved progress. Use one tab per run. Position, view, water, world seed, local time, lunar date, used posts, instruments and explored terrain persist. Motion and footprints reset on reload.
 
