@@ -81,10 +81,12 @@ export function disturbance(surface: Surface, speed: number, landing: number, dt
 const lockRange = ({ below, speed, radius }: Pick<Charge, 'below' | 'speed' | 'radius'>) =>
   below ? speed * (6.5 + radius * 0.27) : 98 + radius * 4.3
 const wakeLength = (r: number) => Math.max(110, 5 * r)
-export type Encounter = 'breach' | 'colossus' | 'sinkhole'
 
 // Stalking time and final charge speed are separate. A long warning
 // can end with a very fast breach. Only the giants can take five minutes.
+const approachDistance = (size: number, variation: number) =>
+  555 + 1730 * size ** 1.32 + variation * (136 + 200 * size)
+
 function profile(random: () => number) {
   const band = random()
   const r =
@@ -98,7 +100,7 @@ function profile(random: () => number) {
   const size = (r - 9) / 66
   const below = random() < 0.27 + 0.13 * size
   const speed = 19 + random() * 3 - 3 * size
-  const distance = 555 + 1730 * size ** 1.32 + random() * (136 + 200 * size)
+  const distance = approachDistance(size, random())
   const seconds = Math.min(300, 25 + random() * 12 + (112 + random() * 165) * size ** 1.64)
   return {
     radius: r,
@@ -109,11 +111,24 @@ function profile(random: () => number) {
   }
 }
 
-const previews = {
-  breach: { radius: 19, below: false, speed: 21, distance: 565, seconds: 29 },
-  colossus: { radius: 74, below: false, speed: 56, distance: 2350, seconds: 69 },
-  sinkhole: { radius: 52, below: true, speed: 20, distance: 705, seconds: 36 },
+const pan = { start: { x: -65, z: 310, yaw: -1.66, pitch: -0.095 }, bearing: -1.565 }
+// The drum-sand crest faces a continuous deep-sand corridor on seed 7109.
+const ridge = { x: 5558, z: 16, yaw: -2.199, pitch: 0.086 }
+export const encounters = {
+  breach: { ...pan, radius: 19, below: false, speed: 21, distance: 565, seconds: 29 },
+  colossus: { ...pan, radius: 74, below: false, speed: 56, distance: 2350, seconds: 69 },
+  sinkhole: { ...pan, radius: 52, below: true, speed: 20, distance: 705, seconds: 36 },
+  overlook: {
+    start: ridge,
+    bearing: ridge.yaw,
+    radius: 75,
+    below: false,
+    speed: 56,
+    distance: approachDistance(1, 1),
+    seconds: 80,
+  },
 }
+export type Encounter = keyof typeof encounters
 
 function course(ground: Ground, p: Traveller, bearing: number, distance: number, radius: number) {
   const dx = Math.sin(bearing),
@@ -155,14 +170,14 @@ export class Worm {
       speed,
       seconds,
       distance: desired,
-    } = preview ? previews[preview] : profile(rng)
+    } = preview ? encounters[preview] : profile(rng)
     let best = -Infinity
     let bearing = p.yaw,
       distance = 0
     // A narrow valley can force a shorter route. Never start a giant
     // already on top of a player or route it through exposed rock.
     if (preview) {
-      bearing = -1.565
+      bearing = encounters[preview].bearing
       distance = desired
     } else {
       for (const length of [desired, desired * 0.8, desired * 0.6, Math.min(820, desired * 0.46), 255]) {

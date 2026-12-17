@@ -1,6 +1,6 @@
 import { coordinates, DAY, heavens, PEAK_AIR, Survival, timeLabel } from './cycle.ts'
 import { wormCamera } from './wormRenderer.ts'
-import { Worm, wormView, type Encounter } from './worm.ts'
+import { Worm, wormView, encounters, type Encounter } from './worm.ts'
 import { session } from './session.ts'
 import { equipment, labels, reserve, type Site } from './sites.ts'
 import { Exploration } from './exploration.ts'
@@ -88,16 +88,15 @@ async function main() {
   el('coordinates').hidden = true
   // Field visits use real world coordinates. Return to start always brings
   // you back to the original ridge, with the same seed.
-  const region = params.get('region')
-  let encounter: Encounter | undefined =
-    region === 'breach' || region === 'colossus' || region === 'sinkhole' ? region : undefined
+  const region = params.get('region') ?? ''
+  let encounter = Object.hasOwn(encounters, region) ? (region as Encounter) : undefined
   const visits = new Map([
     ['spice', { x: -173, z: 347, yaw: -0.32, pitch: 0.092 }],
     ['flats', { x: 275, z: -226, yaw: -0.88, pitch: 0.11 }],
-    ['breach', { x: -65, z: 310, yaw: -1.66, pitch: -0.095 }],
     ['worm', { x: 3152, z: -84, yaw: -0.205, pitch: 0.105 }],
   ])
-  const visit = visits.get(encounter ? 'breach' : (region ?? ''))
+  const aerial = encounter === 'overlook' && params.has('aerial')
+  const visit = encounter ? encounters[encounter].start : visits.get(region)
   const start = savedRun ?? visit
   const world = await createWorld(engine, Number.isSafeInteger(seed) ? seed : 7109, initial, start)
   const { terrain } = world
@@ -105,7 +104,7 @@ async function main() {
   let player = new Player(terrain)
   if (start) {
     const { x, z, yaw, pitch } = start
-    Object.assign(player, { x, z, yaw, pitch, y: terrain.sample(x, z) })
+    Object.assign(player, { x, z, yaw, pitch: aerial ? 0.46 : pitch, y: terrain.sample(x, z) })
   }
   if (!account && !visit && initial.night > 0.5) {
     player.pitch = -0.43
@@ -363,10 +362,13 @@ async function main() {
     control.onlostpointercapture = commit
     return () => pointer !== null
   }
+  const gameSpeed = el<HTMLSelectElement>('gameSpeed')
+  gameSpeed.value = '1'
   captureRange(slider('sun'))
   const windDragging = captureRange(slider('wind'))
   el('defaults').onclick = () => {
     pref.forEach((field, i) => (field.value = defaults[i]))
+    gameSpeed.value = '1'
     slider('perf').checked = false
     refresh()
     selectSize()
@@ -623,6 +625,20 @@ async function main() {
       pause()
       return
     }
+    const faster = e.key === '+' || e.key === '=' || e.code === 'NumpadAdd' || e.code === 'BracketRight'
+    const slower = e.key === '-' || e.code === 'NumpadSubtract' || e.code === 'BracketLeft'
+    if (!account && (faster || slower || e.code === 'Backslash')) {
+      e.preventDefault()
+      if (e.code === 'Backslash') gameSpeed.value = '1'
+      else
+        gameSpeed.selectedIndex = clamp(
+          gameSpeed.selectedIndex + (faster ? 1 : -1),
+          0,
+          gameSpeed.length - 1,
+        )
+      message('Game speed · ' + gameSpeed.value + '×', 1200)
+      return
+    }
     if (worm.caught) return
     if (e.code === 'Space') {
       e.preventDefault()
@@ -657,27 +673,7 @@ async function main() {
     })
   }
   let blocked = false
-  function tick(dt: number, activeTime: number) {
-    sky = heavens(life.time, life.calendar)
-    const status = world.advance(returning ? 0 : player.x, returning ? 0 : player.z, sky)
-    if (returning && status === 'ready') {
-      player = new Player(terrain)
-      returning = false
-      el('enter').removeAttribute('disabled')
-      el('enter').querySelector('span')!.textContent = 'Enter desert'
-    }
-    const waiting = status === 'waiting' || status === 'error'
-    if (waiting !== blocked) {
-      blocked = waiting
-      message(
-        status === 'error'
-          ? 'Terrain worker stopped. Reload to continue.'
-          : waiting
-            ? 'Loading terrain…'
-            : '',
-        60000,
-      )
-    }
+  function simulate(dt: number, activeTime: number, waiting: boolean, wind: number) {
     const oldX = player.x,
       oldZ = player.z
     let landing = 0
@@ -745,11 +741,41 @@ async function main() {
         }
       }
     }
-    const wind = range('wind') * 0.01
     if (playing || !started) {
       world.tracks.fade(dt, wind)
       clock += dt
       windTime += dt * wind
+    }
+  }
+  function tick(dt: number, activeTime: number) {
+    sky = heavens(life.time, life.calendar)
+    const status = world.advance(returning ? 0 : player.x, returning ? 0 : player.z, sky)
+    if (returning && status === 'ready') {
+      player = new Player(terrain)
+      returning = false
+      el('enter').removeAttribute('disabled')
+      el('enter').querySelector('span')!.textContent = 'Enter desert'
+    }
+    const waiting = status === 'waiting' || status === 'error'
+    if (waiting !== blocked) {
+      blocked = waiting
+      message(
+        status === 'error'
+          ? 'Terrain worker stopped. Reload to continue.'
+          : waiting
+            ? 'Loading terrain…'
+            : '',
+        60000,
+      )
+    }
+    const wind = range('wind') * 0.01
+    // Keep physics steps bounded while drawing only once per real frame.
+    const rate = playing && !account ? Number(gameSpeed.value) : 1
+    const steps = Math.ceil(rate)
+    for (let i = 0; i < steps; i++) {
+      if (i > 0 && !playing) break
+      if (i > 0) sky = heavens(life.time, life.calendar)
+      simulate((dt * rate) / steps, (activeTime * rate) / steps, waiting, wind)
     }
     const gust = gustAt(clock)
     const charge = worm.state.charge
@@ -768,7 +794,13 @@ async function main() {
     )
     camera.fov = mix(camera.fov, 1.08 + 0.055 * player.sprint, dt * 5)
     world.animate(player, clock, breathing, windTime, wind, worm.caught)
-    if (view && !player.free) wormCamera(camera, view, range('motion') / 100, engulfed)
+    // Leave the target on the ridge so the pursuit runs even from above.
+    if (aerial && encounter && !player.free) {
+      const bearing = encounters.overlook.start.yaw
+      camera.position.x -= Math.sin(bearing) * 190
+      camera.position.z -= Math.cos(bearing) * 190
+      camera.position.y += 200
+    } else if (view && !player.free) wormCamera(camera, view, range('motion') / 100, engulfed)
     world.tracks.setWake(view, camera.position)
     if (playing && worm.caught)
       blackout.style.opacity = String(clamp((engulfed - (charge?.below ? 1.56 : 0.38)) / 0.68))
@@ -818,7 +850,7 @@ async function main() {
               describeSand(),
               describeWorm(),
               world.stats(),
-              timeLabel(life.time),
+              timeLabel(life.time) + ' · ' + gameSpeed.value + '×',
               temperature(life.air),
               'Sun ' + Math.round(life.sunlight * 100) + '%',
               'Water ' +

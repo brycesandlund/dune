@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { runStore } from '../runs.mjs'
-import { Worm, validWorm, disturbance, wormView } from '../src/worm.ts'
+import { Terrain } from '../src/terrain.ts'
+import { nextCenter } from '../src/stream.ts'
+import { Worm, validWorm, disturbance, wormView, encounters } from '../src/worm.ts'
 import { Wake } from '../src/wake.ts'
 import { wormSound } from '../src/wormSound.ts'
 import { carapace, ejecta } from '../src/leviathan.ts'
@@ -320,4 +322,29 @@ test('spray follows the previous vents around a turn and resets for another enco
   assert.deepEqual(data.slice(12, 16), [-0.5, -2, 0, -1])
   assert.deepEqual(data.slice(-4), [-1, -2, 0, -1])
   assert.deepEqual(sample(0, -100, 20).slice(-4), [0, 0, 0, -1])
+})
+
+test('overlook frames a maximum-range charge from the ridge all the way to contact', () => {
+  const p = { ...person(), ...encounters.overlook.start }
+  const ground = new Terrain(7109, undefined, nextCenter(p.x, 0), nextCenter(p.z, 0))
+  const worm = new Worm(ground.seed)
+  worm.summon(ground, p, 'overlook')
+  const w = worm.state.charge
+  const eye = ground.sample(p.x, p.z) + 1.7
+  assert.equal(w.radius, 75)
+  assert.equal(w.remaining, 2621)
+  assert.ok(Math.abs(Math.atan2(-w.dx, -w.dz) - p.yaw) < 0.001)
+  // Check the view from the player's eye over every intervening crest.
+  let horizon = -Infinity
+  let low = eye
+  for (let d = 1; d <= w.remaining; d += 2) {
+    const y = ground.sample(p.x - w.dx * d, p.z - w.dz * d)
+    if (d < 400) low = Math.min(low, y)
+    assert.ok(y + w.radius > eye + horizon * d)
+    horizon = Math.max(horizon, (y - eye) / d)
+  }
+  assert.ok(eye - low > 60)
+  for (let i = 0; i < 85 * 30 && !worm.caught && worm.state.charge; i++)
+    worm.advance(1 / 30, ground, p, 0)
+  assert.ok(worm.caught && w.dive === 0 && w.age > 79 && w.age < 81)
 })

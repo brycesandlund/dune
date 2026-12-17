@@ -84,6 +84,8 @@ Choose **Enable diagnostics** on the start screen or press **Esc** and choose it
 
 In an unsaved world, choose **Settings → Preview instruments** or [try the full HUD](http://localhost:5173/?instruments&hour=16.8&water=57). Previewing does not claim any items or alter your saved run.
 
+In diagnostics or an unsaved preview, **Settings → Game speed** changes the simulation from 0.25× to 8×. While playing, press `-` or `[` to slow down, `+` or `]` to speed up, or `\` for 1×. Reloading restores normal speed.
+
 Adding `?stream`, `?seed=7109` or a region opens an isolated, unsaved world. These worlds enable free flight, **Return to start** and a time slider in Settings. Add `&hour=0&calendar=4` for a two-moon midnight or `&water=4` for dehydration. Hours use a 24-hour dial and calendar is the starting orbital day. The stream overlay includes air temperature, direct exposure, water use per minute and the illuminated percentage of each moon. Free flight suspends water loss and freezes an active pursuit.
 
 
@@ -96,6 +98,8 @@ These links start on foot in the same streamed world. They use test seed 7109. *
 | [Mineral basin](http://localhost:5173/?region=spice) | Watch the low copper haze rise in gusts. At zero wind only a faint mineral tint remains between the ripples. |
 | [Bare flats](http://localhost:5173/?region=flats) | Cross a shallow, gently rolling pan. Compare its low relief to the surrounding slip faces. |
 | [Sandworm encounter](http://localhost:5173/?region=breach) | A 38 m worm approaches across the mineral pan. Stand still to see the full strike or sprint sideways when the head emerges. This test never writes to your run. |
+| [Aerial overlook](http://localhost:5173/?region=overlook&hour=7.25&aerial) | Watch the same charge from 200 m above and 190 m behind the ridge. Stay on foot to keep the pursuit running. |
+| [Ridge overlook](http://localhost:5173/?region=overlook&hour=7.25) | Stand still on a high dune facing a 150 m worm at maximum range (2,621 m). Watch the plume above the ridge straight ahead. The charge reaches you after about 80 seconds. |
 | [Giant charge](http://localhost:5173/?region=colossus&hour=16.7) | A 148 m worm starts 2.35 km away, reaches 56 m/s and strikes after about 69 seconds. Stand still to watch the entire approach. To see it pass, hold C and D together for the first minute, then turn left to follow it. |
 | [Strike from below](http://localhost:5173/?region=sinkhole&hour=15.7) | A 104 m worm dives under the pan. Leave the ring when the plume disappears or stay put to watch the floor open after about 36 seconds. |
 | [Deep desert](http://localhost:5173/?region=worm) | Start on a compact patch high on a ridge. Jump and take a few steps to attract a worm. Enable diagnostics to inspect vibration, distance and diameter. |
