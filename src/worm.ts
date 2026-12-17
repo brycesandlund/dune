@@ -16,6 +16,9 @@ export interface Charge {
   remaining: number
   locked: boolean
   dive: number
+  // Pre-existing checkpoints have neither field and resume a straight run.
+  strikeAt?: number
+  below?: boolean
 }
 export interface WormState {
   pressure: number
@@ -42,16 +45,19 @@ export function validWorm(s: WormState) {
   return (
     !!w &&
     [w.x, w.z, w.dx, w.dz, w.age, w.radius, w.speed, w.remaining].every(Number.isFinite) &&
-    Math.abs(w.x) < 1001500 &&
-    Math.abs(w.z) < 1001500 &&
+    Math.abs(w.x) < 1003500 &&
+    Math.abs(w.z) < 1003500 &&
     Math.abs(Math.hypot(w.dx, w.dz) - 1) < 0.001 &&
     w.radius >= 8 &&
-    w.radius <= 30 &&
-    w.speed >= 12 &&
-    w.speed <= 32 &&
+    w.radius <= 75 &&
+    w.speed >= 8 &&
+    w.speed <= 64 &&
     w.age >= 0 &&
-    w.age < 90 &&
-    Math.abs(w.remaining) < 900 &&
+    w.age <= 340 &&
+    Math.abs(w.remaining) < 3200 &&
+    (w.strikeAt === undefined ||
+      (Number.isFinite(w.strikeAt) && w.strikeAt >= 20 && w.strikeAt <= 300)) &&
+    (w.below === undefined || typeof w.below === 'boolean') &&
     typeof w.locked === 'boolean' &&
     Number.isFinite(w.dive) &&
     w.dive >= 0 &&
@@ -70,9 +76,44 @@ export function disturbance(surface: Surface, speed: number, landing: number, dt
   return transmission * (step + clamp(landing / 3.65) * (0.089 + drum * 0.85))
 }
 
-// The creature commits far enough out for a lateral sprint to clear
-// even the widest head. It can still run down someone fleeing straight.
-const lockRange = (radius: number) => 98 + radius * 3.2
+// The last run has a fixed bearing. Giants can cover it faster than a
+// sprinter can cross the mouth. Diving strikes retain their own warning.
+const lockRange = ({ below, speed, radius }: Pick<Charge, 'below' | 'speed' | 'radius'>) =>
+  below ? speed * (6.5 + radius * 0.27) : 98 + radius * 4.3
+const wakeLength = (r: number) => Math.max(110, 5 * r)
+export type Encounter = 'breach' | 'colossus' | 'sinkhole'
+
+// Stalking time and final charge speed are separate. A long warning
+// can end with a very fast breach. Only the giants can take five minutes.
+function profile(random: () => number) {
+  const band = random()
+  const r =
+    band < 0.29
+      ? 9 + random() * 5
+      : band < 0.67
+        ? 14 + random() * 11
+        : band < 0.9
+          ? 25 + random() * 21
+          : 46 + random() * 29
+  const size = (r - 9) / 66
+  const below = random() < 0.27 + 0.13 * size
+  const speed = 19 + random() * 3 - 3 * size
+  const distance = 555 + 1730 * size ** 1.32 + random() * (136 + 200 * size)
+  const seconds = Math.min(300, 25 + random() * 12 + (112 + random() * 165) * size ** 1.64)
+  return {
+    radius: r,
+    below,
+    speed: below ? speed : speed + (12 + random() * 33) * size ** 1.3,
+    distance,
+    seconds,
+  }
+}
+
+const previews = {
+  breach: { radius: 19, below: false, speed: 21, distance: 565, seconds: 29 },
+  colossus: { radius: 74, below: false, speed: 56, distance: 2350, seconds: 69 },
+  sinkhole: { radius: 52, below: true, speed: 20, distance: 705, seconds: 36 },
+}
 
 function course(ground: Ground, p: Traveller, bearing: number, distance: number, radius: number) {
   const dx = Math.sin(bearing),
@@ -81,18 +122,20 @@ function course(ground: Ground, p: Traveller, bearing: number, distance: number,
   let horizon = -Infinity,
     visible = 0,
     depth = 0
-  for (let i = 1; i <= 32; i++) {
-    const d = (distance * i) / 32
+  const samples = Math.max(64, Math.ceil(distance / 14))
+  for (let i = 1; i <= samples; i++) {
+    const d = (distance * i) / samples
     const x = p.x + dx * d,
       z = p.z + dz * d
     const bed = ground.conditions(x, z)
     if (bed.rock || bed.worm < 0.22) return -Infinity
     const elevation = (ground.sample(x, z) - eye) / d
-    if (i > 8 && elevation + (1.5 * radius) / d > horizon) visible++
+    if (i > samples * 0.2 && elevation + (3.6 * radius) / d > horizon)
+      visible += i > samples * 0.8 ? 3 : 1
     horizon = Math.max(elevation, horizon)
     depth += bed.worm
   }
-  return visible + depth * 0.42
+  return ((visible + depth * 0.36) * 64) / samples
 }
 
 export class Worm {
@@ -103,32 +146,38 @@ export class Worm {
     this.seed = seed
     this.state = state ?? { pressure: 0, count: 0, cooldown: 0, charge: null }
   }
-  summon(ground: Ground, p: Traveller, demo = false) {
+  summon(ground: Ground, p: Traveller, preview?: Encounter) {
     const state = this.state
     const rng = rand(cellSeed(this.seed ^ 3791, state.count, 7))
-    const size = rng()
-    const radius = demo ? 19 : (size < 0.32 ? 9 : size < 0.8 ? 14 : 21) + 4 * rng()
-    const speed = 17 + 0.22 * radius + rng() * 3
+    const {
+      radius,
+      below,
+      speed,
+      seconds,
+      distance: desired,
+    } = preview ? previews[preview] : profile(rng)
     let best = -Infinity
     let bearing = p.yaw,
       distance = 0
-    // Favor visible approaches in deep sand. Shorten the run-up in a
-    // pocket bounded by cliffs rather than charging through a massif.
-    for (const length of [340 + rng() * 90, 245, 155]) {
-      for (let i = 0; i < 20; i++) {
-        const offset = (i % 2 ? 1 : -1) * (0.08 + i * 0.15 + rng() * 0.1)
-        const value = course(ground, p, p.yaw + offset, length, radius) - 10 * Math.abs(offset)
-        if (value > best) {
-          best = value
-          bearing = p.yaw + offset
-          distance = length
+    // A narrow valley can force a shorter route. Never start a giant
+    // already on top of a player or route it through exposed rock.
+    if (preview) {
+      bearing = -1.565
+      distance = desired
+    } else {
+      for (const length of [desired, desired * 0.8, desired * 0.6, Math.min(820, desired * 0.46), 255]) {
+        if (length < lockRange({ below, speed, radius }) + 50) continue
+        for (let i = 0; i < 24; i++) {
+          const offset = (i % 2 ? 1 : -1) * (0.06 + i * 0.128 + rng() * 0.09)
+          const value = course(ground, p, p.yaw + offset, length, radius) - 15 * Math.abs(offset)
+          if (value > best) {
+            best = value
+            bearing = p.yaw + offset
+            distance = length
+          }
         }
+        if (distance) break
       }
-      if (distance) break
-    }
-    if (demo) {
-      bearing = p.yaw + 0.14
-      distance = 330
     }
     state.pressure = 0
     if (!distance) {
@@ -146,6 +195,8 @@ export class Worm {
       radius,
       speed,
       age: 0,
+      strikeAt: seconds,
+      below,
       remaining: distance,
       locked: false,
       dive: 0,
@@ -185,15 +236,35 @@ export class Worm {
     }
     const forward = vx * w.dx + vz * w.dz
     const across = vx * w.dz - vz * w.dx
-    if (Math.min(w.remaining, range) < lockRange(r)) w.locked = true
-    const travel = w.speed * dt
-    // The attack runs through the last target along a fixed bearing.
-    // Keep the mouth at sand level until it actually crosses that line.
-    if (w.locked && w.remaining > 0 && Math.abs(across) < r * 1.5 && !w.dive) {
+    const lock = lockRange(w)
+    const cruising = (w.strikeAt ?? 0) - w.age - lock / w.speed
+    if (w.remaining <= lock || (w.strikeAt !== undefined && cruising <= 0)) w.locked = true
+
+    // Close on the last vibration at a variable pace. Keep up with a
+    // retreating sound source, then accelerate over the last few seconds.
+    let velocity = w.speed
+    if (!w.locked && w.strikeAt !== undefined) {
+      const needed = (w.remaining - lock) / Math.max(dt, cruising)
+      const surge = w.below ? 5 : 2.2
+      velocity = clamp(
+        Math.max(needed, (w.remaining - 2650) * 0.17, w.speed * (1 - clamp(cruising / surge))),
+        0.35,
+        Math.max(32, w.speed),
+      )
+    }
+    // A runner going directly away still has to be overtaken. Budget
+    // the final stretch against five minutes of active pursuit.
+    if (w.locked && w.remaining > 0 && w.age > 240) {
+      const minimum = w.remaining / Math.max(dt, 300 - w.age)
+      velocity = clamp(minimum + (w.below ? 0 : 7.2), velocity, Math.max(32, w.speed))
+    }
+    const travel = velocity * dt
+    if (w.locked && !w.below && w.remaining > 0 && Math.abs(across) < r * 1.5 && !w.dive) {
       w.remaining += clamp(forward - w.remaining, -travel * 0.5, travel * 0.5)
     }
-    const ahead = ground.conditions(w.x + w.dx * (r + travel), w.z + w.dz * (r + travel))
-    if (w.dive || ahead.rock || ahead.worm < 0.15) {
+    const probe = w.below ? clamp(w.remaining, 0, r + travel) : r + travel
+    const ahead = ground.conditions(w.x + w.dx * probe, w.z + w.dz * probe)
+    if (w.dive || ahead.rock || ahead.worm < 0.15 || range > 3000 || (w.age >= 300 && w.remaining > 0)) {
       w.dive += dt
       w.locked = true
     }
@@ -202,54 +273,87 @@ export class Worm {
     w.remaining -= stride
     w.x += stride * w.dx
     w.z += stride * w.dz
+    // On a vertical strike x + dx*remaining is fixed once committed.
+    // A player cannot drag the sinkhole along while escaping its radius.
+    const elapsed = -w.remaining / w.speed
+    const hit = w.below
+      ? elapsed >= 0 &&
+        elapsed < 1.8 &&
+        Math.hypot(p.x - w.x - w.dx * w.remaining, p.z - w.z - w.dz * w.remaining) < r * 0.96
+      : w.remaining > -2 * r &&
+        forward >= -0.35 * r &&
+        forward <= travel + 0.08 * r &&
+        Math.abs(across) < r * 0.96
+    if (w.locked && !w.dive && !bed.rock && bed.worm >= 0.22 && hit) this.caught = true
     if (
-      w.locked &&
-      !w.dive &&
-      !bed.rock &&
-      bed.worm >= 0.22 &&
-      w.remaining > -2 * r &&
-      forward >= -0.35 * r &&
-      forward <= travel + 0.08 * r &&
-      Math.abs(across) < r * 0.96
+      !this.caught &&
+      (w.dive >= 2 || (w.below ? elapsed > 7 : w.remaining < -wakeLength(r)) || w.age > 335)
     ) {
-      this.caught = true
-    }
-    if (w.dive >= 2 || w.remaining < -Math.max(105, 6 * r) || w.age > 60) {
       state.charge = null
       state.cooldown = 24
     }
   }
 }
 
-export function breach(w: Charge) {
-  const r = w.radius
-  const near = smooth(clamp(1 - w.remaining / lockRange(r)))
-  const rise = smooth(clamp((near - 0.055) / 0.57))
-  const sink = smooth(clamp(-w.remaining / (4 * r)))
+const ramp = (x: number) => smooth(clamp(x))
+
+// The last stretch of an ambush is underground. Fade the travelling
+// plume before switching to the fixed place where the sand liquefies.
+export function breach(w: Charge, engulfed = 0) {
+  const lock = lockRange(w)
+  const near = ramp(1 - w.remaining / lock)
+  const elapsed = -w.remaining / w.speed + engulfed
+  const committed = (lock - w.remaining) / w.speed
+  const radial = !!w.below && w.locked && committed >= 1.5
+  const visible = (1 - ramp(w.dive / 2)) * ramp(w.age / 1.8)
+  if (radial) {
+    const warning = ramp((committed - 1.5) / 1.5)
+    const fade = visible * warning * (1 - ramp((elapsed - 3.2) / 3.8))
+    const opening = ramp((elapsed + 2.6) / 3.25) * (1 - ramp((elapsed - 1.9) / 2.9))
+    return {
+      radial,
+      near,
+      lift: opening,
+      fade,
+      elapsed,
+      impact: Math.exp(-(((elapsed + 0.65) / 0.66) ** 2)) * fade,
+    }
+  }
+  // The head clears the crest, then slams down through the surface.
+  // A second, lower surge ploughs straight through the falling sand.
+  const rise = ramp((near - 0.022) / 0.25)
+  const sink = ramp(-w.remaining / (4 * w.radius))
+  const lift = w.below ? 0 : (1 - ramp(w.dive / 1.24)) * rise * (1 - sink)
   const fade =
-    (1 - smooth(w.dive / 2)) *
-    smooth(clamp(w.age / 1.8)) *
-    (1 - smooth(clamp(-w.remaining / Math.max(105, 6 * r))))
-  const lift = (1 - smooth(clamp(w.dive / 1.24))) * rise * (1 - sink)
-  return { lift, fade, near }
+    visible * (w.below ? 1 - ramp(committed / 1.5) : 1 - ramp(-w.remaining / wakeLength(w.radius)))
+  const impact = w.below ? 0 : Math.exp(-(((near - 0.51) / 0.118) ** 2)) * fade * (1 - ramp(w.dive))
+  return { radial, near, lift, fade, elapsed, impact }
 }
 
-// A single view of the charge drives the skin, wake, acoustics and shake.
-export function wormView(w: Charge, ground: Ground, p: Traveller) {
-  const { lift, fade, near } = breach(w)
-  const { x, z, dx, dz, age, radius: r } = w
+export function wormView(w: Charge, ground: Ground, p: Traveller, engulfed = 0) {
+  const { lift, fade, near, impact, radial, elapsed } = breach(w, engulfed)
+  const { dx, dz, radius: r } = w
+  const x = w.x + (radial ? dx * w.remaining : 0)
+  const z = w.z + (radial ? dz * w.remaining : 0)
   const range = Math.hypot(x - p.x, z - p.z)
   const pan = (Math.cos(p.yaw) * (x - p.x) - Math.sin(p.yaw) * (z - p.z)) / Math.max(1, range)
-  const surge = lift * (1 - smooth(clamp((near - 0.62) / 0.38)))
-  const height =
-    (2 * ground.sample(x, z) +
-      ground.sample(x + dx * r * 0.6, z + dz * r * 0.6) +
-      ground.sample(x - dx * r * 0.6, z - dz * r * 0.6)) *
-    0.25
-  const y = height + r * (-1.37 + lift * 1.52 + surge * 0.48 + 0.038 * Math.sin(age * 2.4))
-  const proximity = clamp(1 - range / (185 + 3 * r))
-  const shake = fade * (0.018 + 0.982 * proximity ** 2) * mix(0.65, 1.1, clamp((r - 9) / 15))
-  const impact = Math.exp(-(((near - 0.31) / 0.088) ** 2)) * fade * (1 - smooth(clamp(w.dive)))
+  const surge = lift * (1 - ramp((near - 0.28) / 0.29))
+  const plunge = lift * ramp((near - 0.34) / 0.22) * (1 - ramp((near - 0.56) / 0.4))
+  const height = radial
+    ? ground.sample(x, z)
+    : (2 * ground.sample(x, z) +
+        ground.sample(x + dx * r * 0.6, z + dz * r * 0.6) +
+        ground.sample(x - dx * r * 0.6, z - dz * r * 0.6)) *
+      0.25
+  const age = w.age + engulfed
+  const y = radial
+    ? height + r * (-1.17 + 1.37 * lift)
+    : height + r * (-1.37 + lift * 1.52 + surge * 0.83 - plunge * 0.35 + 0.038 * Math.sin(age * 2.4))
+  // Distance to the rim matters more than distance to a giant's centre.
+  const clearance = Math.max(0, range - r)
+  const proximity = ramp(1 - clearance / 42)
+  const shake =
+    fade * proximity * (radial ? ramp((elapsed + 2.5) / 2.3) : 1) * mix(0.21, 0.36, clamp(r / 75))
   return {
     x,
     y,
@@ -262,9 +366,12 @@ export function wormView(w: Charge, ground: Ground, p: Traveller) {
     fade,
     range,
     pan,
-    shake: shake + impact * 0.31,
+    shake,
     height,
     impact,
+    radial,
+    near,
+    elapsed,
   }
 }
 export type WormView = ReturnType<typeof wormView>

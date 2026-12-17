@@ -10,13 +10,14 @@ export const RIPPLE_RADIUS = 11
 
 // A single batch can span the whole circle around the player. Cull each
 // parent before submitting its thousands of small triangles to the GPU.
-function visibleFace(planes: Plane[], p: number[], i: number) {
+function visibleFace(planes: Plane[], p: number[], i: number, displacement: number) {
   for (const {
     normal: { x, y, z },
     d,
   } of planes) {
-    // Allow extra space for the displaced crests.
-    const edge = -d - 0.04
+    // The wake moves vertices vertically after CPU culling. Expand
+    // planes only along their vertical component while it passes.
+    const edge = -d - 0.04 - Math.abs(y) * displacement
     if (
       x * p[i] + y * p[i + 1] + z * p[i + 2] < edge &&
       x * p[i + 4] + y * p[i + 5] + z * p[i + 6] < edge &&
@@ -30,6 +31,7 @@ function visibleFace(planes: Plane[], p: number[], i: number) {
 // Reuse one fine mesh per triangle shape (regular grid, ridge, stitching
 // fans). Only the parent corners need to be uploaded as the camera moves.
 export class Ripples {
+  displacement = 0
   private batches = new Map<string, { mesh: Mesh; instances: number[]; visible: Float32Array }>()
   constructor(
     private scene: Scene,
@@ -95,7 +97,7 @@ export class Ripples {
       }
       const out = batch.visible
       for (let i = 0; i < p.length; i += 16) {
-        if (!visibleFace(this.scene.frustumPlanes, p, i)) continue
+        if (!visibleFace(this.scene.frustumPlanes, p, i, this.displacement)) continue
         // Static terrain: the first XZ corner uniquely identifies a
         // translated copy of this shape, even across tile boundaries.
         const j = count++ * 16

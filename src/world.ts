@@ -242,11 +242,14 @@ export async function createWorld(
   const air = shader('sky', 'sky')
   air.setVector3('pole', new Vector3(pole.x, pole.y, pole.z))
   air.setVector3('west', new Vector3(west.x, west.y, west.z))
+  // Plumes can crest the terrain skyline beyond the sky box itself.
+  // Leave the depth buffer to the dunes and other opaque geometry.
+  air.disableDepthWrite = true
   sky.material = air
   const sand = shader('sand', 'terrain')
   const ripples = shader('wind ripples', 'detail')
   const prints = shader('boot tracks', 'prints')
-  const worms = wormRenderer(scene, grain, [sand, ripples, prints])
+  const worms = wormRenderer(scene, grain, [sand, ripples, prints, dust])
   const tracks = new Tracks(scene, terrain, prints, ripples)
   const post = new ShaderMaterial(
     'survey kit',
@@ -380,7 +383,9 @@ export async function createWorld(
     right.set(Math.cos(camera.rotation.y), 0, -Math.sin(camera.rotation.y))
     dust.setVector3('rightDir', right)
     dust.setFloat('gust', gust)
-    dust.setFloat('altitude', camera.position.y - terrain.sample(camera.position.x, camera.position.z))
+    const groundLevel = terrain.sample(camera.position.x, camera.position.z)
+    dust.setFloat('altitude', camera.position.y - groundLevel)
+    worms.sprayMaterial.setFloat('groundLevel', groundLevel)
     tracks.updateSurface(camera.position.x, camera.position.z)
     for (const mat of [air, dust, ...lit, ...worms.materials]) {
       mat.setVector3('eye', camera.position)

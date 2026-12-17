@@ -20,8 +20,8 @@ attribute vec2 uv;
 uniform float trailTime;
 varying vec4 impression;
 #endif
-#ifdef DETAIL
 uniform sampler2D grain;
+#ifdef DETAIL
 #include<windBed>
 #endif
 uniform sampler2D lightMap;
@@ -72,6 +72,26 @@ void main(){
   }
 #endif
   disturb(point,slope);
+#ifdef INSTANCES
+  // A subdivided ripple edge borders a single straight edge on the
+  // coarse mesh. The nonlinear bow wave would pull the two apart.
+  // At that boundary interpolate the displaced endpoints instead.
+  if(eruption.y>0. && min(min(position.x,position.y),position.z)<.00001 &&
+      distance(eye.xz,point.xz)>RIPPLE_RADIUS &&
+      distance(maw.xz,point.xz)<6.5*maw.w){
+    vec3 state=upheaval;
+    float edgeHeight=0.;
+    for(int i=0;i<3;i++){
+      if(position[i]<=.00001)continue;
+      vec3 corner=i==0?world0.xyz:(i==1?world1.xyz:world2.xyz);
+      vec3 dummy=vec3(0.,1.,0.);
+      disturb(corner,dummy);
+      edgeHeight+=position[i]*corner.y;
+    }
+    point.y=edgeHeight;
+    upheaval=state;
+  }
+#endif
   gl_Position=worldViewProjection*vec4(point,1.);
   float haze=smoothstep(85.,470.,gl_Position.w);
   gl_Position.y+=gl_Position.w*.00032*heat*haze*sin(.62*point.x+clockTime*4.5+sin(point.z*.24-clockTime*1.75));

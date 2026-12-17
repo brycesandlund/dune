@@ -4,12 +4,13 @@ attribute vec4 color;
 uniform mat4 worldViewProjection;
 uniform vec4 maw;
 uniform vec4 course;
+uniform vec4 eruption;
 varying vec3 point;
 varying vec3 hide;
 varying vec3 tissue;
 
 void main(){
-  float t=course.z, d=position.z;
+  float t=course.z*sqrt(19./maw.w), d=position.z;
   vec2 axis=course.xy, across=vec2(-axis.y,axis.x);
   float flex=sin(d*5.-t*4.1+position.y*1.7);
   float collar=1.-smoothstep(.03,1.8,d);
@@ -30,7 +31,8 @@ void main(){
   q.x+=smoothstep(.35,4.,d)*.66*sin(d*.88-1.1*t);
   q.y-=d*(.05+.36*smoothstep(.32,4.,d));
   q.z+=.023*flex;
-  point=maw.xyz+maw.w*vec3(across.x*q.x-axis.x*q.z,q.y,across.y*q.x-axis.y*q.z);
+  vec2 xz=across*q.x-axis*(eruption.z>.5?q.y:q.z);
+  point=maw.xyz+maw.w*vec3(xz.x,eruption.z>.5?-q.z:q.y,xz.y);
   hide=position;
   tissue=color.rgb;
   gl_Position=worldViewProjection*vec4(point,1.);

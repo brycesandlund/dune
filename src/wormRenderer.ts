@@ -7,6 +7,7 @@ import { clamp, mix } from './geography.ts'
 import type { Scene } from '@babylonjs/core/scene'
 import type { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import type { WormView } from './worm.ts'
+import { Wake, wakeSamples } from './wake.ts'
 import { carapace, ejecta } from './leviathan.ts'
 import shared from './shaders/shared.glsl?raw'
 import bodyVertex from './shaders/leviathan.vert.glsl?raw'
@@ -32,6 +33,8 @@ export function wormRenderer(scene: Scene, grain: RawTexture, land: ShaderMateri
           'solar',
           'skyLight',
           'screenSize',
+          'groundLevel',
+          'wakeTrail',
           ...wormUniforms,
         ],
         samplers: ['grain'],
@@ -44,7 +47,13 @@ export function wormRenderer(scene: Scene, grain: RawTexture, land: ShaderMateri
     return mat
   }
   const body = material('sandworm', bodyVertex, bodyPixel)
-  const dust = material('sand spray', sprayVertex, sprayPixel, true)
+  const wake = new Wake()
+  const dust = material(
+    'sand spray',
+    sprayVertex.replace('WAKE_SAMPLES', String(wakeSamples)),
+    sprayPixel,
+    true,
+  )
   function model(mat: ShaderMaterial, geometry: ReturnType<typeof carapace>) {
     const mesh = new Mesh(mat.name, scene)
     const data = new VertexData()
@@ -69,11 +78,13 @@ export function wormRenderer(scene: Scene, grain: RawTexture, land: ShaderMateri
       const { x, y, z, dx, dz, age, lift, r, height, fade } = view
       maw.set(x, y, z, r)
       course.set(dx, dz, age, lift)
-      eruption.set(height, fade, 0, 0)
+      eruption.set(height, fade, Number(view.radial), view.elapsed)
+      dust.setArray4('wakeTrail', wake.sample(view))
       spray ??= model(dust, ejecta())
       // Upload once during distant wormsign, well before the first breach.
       creature ??= model(body, carapace())
     } else {
+      wake.clear()
       maw.set(0, 0, 0, 0)
       eruption.set(0, 0, 0, 0)
     }
@@ -85,19 +96,29 @@ export function wormRenderer(scene: Scene, grain: RawTexture, land: ShaderMateri
       mat.setVector4('eruption', eruption)
     }
   }
-  return { materials, update }
+  return { materials, sprayMaterial: dust, update }
 }
 
 // Apply after the normal gait so these offsets never feed back into
 // movement, the chase bearing or the location in a server checkpoint.
 export function wormCamera(camera: FreeCamera, view: WormView, scale: number, engulfed: number) {
-  const t = view.age + engulfed
+  const t = view.age
   const shock = view.shake * scale
   camera.position.y += shock * (0.102 * Math.sin(t * 27) + 0.064 * Math.sin(t * 43.2))
   camera.rotation.x += shock * (0.017 * Math.sin(t * 31.4) + 0.012 * Math.sin(t * 55))
   camera.rotation.y += shock * 0.012 * Math.sin(t * 34.8)
   camera.rotation.z += shock * (0.024 * Math.sin(t * 13.7) + 0.019 * Math.sin(t * 48))
-  if (engulfed > 0) {
+  if (view.radial && engulfed > 0) {
+    // The floor collapses before the lip overtakes the camera. Track
+    // the fall into the throat without rotating the player controller.
+    const fall = clamp(engulfed / 2.12)
+    const pitch = clamp(engulfed / 0.95)
+    camera.rotation.x = mix(camera.rotation.x, 1.52, pitch * pitch * (3 - 2 * pitch))
+    camera.rotation.z += 0.13 * fall * scale
+    camera.position.x = mix(camera.position.x, view.x, fall)
+    camera.position.z = mix(camera.position.z, view.z, fall)
+    camera.position.y += view.r * (0.22 * Math.sin(fall * 3.14) - 1.65 * fall * fall)
+  } else if (engulfed > 0) {
     const f = clamp(engulfed / 0.86)
     const pull = f * f * (3 - 2 * f)
     const aim = Math.atan2(-view.dx, -view.dz) - camera.rotation.y

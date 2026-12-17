@@ -1,4 +1,5 @@
 varying vec3 slope;
+varying vec3 upheaval;
 uniform sampler2D lightMap;
 uniform vec3 stationPoint;
 uniform vec4 maw;
@@ -8,6 +9,10 @@ uniform vec4 eruption;
 vec2 wormShade(vec3 p){
   if(course.w<=.0||eruption.y<=0.)return vec2(1.);
   vec3 v=(maw.xyz-p)/maw.w;
+  if(eruption.z>.5){
+    float sink=(1.-smoothstep(.9,1.37,length(v.xz)))*course.w;
+    return vec2(1.-.83*sink,1.-.56*sink);
+  }
   vec3 tail=v-vec3(course.x,.36,course.y)*1.57;
   vec3 a=v-sun*dot(v,sun);
   vec3 b=tail-sun*dot(tail,sun);
@@ -86,7 +91,7 @@ void main(){
   vec4 field=texture2D(lightMap,(p-center)/grid.x+.5);
   float shadow=visibility(p), rock=field.b;
   // Steep cliff edges can cross the interpolated sand/stone mask.
-  rock=max(rock,1.-smoothstep(.38,.64,n.y));
+  rock=max(rock,(1.-smoothstep(.38,.64,n.y))*(1.-upheaval.x));
   vec2 shade=wormShade(point);
   shadow*=shade.x*skyLight.z*(1.-silhouette(point))*(1.-postShade(point-stationPoint));
   float day=smoothstep(.06,.58,solar.y);
@@ -108,6 +113,40 @@ void main(){
   // Loose sand can blow across the bed, but cannot climb exposed walls.
   float sandWind=wind*(1.-smoothstep(.02,.38,rock))*smoothstep(.45,.76,normalize(slope).y);
   vec3 sand=duneMaterial(p,n,rd,shadow,day,dist,track,sandWind,field.ra);
+  if(upheaval.x>.001){
+    // Rolling sand loses its ordered wind comb. Uneven bands of loose
+    // grains run down the shoulders, or inwards into a collapsing bed.
+    vec2 q=p-maw.xz;
+    vec2 flow=eruption.z>.5?normalize(q+vec2(.001)):course.xy;
+    float t=course.z;
+    vec2 st=p+flow*t*.83;
+    float cell=skyNoise(st*2.7+skyNoise(st*.83)*.4);
+    float grit=skyNoise(st*10.2+vec2(cell));
+    float froth=smoothstep(.32,.84,cell*.67+grit*.33);
+    float clumps=(froth-.42)*(1.-smoothstep(14.,82.,dist));
+    float spray=smoothstep(.0,.43,upheaval.y);
+    vec3 sift=vec3(.47,.31,.20)+vec3(.57,.48,.32)*sat(dot(n,sun))*shadow;
+    sift*=1.+.19*clumps+.13*spray;
+    sand=mix(sand,sift,upheaval.x*.48);
+  }
+  // Cover the collapsing inner face with falling sand. Project the
+  // stream along gravity so the bed texture never stretches down it.
+  if(upheaval.z>.02){
+    vec2 offset=point.xz-maw.xz;
+    float drop=point.y+course.z*6.;
+    vec2 along=eruption.z>.5?maw.w*offset/max(.1,length(offset)):offset;
+    float curl=skyNoise(along*.37+drop*vec2(.087,-.045));
+    vec2 flow=along*1.89+vec2(curl*.85)+drop*vec2(.16,.29);
+    float streak=skyNoise(flow);
+    float grains=skyNoise(flow*5.2+streak+vec2(drop));
+    grains=mix(grains,skyNoise(vec2(dot(along,vec2(.6,-.8)),drop)*6.7+curl),.48);
+    float stream=.32*curl+.33*streak+.35*grains;
+    float edge=smoothstep(.02,1.44,upheaval.z);
+    float occlude=exp(-upheaval.z*1.52/maw.w);
+    vec3 falling=mix(vec3(.49,.32,.19),vec3(1.,.72,.45),stream)*(.63+.37*skyLight.z);
+    falling*=occlude*(.89+.14*stream+.24*grains);
+    sand=mix(sand,falling,edge);
+  }
   // Sandstone bands and exposed cliff faces.
   vec3 col=sand;
   vec3 dx=dFdx(point), dy=dFdy(point);
@@ -151,6 +190,15 @@ void main(){
     float d=distance(rd,solar);
     vec3 sky=skyGradient(haze,y,day,horizonWeight(y,day),d);
     col=mix(col,sky+skyVeil(rd,y,d),edge);
+  }
+  // Light falls off sharply down the throat, including any displaced
+  // sand still falling across the back wall.
+  if(upheaval.z>.0 && course.w>.0 && eruption.y>.0){
+    vec3 local=(point-maw.xyz)/maw.w;
+    float deep=eruption.z>.5 ? -local.y : -dot(local.xz,course.xy);
+    float lateral=eruption.z>.5 ? length(local.xz):abs(dot(local.xz,vec2(course.y,-course.x)));
+    float trench=smoothstep(.02,.55,upheaval.z/maw.w);
+    col*=1.-.995*trench*smoothstep(.12,1.2,deep)*(1.-smoothstep(.76,1.05,lateral))*smoothstep(.03,.61,course.w);
   }
   gl_FragColor=vec4(finish(col),1.);
 }

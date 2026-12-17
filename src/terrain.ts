@@ -134,9 +134,9 @@ function formations(
   cz: number,
   sites: Basin[],
   noise: ReturnType<typeof noiseSeed>,
+  reach = HALF + 480,
 ) {
   const rocks = start.slice()
-  const reach = HALF + 480
   for (let j = Math.floor((cz - reach) / 640); j <= Math.floor((cz + reach) / 640); j++)
     for (let i = Math.floor((cx - reach) / 640); i <= Math.floor((cx + reach) / 640); i++) {
       const dice = rand(cellSeed(seed, i, j))
@@ -185,6 +185,11 @@ interface Rect {
   top: number
 }
 
+const shelf = 135
+function shelfDepth(dx: number, dz: number) {
+  return smooth(clamp((Math.sqrt(dx * dx + dz * dz) - 12) / (shelf - 12)))
+}
+
 export class Terrain implements Field {
   cx = 0
   cz = 0
@@ -194,6 +199,7 @@ export class Terrain implements Field {
   shadows!: Uint8Array
   sites!: Basin[]
   private nearby!: Basin[]
+  private distant?: { sites: Basin[]; rocks: Rock[] }
   private noise: ReturnType<typeof noiseSeed>
   readonly seed: number
   constructor(seed = 7109, field?: Field, cx = 0, cz = 0) {
@@ -205,6 +211,7 @@ export class Terrain implements Field {
   install({ cx, cz, height, light, shadows }: Field) {
     this.cx = cx
     this.cz = cz
+    this.distant = undefined
     // Include sites far enough away to affect rock selection at the outer edge.
     this.sites = basinsIn(this.seed, cx, cz, HALF + 1150, this.noise)
     // Mesh refinement calls sand() millions of times. Keep only sites
@@ -295,8 +302,8 @@ export class Terrain implements Field {
       }
     }
   }
-  sand(x: number, z: number, pixel?: number) {
-    const flat = flatAt(this.nearby, this.noise, x, z)
+  sand(x: number, z: number, pixel?: number, sites = this.nearby) {
+    const flat = flatAt(sites, this.noise, x, z)
     if (pixel === undefined && flat?.weight === 1) return floorHeight(this.noise, x, z, flat.site)
     const sea =
       pixel !== undefined || Math.max(Math.abs(x), Math.abs(z)) > 850 ? sandSea(this.noise, x, z) : 0
@@ -316,7 +323,6 @@ export class Terrain implements Field {
   // Buried shoulders of major massifs divide the sand into traversable
   // corridors and shallow pockets. Loose fallen blocks only mask themselves.
   private bedrock(rect: Rect, x: number, z: number, rx: number, rz: number) {
-    const shelf = 135
     const ix = (x - this.cx + HALF) / STEP,
       iz = (z - this.cz + HALF) / STEP
     const left = Math.max(rect.left, Math.floor(ix - (rx + shelf) / STEP)),
@@ -329,7 +335,7 @@ export class Terrain implements Field {
       for (let i = left; i < right; i++) {
         const dx = Math.max(0, Math.abs(i - ix) * STEP - rx)
         const k = (j * N + i) * 4 + 3
-        const depth = smooth(clamp((Math.sqrt(dx * dx + dz * dz) - 12) / (shelf - 12)))
+        const depth = shelfDepth(dx, dz)
         this.light[k] = Math.min(this.light[k], 255 * depth)
       }
     }
@@ -440,7 +446,44 @@ export class Terrain implements Field {
       j = Math.min(Math.floor(v), bottom + SIZE - 1)
     return { k: i - left + (j - bottom) * N, dx: u - i, dz: v - j }
   }
+  // A far plume can be seen beyond the last mesh. Query the same dune
+  // and basin functions out there without allocating more height grids.
+  // Test the buried shoulders of massifs. Individual loose rocks only
+  // matter once they are close enough to be in the full collision field.
+  private outlying() {
+    if (!this.distant) {
+      const reach = 4000
+      const sites = basinsIn(this.seed, this.cx, this.cz, reach + 840, this.noise)
+      const rocks = formations(this.seed, this.cx, this.cz, sites, this.noise, reach)
+      this.distant = { sites, rocks }
+    }
+    return this.distant
+  }
+  private distantBed(x: number, z: number) {
+    const { sites, rocks } = this.outlying()
+    const flat = flatAt(sites, this.noise, x, z)
+    const sea = sandSea(this.noise, x, z)
+    const rich = flat?.site.rich
+    const depth = Math.max(0.2 + 0.8 * sea, rich ? flat.weight : 0)
+    let bed = substrate(this.noise, x, z, depth)
+    for (const [px, pz, rx, rz] of rocks) {
+      const dx = Math.max(0, Math.abs(x - px) - rx)
+      if (dx >= shelf) continue
+      const dz = Math.max(0, Math.abs(z - pz) - rz)
+      if (dz < shelf) bed = Math.min(bed, 255 * shelfDepth(dx, dz))
+    }
+    const worm = clamp(bed / DEEP)
+    return {
+      rock: bed === 0,
+      worm,
+      wormTerritory: worm >= 0.55,
+      drum: clamp((bed - DEEP) / (255 - DEEP)),
+      spice: rich ? mineral(this.noise, x, z, flat) : 0,
+      flat: flat?.weight ?? 0,
+    }
+  }
   conditions(x: number, z: number) {
+    if (Math.abs(x - this.cx) > HALF || Math.abs(z - this.cz) > HALF) return this.distantBed(x, z)
     const { k: cell, dx, dz } = this.cell(x, z)
     const k = 4 * cell,
       a = this.light
@@ -460,6 +503,8 @@ export class Terrain implements Field {
     return this.light[(i + j * N) * 4 + 2]
   }
   sample(x: number, z: number) {
+    if (Math.abs(x - this.cx) > HALF || Math.abs(z - this.cz) > HALF)
+      return this.sand(x, z, undefined, this.outlying().sites)
     const { k, dx, dz } = this.cell(x, z)
     const h = this.height
     // Follow the continuous sand profile at crests, preserving the height

@@ -74,3 +74,31 @@ test('streaming diagonal strips, eviction and revisiting agree with cold generat
   assert.ok(light.some((v, i) => i % 4 === 2 && v > 0))
   assert.ok(light.every((v, i) => v === terrain.light[i]))
 })
+
+test('long-range wormsign samples real dunes, flats and rock shelves before tiles arrive', () => {
+  const terrain = new Terrain(7109, undefined, 0, 320)
+  const probes = []
+  for (let x = -2560; x <= -1360; x += 55) {
+    for (let z = 0; z < 1440; z += 40) {
+      const { worm, flat } = terrain.conditions(x, z)
+      probes.push({ x, z, worm, flat, h: terrain.sample(x, z) })
+    }
+  }
+  terrain.shift(-1920, 640)
+  let sand = 0,
+    shelf = 0,
+    basin = 0
+  for (const { x, z, worm, flat, h } of probes) {
+    const actual = terrain.conditions(x, z)
+    if (worm === 0) {
+      assert.ok(actual.worm < 0.02)
+      shelf++
+    }
+    if (actual.rock || !worm) continue
+    assert.ok(Math.abs(h - terrain.sample(x, z)) < 0.0001)
+    assert.ok(Math.abs(worm - actual.worm) < 0.012)
+    if (flat > 0) basin++
+    sand++
+  }
+  assert.ok(sand > 50 && shelf && basin, JSON.stringify({ sand, shelf, basin }))
+})

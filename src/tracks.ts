@@ -1,3 +1,4 @@
+import type { WormView } from './worm.ts'
 import { stance } from './gait.ts'
 import type { Scene } from '@babylonjs/core/scene'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -19,6 +20,21 @@ interface Tile {
 }
 
 const tileOrigin = (p: number) => Math.floor(p / METRES) * METRES
+
+// Conservative projection of the vertex shader's wake onto the ground.
+// A circle centred on a tile (or the camera) only needs extra culling
+// margin when it meets the actual wave or its trailing trench.
+function touchesWake(view: WormView, x: number, z: number, margin: number) {
+  const u = x - view.x,
+    v = z - view.z
+  if (view.radial) return u * u + v * v <= (2 * view.r + margin) ** 2
+  const along = u * view.dx + v * view.dz
+  return (
+    along <= 1.8 * view.r + margin &&
+    along >= -5.3 * view.r - margin &&
+    Math.abs(u * view.dz - v * view.dx) <= 3.6 * view.r + margin
+  )
+}
 
 export class Tracks {
   private ripples: Ripples
@@ -86,6 +102,23 @@ export class Tracks {
       }
     }
   }
+  // Babylon sees the undisturbed tile bounds. Keep a tile and its
+  // boot patches active if a passing wake could lift them into view.
+  setWake(view: WormView | undefined, eye: { x: number; z: number }) {
+    const active = view && view.fade > 0 ? view : undefined
+    if (!active && !this.disturbed) return
+    this.disturbed = !!active
+    this.ripples.displacement =
+      active && touchesWake(active, eye.x, eye.z, RIPPLE_RADIUS + 4) ? active.r * 6 : 0
+    for (const { mesh, patches } of this.tiles.values()) {
+      const bounds = mesh.getBoundingInfo().boundingSphere
+      const touched = !!active && touchesWake(active, bounds.center.x, bounds.center.z, bounds.radius)
+      mesh.alwaysSelectAsActiveMesh = touched
+      for (const patch of patches.values()) patch.alwaysSelectAsActiveMesh = touched
+    }
+  }
+  private disturbed = false
+
   // Choose exactly one representation for each face, in priority order:
   // boot patch, instanced ripple mesh, or distant terrain. Keep a guard
   // band so the vertex displacement is already zero at every outside edge.

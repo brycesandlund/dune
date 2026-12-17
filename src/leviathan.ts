@@ -136,15 +136,20 @@ export function carapace() {
 export function ejecta() {
   const mesh = buffers(),
     random = rand(973)
-  for (let i = 0; i < 2150; i++) {
-    const k = i * 4
-    const seed = [random(), random(), random(), i < 115 ? 0 : i < 245 ? 1 : 2]
-    for (const u of [-1, 1])
-      for (const v of [-1, 1]) {
-        mesh.positions.push(u, v, randomSeed(i))
-        mesh.colors.push(...seed)
-      }
-    mesh.indices.push(k, k + 1, k + 2, k + 2, k + 1, k + 3)
+  // Batch by spray type so suspended dust is behind the denser fans.
+  // The last three populations only fire during a running breach.
+  const groups = [148, 282, 4670, 400, 560, 2300, 320]
+  for (const [kind, count] of groups.entries()) {
+    for (let i = 0; i < count; i++) {
+      const k = mesh.positions.length / 3
+      const seed = [random(), random(), random(), kind]
+      for (const u of [-1, 1])
+        for (const v of [-1, 1]) {
+          mesh.positions.push(u, v, randomSeed(k / 4))
+          mesh.colors.push(...seed)
+        }
+      mesh.indices.push(k, k + 1, k + 2, k + 2, k + 1, k + 3)
+    }
   }
   return mesh
 }

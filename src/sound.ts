@@ -1,3 +1,4 @@
+import { wormSound } from './wormSound.ts'
 import type { WormView } from './worm.ts'
 import type { Player } from './player.ts'
 import { clamp, smooth } from './terrain.ts'
@@ -196,6 +197,11 @@ export class Soundscape {
         [148, 1.3],
         [480, 1.7],
         [1900, 0.52],
+        [38, 0.86], // rolling subsoil
+        [235, 1.72], // fracturing crust
+        [3280, 0.74], // sand falling back into the throat
+        [83, 6.7], // long resonances in the bed
+        [110, 1.1], // reflected impacts
       ])
         this.tremors.push(this.layer(hz, q))
       // A falling, rough-edged call rides above the sub-bass. Its upper
@@ -212,7 +218,7 @@ export class Soundscape {
       this.voice.gain.value = 0
       this.bellow.connect(this.throat).connect(this.voice).connect(this.bus)
       this.bellow.start()
-      for (const hz of [38, 76, 114]) {
+      for (const hz of [31, 32, 62, 93]) {
         const osc = ctx.createOscillator(),
           amp = ctx.createGain()
         osc.frequency.value = hz
@@ -222,47 +228,37 @@ export class Soundscape {
         this.rumble.push({ osc, amp })
       }
     }
-    const age = view ? view.age + engulfed : t
-    const lift = view?.lift ?? 0
-    const pulse = 0.5 + 0.5 * Math.cos(5.7 * age + 0.57 * Math.sin(3.1 * age))
-    const crush = Math.exp(-engulfed * 5.4) * Number(engulfed > 0)
-    const fade = 1 - smooth(clamp(engulfed / 1.1))
-    const mass = view ? view.r / 19 : 1
-    const volume =
-      fade *
-      (view
-        ? view.fade * (0.16 + 0.47 * clamp(1 - view.range / 375)) + 0.48 * view.shake
-        : 0.09 * warning)
-    const crack = view?.impact ?? 0
-    const roll = volume * (0.47 + 0.76 * pulse ** 4) + 0.5 * crack
-    const roar = volume * lift * (0.9 + 0.1 * Math.sin(age * 23))
-    const treble = 1 - smooth(clamp(engulfed / 0.25))
-    const grit = 0.83 + 0.17 * Math.sin(59 * age + 2.4 * Math.cos(17 * age))
-    const amps = [
-      roll * 2.6 + crush * 3,
-      volume * 0.57 + roar * 1.16 + 1.6 * crack,
-      treble * grit * (0.21 * volume + 0.42 * roar + 1.12 * crack),
-      treble * grit * (0.027 * volume + 0.14 * roar + 0.26 * crack),
-    ]
-    const pitch =
-      (1.07 - 0.13 * mass) *
-      (0.96 + 0.09 * pulse + 0.06 * Math.sin(2.18 * age) + lift * 0.15 - 0.38 * (1 - treble))
-    const call = (32 + 21 * crack + 6 * pulse + 1.6 * Math.sin(age * 21)) * (1.17 - mass * 0.18)
-    this.bellow.frequency.setTargetAtTime(call * (0.67 + 0.33 * treble), t, 0.025)
-    this.throat.frequency.setTargetAtTime(165 + 144 * crack + 94 * lift + 45 * pulse, t, 0.034)
-    this.voice.gain.setTargetAtTime(
-      (0.04 * roll + 0.19 * roar + 0.15 * crack + 0.3 * crush) * grit,
+    const { pitch, sub, bass, noise, voice, call, treble, crack, pulse, lift, moan } = wormSound(
+      view,
+      warning,
+      engulfed,
       t,
-      0.036,
     )
+    this.bellow.frequency.setTargetAtTime(call, t, 0.03)
+    this.throat.frequency.setTargetAtTime((170 + 140 * crack + 86 * lift + 40 * pulse) * pitch, t, 0.04)
+    this.voice.gain.setTargetAtTime(voice, t, 0.035)
+    const frequencies = [
+      65,
+      148,
+      415 + 166 * pulse,
+      1870,
+      39,
+      225 + 95 * pulse,
+      3280,
+      112 - 27 * moan,
+      117,
+    ]
+    const widths = [0.09, 0.36, 0.62, 0.79, 0.02, 0.56, 0.94, 0.26, -0.68]
+    const direction = view?.radial ? 0.32 * Math.sin(view.age * 2.1) : (view?.pan ?? 0)
     this.tremors.forEach(({ amp, pan, filter }, i) => {
-      amp.gain.setTargetAtTime(amps[i], t, 0.046)
-      pan.pan.setTargetAtTime((view?.pan ?? 0) * (0.14 + i * 0.24) * treble, t, 0.12)
-      filter.frequency.setTargetAtTime([64, 153, 420 + 190 * pulse, 2050][i] * pitch, t, 0.08)
+      amp.gain.setTargetAtTime(noise[i], t, i === 4 ? 0.1 : 0.034)
+      pan.pan.setTargetAtTime(direction * widths[i] * treble, t, 0.1)
+      filter.frequency.setTargetAtTime(frequencies[i] * pitch, t, 0.059)
     })
+    const tones = [sub, sub + 0.76, sub * 2.01, sub * 3.03]
     this.rumble.forEach(({ osc, amp }, i) => {
-      osc.frequency.setTargetAtTime([39, 78.8, 116][i] * pitch, t, 0.047)
-      amp.gain.setTargetAtTime((roll + crush) * [0.14, 0.072, 0.035][i], t, 0.04)
+      osc.frequency.setTargetAtTime(tones[i], t, 0.052)
+      amp.gain.setTargetAtTime(bass[i], t, 0.036)
     })
   }
   // Different transients for heel, breaking crust, grit and fabric.

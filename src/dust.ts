@@ -2,6 +2,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { wormUniforms } from './wormRenderer.ts'
 import { rand } from './terrain.ts'
 import vertexSource from './shaders/dust.vert.glsl?raw'
 import shared from './shaders/shared.glsl?raw'
@@ -29,6 +30,7 @@ export function drift(scene: Scene) {
         'grid',
         'center',
         'altitude',
+        ...wormUniforms,
       ],
       samplers: ['grain', 'lightMap'],
       needAlphaBlending: true,

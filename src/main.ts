@@ -1,6 +1,6 @@
 import { coordinates, DAY, heavens, PEAK_AIR, Survival, timeLabel } from './cycle.ts'
 import { wormCamera } from './wormRenderer.ts'
-import { Worm, wormView } from './worm.ts'
+import { Worm, wormView, type Encounter } from './worm.ts'
 import { session } from './session.ts'
 import { equipment, labels, reserve, type Site } from './sites.ts'
 import { Exploration } from './exploration.ts'
@@ -88,13 +88,16 @@ async function main() {
   el('coordinates').hidden = true
   // Field visits use real world coordinates. Return to start always brings
   // you back to the original ridge, with the same seed.
+  const region = params.get('region')
+  let encounter: Encounter | undefined =
+    region === 'breach' || region === 'colossus' || region === 'sinkhole' ? region : undefined
   const visits = new Map([
     ['spice', { x: -173, z: 347, yaw: -0.32, pitch: 0.092 }],
     ['flats', { x: 275, z: -226, yaw: -0.88, pitch: 0.11 }],
-    ['breach', { x: -65, z: 310, yaw: -1.54, pitch: -0.095 }],
+    ['breach', { x: -65, z: 310, yaw: -1.66, pitch: -0.095 }],
     ['worm', { x: 3152, z: -84, yaw: -0.205, pitch: 0.105 }],
   ])
-  const visit = visits.get(params.get('region') ?? '')
+  const visit = visits.get(encounter ? 'breach' : (region ?? ''))
   const start = savedRun ?? visit
   const world = await createWorld(engine, Number.isSafeInteger(seed) ? seed : 7109, initial, start)
   const { terrain } = world
@@ -108,7 +111,6 @@ async function main() {
     player.pitch = -0.43
     player.yaw = -0.4
   }
-  let encounter = params.get('region') === 'breach'
   let worm = new Worm(terrain.seed, savedRun?.worm)
   worm.caught = !!savedRun?.swallowed
   const dead = () => life.dead || worm.caught
@@ -173,15 +175,15 @@ async function main() {
     const { pressure, charge } = worm.state
     if (!charge) return 'Vibration ' + Math.round(pressure * 100) + '%'
     const { x, z, dive, locked, radius } = charge
-    const label = dive ? 'Diving' : locked ? 'Breach' : 'Wormsign'
-    return (
-      label +
-      ' · ' +
-      Math.round(Math.hypot(x - player.x, z - player.z)) +
-      ' m · Ø ' +
-      Math.round(radius * 2) +
-      ' m'
-    )
+    const label = dive ? 'Diving' : locked ? (charge.below ? 'Sinkhole' : 'Breach') : 'Wormsign'
+    const distance =
+      charge.below && locked
+        ? Math.hypot(
+            x + charge.dx * charge.remaining - player.x,
+            z + charge.dz * charge.remaining - player.z,
+          )
+        : Math.hypot(x - player.x, z - player.z)
+    return label + ' · ' + Math.round(distance) + ' m · Ø ' + Math.round(radius * 2) + ' m'
   }
   function describeSand() {
     const { rock, spice, wormTerritory, drum, flat } = terrain.conditions(player.x, player.z)
@@ -446,7 +448,7 @@ async function main() {
     returning = true
     el('enter').setAttribute('disabled', '')
     started = false
-    encounter = false
+    encounter = undefined
     worm = new Worm(terrain.seed)
     world.tracks.clear()
     el('enter').querySelector('span')!.textContent = 'Returning…'
@@ -528,7 +530,7 @@ async function main() {
     menu.hidden = true
     touchMenu.hidden = !touch
     document.body.classList.add('play')
-    if (!started && encounter) worm.summon(terrain, player, true)
+    if (!started && encounter) worm.summon(terrain, player, encounter)
     else if (!started)
       message(
         touch
@@ -709,7 +711,7 @@ async function main() {
       life.sample(sky.solar, world.exposure(player.x, player.z), Math.hypot(player.vx, player.vz))
       if (playing && worm.caught) {
         engulfed += dt
-        if (engulfed >= 1.45) pause()
+        if (engulfed >= (worm.state.charge?.below ? 2.75 : 1.45)) pause()
       } else if (playing) {
         if (player.free) life.time += activeTime
         else {
@@ -726,13 +728,20 @@ async function main() {
         if (life.dead) pause()
         else {
           const previous = worm.state.charge
+          const wasLocked = previous?.locked
           const speed = Math.hypot(player.x - oldX, player.z - oldZ) / dt
           worm.advance(dt, terrain, player, speed, landing)
           if (worm.caught) {
             document.body.classList.add('engulfed')
             message('')
           }
-          if (worm.caught || previous !== worm.state.charge || life.time - checkpoint >= 5) saveRun()
+          if (
+            worm.caught ||
+            previous !== worm.state.charge ||
+            wasLocked !== worm.state.charge?.locked ||
+            life.time - checkpoint >= 5
+          )
+            saveRun()
         }
       }
     }
@@ -744,7 +753,8 @@ async function main() {
     }
     const gust = gustAt(clock)
     const charge = worm.state.charge
-    const view = charge && (!worm.caught || playing) ? wormView(charge, terrain, player) : undefined
+    const view =
+      charge && (!worm.caught || playing) ? wormView(charge, terrain, player, engulfed) : undefined
     world.worms.update(view)
     audio.update(dt, wind, player, gust, sky.night, life.stress, life.critical)
     audio.quake(view, worm.state.pressure, engulfed)
@@ -759,7 +769,9 @@ async function main() {
     camera.fov = mix(camera.fov, 1.08 + 0.055 * player.sprint, dt * 5)
     world.animate(player, clock, breathing, windTime, wind, worm.caught)
     if (view && !player.free) wormCamera(camera, view, range('motion') / 100, engulfed)
-    if (playing && worm.caught) blackout.style.opacity = String(clamp((engulfed - 0.38) / 0.68))
+    world.tracks.setWake(view, camera.position)
+    if (playing && worm.caught)
+      blackout.style.opacity = String(clamp((engulfed - (charge?.below ? 1.56 : 0.38)) / 0.68))
     world.render(
       windTime,
       wind,

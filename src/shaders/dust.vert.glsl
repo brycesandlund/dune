@@ -6,6 +6,9 @@ uniform mat4 worldViewProjection;
 uniform vec3 eye;
 uniform vec2 center;
 uniform float altitude;
+uniform vec4 maw;
+uniform vec4 course;
+uniform vec4 eruption;
 uniform float wind;
 uniform float gust;
 uniform vec2 grid;
@@ -54,6 +57,13 @@ void main(){
     float radius=(.0028+.006*normal.y)*(1.-spice*.12);
     point=eye+q+(rightDir*uv.x+vec3(0.,uv.y*.8,0.))*radius;
     strength=-smoothstep(.8,2.,length(q))*(1.-smoothstep(4.,9.,length(q)))*(1.-smoothstep(1.,2.9,abs(q.y)));
+  }
+  // Low mineral haze is normally anchored to the undisturbed bed.
+  // Clear it out of the open throat as the floor falls away.
+  if(eruption.y>0. && course.w>0.){
+    vec2 v=(point.xz-maw.xz)/maw.w;
+    float d=length(v+course.xy*(eruption.z>.5?0.:clamp(-dot(v,course.xy),0.,4.)));
+    strength*=1.-smoothstep(.03,.58,course.w)*(1.-smoothstep(.91,1.44,d));
   }
   gl_Position=worldViewProjection*vec4(point,1.);
 }
