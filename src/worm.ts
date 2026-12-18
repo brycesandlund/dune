@@ -5,6 +5,8 @@ type Ground = Pick<Terrain, 'conditions' | 'sample'>
 type Surface = Pick<ReturnType<Terrain['conditions']>, 'worm' | 'drum' | 'rock'>
 type Traveller = { x: number; z: number; yaw: number; airborne: boolean; free: boolean }
 
+export const maxWormRadius = 225
+
 export interface Charge {
   x: number
   z: number
@@ -49,7 +51,7 @@ export function validWorm(s: WormState) {
     Math.abs(w.z) < 1003500 &&
     Math.abs(Math.hypot(w.dx, w.dz) - 1) < 0.001 &&
     w.radius >= 8 &&
-    w.radius <= 75 &&
+    w.radius <= maxWormRadius &&
     w.speed >= 8 &&
     w.speed <= 64 &&
     w.age >= 0 &&
@@ -79,7 +81,7 @@ export function disturbance(surface: Surface, speed: number, landing: number, dt
 // The last run has a fixed bearing. Giants can cover it faster than a
 // sprinter can cross the mouth. Diving strikes retain their own warning.
 const lockRange = ({ below, speed, radius }: Pick<Charge, 'below' | 'speed' | 'radius'>) =>
-  below ? speed * (6.5 + radius * 0.27) : 98 + radius * 4.3
+  below ? speed * Math.min(36, 6.5 + radius * 0.27) : 98 + radius * 4.3
 const wakeLength = (r: number) => Math.max(110, 5 * r)
 
 // Stalking time and final charge speed are separate. A long warning
@@ -96,8 +98,12 @@ function profile(random: () => number) {
         ? 14 + random() * 11
         : band < 0.9
           ? 25 + random() * 21
-          : 46 + random() * 29
-  const size = (r - 9) / 66
+          : band < 0.97
+            ? 46 + random() * 29
+            : 75 + (maxWormRadius - 75) * random() ** 1.4
+  // The rare largest mouths share the long pursuit distances and
+  // deadlines of the previous giants. Only their physical size grows.
+  const size = clamp((r - 9) / 66)
   const below = random() < 0.27 + 0.13 * size
   const speed = 19 + random() * 3 - 3 * size
   const distance = approachDistance(size, random())
@@ -121,7 +127,7 @@ export const encounters = {
   overlook: {
     start: ridge,
     bearing: ridge.yaw,
-    radius: 75,
+    radius: maxWormRadius,
     below: false,
     speed: 56,
     distance: approachDistance(1, 1),

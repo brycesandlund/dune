@@ -91,7 +91,15 @@ export function wormSound(
   const fade = 1 - smooth(clamp(engulfed / (burrow ? 2.25 : 1.21)))
   const treble = 1 - smooth(clamp(engulfed / (burrow ? 1.05 : 0.25)))
   const crack = (view?.impact ?? 0) * treble
-  const rolling = burrow ? 0.58 + 0.42 * smooth(clamp(1 + (view?.elapsed ?? 0) / 8)) : 1
+  const elapsed = view?.elapsed ?? 0
+  // Below the ring the air is still. Let loose grains tick against
+  // each other before the surface opens and the full roar escapes.
+  const rolling = burrow ? 0.26 + 0.22 * smooth(clamp(1 + elapsed / 8)) + 0.52 * lift : 1
+  const rattle = burrow
+    ? (view?.fade ?? 0) *
+      (0.42 + 0.58 * smooth(clamp(1 + elapsed / 11))) *
+      (1 - smooth(clamp((elapsed + 2.6) / 1.55)))
+    : 0
   // Let the mouth's apparent size control loudness all the way to
   // contact, separately from the ranges that bring in each layer.
   const span = (view?.r ?? 0) + 14
@@ -113,7 +121,7 @@ export function wormSound(
   // Before a creature has a location, pressure is a quiet vibration of
   // the bed alone. No calls or impacts until the actual encounter.
   const bed = view ? 0 : warning * 0.095 * fade
-  const under = volume * (burrow ? 1 : 0)
+  const under = volume * (burrow ? lift : 0)
   const rock = volume * (0.41 + surge * 1.8 + fractures * 0.74 + pulse ** 4 * 0.48)
   // Long pressure groans pass through the low rolling sound, with
   // shorter answers from the opposite side of the stereo field.
@@ -132,6 +140,20 @@ export function wormSound(
   // around the listener as the moving front fills the field of view.
   const spread = clamp(((view?.r ?? 0) * 1.85) / Math.max(1, range))
   const flanks = volume * treble * (0.29 + 0.76 * approach + 0.76 * lift + 0.53 * roll)
+  // After the first rupture, whole banks of sand shear off along the
+  // charge. Space the surges in metres so a faster head cuts through
+  // them faster, even when the listener is moving alongside it.
+  const travel = view ? view.x * view.dx + view.z * view.dz : 0
+  const wave = travel / (1.8 + 2.7 * mass)
+  const scrape = 0.5 + 0.5 * Math.sin(wave + Math.sin(0.61 * wave) + 0.57 * Math.sin(1.21 * wave))
+  const run =
+    view && !burrow
+      ? (volume * treble * smooth(clamp((lift - 0.33) / 0.34)) * Math.sqrt(view.speed / 48)) /
+        (1 + impact)
+      : 0
+  const grind = run * (2.5 + 2.6 * scrape ** 2 + 0.73 * Math.sin(2.71 * wave))
+  const gravel = run * (0.74 + 0.36 * Math.cos(1.43 * wave) + 0.42 * scrape)
+  const grainRate = burrow ? 0.73 + 0.52 * rattle : 0.22 + (view?.speed ?? 0) * 0.003
   const noise = [
     rock * 2.54 + 2.9 * volume * roll + crush * 2.65 + 1.36 * crack,
     volume * 1.16 + rock * 1.15 + roar * 0.82 + 1.25 * crack,
@@ -176,6 +198,11 @@ export function wormSound(
   // Make room for simultaneous impact, voice and cascading sand.
   const headroom = 1 / (1 + 0.23 * approach + 0.31 * crack + 0.18 * crush)
   return {
+    grind,
+    scrape,
+    gravel,
+    rattle,
+    grainRate,
     windGain,
     breachGain,
     presenceDb,

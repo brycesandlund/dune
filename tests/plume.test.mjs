@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DustLight, Plume, dustResolution } from '../src/plume.ts'
 import { Wake } from '../src/wake.ts'
+import { maxWormRadius } from '../src/worm.ts'
 
 test('suspended sand shadows only the rays behind it, including overhead light', () => {
   const lamp = new DustLight()
@@ -80,7 +81,7 @@ test('low dust follows the local slope and older suspended sand drifts independe
 
 test('plume stays finite through close passes and clears both dust and shade after a dive', () => {
   const plume = new Plume()
-  for (const r of [8, 75]) {
+  for (const r of [8, 75, maxWormRadius]) {
     const head = { ...view, r, lift: 1 }
     plume.update(head, trail, flat, sun, { x: 0, y: 0, z: view.z }, 0.75, 1.1)
     for (const values of [plume.positions, plume.normals, plume.colors])

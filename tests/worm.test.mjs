@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { runStore } from '../runs.mjs'
 import { Terrain } from '../src/terrain.ts'
 import { nextCenter } from '../src/stream.ts'
-import { Worm, validWorm, disturbance, wormView, encounters } from '../src/worm.ts'
-import { Wake } from '../src/wake.ts'
+import { Worm, validWorm, disturbance, wormView, encounters, maxWormRadius } from '../src/worm.ts'
+import { Wake, wakeInterval } from '../src/wake.ts'
 import { wormSound, wormSource } from '../src/wormSound.ts'
 import { carapace, ejecta } from '../src/leviathan.ts'
 
@@ -59,7 +59,7 @@ test('distant, buried wormsign precedes the breach, shake and fatal contact at d
     for (const fps of [20, 60, 120]) {
       const { worm, w, p } = setup(seed)
       sizes.add(Math.floor(w.radius / 5))
-      assert.ok(w.radius >= 9 && w.radius <= 75 && w.remaining >= 555)
+      assert.ok(w.radius >= 9 && w.radius <= maxWormRadius && w.remaining >= 555)
       const dt = 1 / fps
       for (let i = 0; i < 2 * fps; i++) worm.advance(dt, ground, p, 0)
       const sign = wormView(w, ground, p)
@@ -74,6 +74,23 @@ test('distant, buried wormsign precedes the breach, shake and fatal contact at d
     }
   }
   assert.ok(sizes.size >= 3)
+})
+test('giants over 400 m can spawn, reload and strike from either direction within five minutes', () => {
+  for (const [seed, below] of [
+    [206, false],
+    [395, true],
+  ]) {
+    const { worm, p, w } = setup(seed)
+    assert.ok(w.radius > 200 && w.radius <= maxWormRadius)
+    assert.equal(w.below, below)
+    assert.ok(w.remaining > 2200 && w.remaining < 2700)
+    for (let i = 0; i < 300 * 30 && !w.locked; i++) worm.advance(1 / 30, ground, p, 0)
+    assert.ok(w.locked && validWorm(worm.state))
+    const resumed = new Worm(seed, structuredClone(worm.state))
+    for (let i = 0; i < 40 * 30 && !resumed.caught; i++) resumed.advance(1 / 30, ground, p, 0)
+    assert.ok(resumed.caught && resumed.state.charge.age <= 300.1)
+    assert.ok(validWorm(resumed.state))
+  }
 })
 test('sprinting on commitment clears smaller heads but can be too late for a giant', () => {
   let misses = 0,
@@ -247,7 +264,7 @@ test('old straight charges load, invalid sizes, timing and attack types do not',
   assert.ok(validWorm(worm.state))
   for (const fields of [
     { below: 1 },
-    { radius: 76 },
+    { radius: maxWormRadius + 1 },
     { strikeAt: -1 },
     { strikeAt: 301 },
     { strikeAt: NaN },
@@ -256,7 +273,14 @@ test('old straight charges load, invalid sizes, timing and attack types do not',
   }
 })
 test('the rumble drops in pitch with size and falls silent when the encounter ends', () => {
-  const gains = (sound) => [...sound.bass, ...sound.noise, sound.voice]
+  const gains = (sound) => [
+    ...sound.bass,
+    ...sound.noise,
+    sound.voice,
+    sound.rattle,
+    sound.grind,
+    sound.gravel,
+  ]
   const silent = wormSound(undefined, 0, 0, 0)
   assert.ok(gains(silent).every((v) => v === 0))
   const { w, p } = setup(1, 'colossus')
@@ -331,7 +355,9 @@ test('overlook frames a maximum-range charge from the ridge all the way to conta
   worm.summon(ground, p, 'overlook')
   const w = worm.state.charge
   const eye = ground.sample(p.x, p.z) + 1.7
-  assert.equal(w.radius, 75)
+  assert.equal(w.radius, maxWormRadius)
+  assert.equal(w.radius * 2, 450)
+  assert.ok(validWorm(worm.state))
   assert.equal(w.remaining, 2621)
   assert.ok(Math.abs(Math.atan2(-w.dx, -w.dz) - p.yaw) < 0.001)
   // Check the view from the player's eye over every intervening crest.
@@ -365,13 +391,14 @@ test('a giant carries bass at maximum range, ducks wind on approach and releases
 test('old airborne sand stays above its launch site for the longest dust lifetime', () => {
   const wake = new Wake()
   let track
-  for (let age = 0; age <= 20; age += 0.125) {
-    track = wake.sample({ age, x: 30 * age, z: 0, height: age, r: 75, impact: 0, lift: 0 })
+  for (let age = 0; age <= 26; age += 0.125) {
+    track = wake.sample({ age, x: 30 * age, z: 0, height: age, r: maxWormRadius, impact: 0, lift: 0 })
   }
-  // A large plume can hang for 15.7 seconds. Keep both interpolation taps.
-  const index = Math.ceil(15.7 * 4) * 4
-  assert.equal(track[index], (-15.75 * 30) / 75)
-  assert.equal(track[index + 2], -15.75 / 75)
+  // Keep both interpolation taps through the longest suspension time.
+  const lifetime = 15.7 * (0.36 + 0.64 * Math.sqrt(maxWormRadius / 75))
+  const tap = Math.ceil(lifetime / wakeInterval)
+  assert.equal(track[tap * 4], (-tap * wakeInterval * 30) / maxWormRadius)
+  assert.equal(track[tap * 4 + 2], (-tap * wakeInterval) / maxWormRadius)
 })
 
 test('the rolling bass falls after a pulse and the sound widens as the front reaches the listener', () => {
@@ -434,7 +461,7 @@ test('pressure alone can stir the ground without projecting a worm call', () => 
 })
 
 test('the exposed head rises above sprinting without changing quiet or distant footsteps', () => {
-  const { w, p } = setup(7109, 'overlook')
+  const { w, p } = setup(7109, 'colossus')
   const head = { ...wormView(w, ground, p), fade: 1, lift: 1, range: 320, impact: 0 }
   const mix = (overrides) => wormSound({ ...head, ...overrides }, 0, 0, 0)
   for (const quiet of [
@@ -465,7 +492,7 @@ test('the exposed head rises above sprinting without changing quiet or distant f
 })
 
 test('a charge keeps building through the last radius with the original sand-to-bass balance', () => {
-  const { w, p } = setup(7109, 'overlook')
+  const { w, p } = setup(7109, 'colossus')
   const head = { ...wormView(w, ground, p), y: 0, x: 0, dx: 0, dz: -1, age: 50, lift: 1, fade: 1 }
   const level = (z) => {
     const source = wormSource({ ...head, z }, listener(0))
@@ -485,6 +512,48 @@ test('a charge keeps building through the last radius with the original sand-to-
   const airDb = 20 * Math.log10(contact.air / contact.bass / (ridge.air / ridge.bass))
   assert.ok(riseDb > 20 && riseDb < 25)
   assert.ok(airDb > 5 && airDb < 7)
+})
+
+test('the grind follows the moving head after emergence and ends on a dive or catch', () => {
+  const { w, p, worm } = setup(7109, 'overlook')
+  let seconds = 0
+  for (let i = 0; !worm.caught && i < 85 * 30; i++) {
+    worm.advance(1 / 30, ground, p, 0)
+    const view = wormView(w, ground, p)
+    const sound = wormSound(view, 0, 0, 0)
+    assert.equal(sound.rattle, 0)
+    if (view.lift <= 0.33) {
+      assert.equal(sound.grind + sound.gravel, 0)
+    } else {
+      seconds += 1 / 30
+      assert.ok(sound.grind > 0 && sound.gravel > 0)
+    }
+  }
+  assert.ok(worm.caught && seconds > 12)
+  const head = wormView(w, ground, p)
+  const mix = (state, caught = 0) => wormSound({ ...head, ...state }, 0, caught, 0)
+  assert.ok(mix({ speed: 20 }).grind < mix({ speed: 50 }).grind)
+  assert.notEqual(mix({ x: head.x + 3 }).scrape, mix({}).scrape)
+  for (const end of [mix({ speed: 0 }), mix({ fade: 0 }), mix({}, 0.3)]) {
+    assert.equal(end.grind + end.gravel, 0)
+  }
+})
+
+test('grains rattle only during the underground warning and fall silent as the pit opens', () => {
+  const { w, p } = setup(7109, 'sinkhole')
+  w.locked = true
+  w.age = 22
+  const at = (seconds) => {
+    const view = wormView({ ...w, remaining: seconds * w.speed }, ground, p)
+    const sound = wormSound(view, 0, 0, 0)
+    assert.equal(sound.grind + sound.gravel, 0)
+    return sound.rattle
+  }
+  assert.equal(at(21), 0)
+  assert.ok(at(14) > 0 && at(4) > at(14))
+  assert.ok(at(2) < at(4))
+  assert.equal(at(1), 0)
+  assert.equal(at(-5), 0)
 })
 
 test('a passing head drops in pitch and a swallowed listener stays inside the roar', () => {

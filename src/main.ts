@@ -104,7 +104,7 @@ async function main() {
   let player = new Player(terrain)
   if (start) {
     const { x, z, yaw, pitch } = start
-    Object.assign(player, { x, z, yaw, pitch: aerial ? 0.46 : pitch, y: terrain.sample(x, z) })
+    Object.assign(player, { x, z, yaw, pitch: aerial ? 0.35 : pitch, y: terrain.sample(x, z) })
   }
   if (!account && !visit && initial.night > 0.5) {
     player.pitch = -0.43
@@ -796,8 +796,9 @@ async function main() {
     // Leave the target on the ridge so the pursuit runs even from above.
     if (aerial && encounter && !player.free) {
       const bearing = encounters.overlook.start.yaw
-      camera.position.x -= Math.sin(bearing) * 190
-      camera.position.z -= Math.cos(bearing) * 190
+      // Leave room for the full 450 m mouth at the ridge.
+      camera.position.x -= Math.sin(bearing) * 305
+      camera.position.z -= Math.cos(bearing) * 305
       camera.position.y += 200
     } else if (view && !player.free) wormCamera(camera, view, range('motion') / 100, engulfed)
     audio.quake(view, worm.state.pressure, engulfed, camera)

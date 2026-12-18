@@ -149,8 +149,6 @@ export function ejecta() {
       mesh.indices.push(k, k + 1, k + 2, k + 2, k + 1, k + 3)
     }
   }
-  particles(0, 215) // drifting dust on a vertical strike
-  particles(1, 325) // bow wave on a vertical strike
   particles(3, 440) // rim
   // One axis follows the launch edge and the other follows time of flight.
   function sheet(kind: number, side: number, layer: number, steps: number, lanes: number) {

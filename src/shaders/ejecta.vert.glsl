@@ -128,7 +128,7 @@ void placeSand(){
   float seed=position.z;
   float side=color.x<.5?-1.:1.;
   if(color.w>3.5){
-    if(eruption.z>.5 || surf<.01){
+    if(surf<.01){
       gl_Position=vec4(2.,2.,2.,1.);
       return;
     }
@@ -137,87 +137,36 @@ void placeSand(){
     return;
   }
   bool sheet=color.w==3.;
-  bool fine=color.w==2., trail=color.w<.5;
-  float rate=fine?.52+.45*color.y:(trail?.125:.23)+.19*color.z;
-  float cycle=fract(seed+t*rate);
-  float arc=4.*cycle*(1.-cycle);
-  float height;
+  float cycle,height,size,opacity;
   vec2 offset;
-  float size=(.22+.55*color.y)*(.56+cycle);
-  float opacity=sin(3.14159*cycle)*.49;
-  float spray=color.y*color.y;
-  if(eruption.z>.5){
-    // Sand vents through the crust, then tumbles down the inside of
-    // the moving lip. The outer ring continues to eject dust upwards.
-    float a=6.2831853*color.x;
-    vec2 direction=vec2(cos(a),sin(a));
-    float burst=smoothstep(-4.,-.3,eruption.w);
-    float rim=.87+.13*sin(a*7.+t*.48)+.32*(color.z-.5);
-    float radial=rim+cycle*(.08+.39*color.z);
-    height=(.04+.34*burst)*arc*(.24+spray*1.3);
-    if(trail){
-      height+=.26*arc*burst;
-      radial-=.24*burst;
-      size*=.47;
-    }else if(color.z<.59){
-      radial=(.46+color.z)*(.99-.55*cycle*cycle);
-      height=height*.35-cycle*cycle*.92*surf;
-      size*=.21;
-      opacity*=.52;
-    }else size*=.29;
-    if(fine)height*=1.42;
-    offset=direction*radial;
-    opacity*=.4+.75*burst;
+  if(sheet){
+    // Keep sand cascading off the crown as the head sinks back.
+    cycle=fract(seed+t*(.49+.22*color.z));
+    size=.85*(.044+.12*color.z);
+    float a=(color.x-.5)*4.2;
+    float spill=sin(a*9.+t*.92)+.67*sin(a*17.-t*1.5)+.32*cos(a*33.+t*2.7);
+    offset=across*((.98-.22*cycle*cycle)*sin(a)+.13*(color.z-.5))+axis*(.11+.24*cycle);
+    height=(maw.y-eruption.x)/r+.98*cos(a)+.09*color.y-.91*cycle*cycle+.06;
+    opacity=sin(3.14159*cycle)*(.21+.37*smoothstep(-.36,1.35,spill))*smoothstep(.12,.61,surf);
+    offset+=launch(cycle*.54).xy*.31;
+    offset.x+=wind*cycle*cycle*.052;
   }else{
-    if(!fine && !sheet){
-      gl_Position=vec4(2.,2.,2.,1.);
-      return;
-    }
     float life=(1.1+color.y*1.65)*mix(.54,1.,sqrt(r/75.));
     cycle=fract(seed+course.z/life);
     vec4 source=launch(cycle*life);
     float spread=abs(2.*color.x-1.);
     float path=mix(spread,.67+.33*spread,1.+min(source.w,0.))+cycle*(.53+.86*color.z);
-    height=source.z+4.*cycle*(1.-cycle)*(.32+1.28*spray+.48*abs(source.w));
+    height=source.z+4.*cycle*(1.-cycle)*(.32+1.28*color.y*color.y+.48*abs(source.w));
     offset=.61*source.xy+across*(side*path)+axis*(.19+.49*color.z);
-    opacity=smoothstep(0.,.18,cycle)*(1.-smoothstep(.45,1.,cycle))*.52;
-  }
-  if(sheet){
-    // Persistent streaks of collapsing sand at the rim. Their centre
-    // moves inwards while the denser end falls away into the mouth.
-    cycle=fract(seed+t*(.49+.22*color.z));
-    size=.044+.12*color.z;
-    if(eruption.z>.5){
-      float a=color.x*6.2831853;
-      float extent=mix(.43,1.,smoothstep(.03,.68,surf));
-      float rim=extent*(.75+.32*color.y+.047*sin(8.*a+t*.5));
-      offset=vec2(cos(a),sin(a))*(rim-.44*cycle*cycle);
-      height=.058+.16*color.z+.21*surf-.97*cycle*cycle;
-      opacity=sin(3.14159*cycle)*.56*smoothstep(-3.5,-1.7,eruption.w);
-    }else{
-      size*=.85;
-      float a=(color.x-.5)*4.2;
-      float spill=sin(a*9.+t*.92)+.67*sin(a*17.-t*1.5)+.32*cos(a*33.+t*2.7);
-      offset=across*((.98-.22*cycle*cycle)*sin(a)+.13*(color.z-.5))+axis*(.11+.24*cycle);
-      height=(maw.y-eruption.x)/r+.98*cos(a)+.09*color.y-.91*cycle*cycle;
-      opacity=sin(3.14159*cycle)*(.21+.37*smoothstep(-.36,1.35,spill))*smoothstep(.12,.61,surf);
-      // Leave sand cascading off the crown while the head sinks back.
-      offset+=launch(cycle*.54).xy*.31;
-    }
-  }
-  if(fine){
+    opacity=smoothstep(0.,.18,cycle)*(1.-smoothstep(.45,1.,cycle))*.52*1.63;
     size=(.001+.005*pow(color.z,4.))*sqrt(19./r);
-    opacity*=1.63;
-  }else{
-    offset.x+=wind*cycle*cycle*(sheet?.052:.51);
-    height+=.06;
   }
   vec2 xz=maw.xz+r*offset;
   vec3 origin=vec3(xz.x,eruption.x+r*height,xz.y);
   // Resolve the last few metres into short, independent bursts of grit.
   // Tile launch sites in world space. The grains follow ballistic arcs
   // even when the wind is still or the player runs across the wake.
-  if(fine && seed<(eruption.z>.5?.32:.43)){
+  if(!sheet && seed<.43){
     float flight=.39+1.24*color.z;
     float u=fract(course.z/flight+position.z*9.);
     vec2 launch=mod(color.xy*16.-eye.xz+8.,16.)-8.;
@@ -225,10 +174,6 @@ void placeSand(){
     float aft=clamp(-dot(q,axis),0.,2.8);
     float close=1.-smoothstep(1.4,2.56,length(q+axis*aft));
     vec2 thrust=axis*.46+across*sign(dot(q,across));
-    if(eruption.z>.5){
-      close=(1.-smoothstep(1.,1.43,length(q)))*smoothstep(-6.,-1.6,eruption.w);
-      thrust=-normalize(q+vec2(.0001));
-    }
     float h=4.9*flight*flight*u*(1.-u);
     vec2 shift=launch+thrust*u*flight+vec2(wind*u*u,0.);
     origin=vec3(eye.x+shift.x,groundLevel+h,eye.z+shift.y);
@@ -236,7 +181,7 @@ void placeSand(){
     float visibility=smoothstep(.45,1.7,near)*(1.-smoothstep(4.2,7.,length(launch)));
     float alpha=close*visibility*eruption.y*.69*4.*u*(1.-u);
     float radius=(.002+.012*color.x*color.x)*step(.003,alpha);
-    if(eruption.z<.5)radius*=1.26;
+    radius*=1.26;
     vec3 right=normalize(cross(vec3(0.,1.,0.),eye-origin+vec3(.0001)));
     point=origin+radius*(right*position.x+vec3(0.,position.y*(1.+abs(2.*u-1.)),0.));
     local=position.xy;
@@ -253,19 +198,15 @@ void placeSand(){
   vec2 skew=position.xy;
   if(sheet){
     skew.x*=.62;
-    skew.y*=eruption.z>.5?1.85:1.22;
+    skew.y*=1.22;
     skew.x+=.2*(seed-.5)*skew.y;
-    if(eruption.z>.5)up=normalize(vec3(.56*normalize(offset).x,1.,.56*normalize(offset).y));
-  }else if(fine){
+  }else{
     skew.x+=(seed-.5)*1.57*skew.y;
     skew.y*=1.+color.y;
-  }else{
-    skew.x+=.28*skew.y*sin(seed*41.);
-    skew.y*=.82+.29*seed;
   }
   point=origin+size*r*(right*skew.x+up*skew.y);
   local=position.xy;
-  plume=vec4(seed,alpha,sheet?2.:(fine?1.:0.),cycle);
+  plume=vec4(seed,alpha,sheet?2.:1.,cycle);
   gl_Position=worldViewProjection*vec4(point,1.);
 }
 

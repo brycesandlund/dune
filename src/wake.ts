@@ -1,10 +1,10 @@
 import type { WormView } from './worm.ts'
 
-// Sample the last sixteen seconds along the actual path. Each spray particle
+// Sample the last 24 seconds along the actual path. Each spray particle
 // looks up the vent it left, even when the worm speeds up or changes course.
 // Offsets in radii keep precision on long treks away from the starting ridge.
 export const wakeInterval = 0.25
-export const wakeSamples = 65
+export const wakeSamples = 97
 export class Wake {
   private track: WormView[] = []
   private offsets = new Array<number>(wakeSamples * 4)

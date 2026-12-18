@@ -73,6 +73,8 @@ export class Soundscape {
   private rumbling = false
   private lastView?: WormView
   private tremors: ReturnType<Soundscape['layer']>[] = []
+  private grinding!: ReturnType<Soundscape['layer']>
+  private grains!: ReturnType<Soundscape['layer']>
   private wormBus!: GainNode
   private wormPan!: StereoPannerNode
   private wormFilter!: BiquadFilterNode
@@ -187,27 +189,55 @@ export class Soundscape {
       this.harmonics.push(level)
     }
   }
-  private layer(freq: number, q: number, output = this.bus) {
+  private layer(freq: number, q: number, output = this.bus, buffer = this.buffer) {
     const c = this.ctx!
     const source = c.createBufferSource(),
       filter = c.createBiquadFilter()
     const amp = c.createGain(),
       pan = c.createStereoPanner()
     amp.gain.value = 0
-    source.buffer = this.buffer
+    source.buffer = buffer
     source.loop = true
     filter.type = 'bandpass'
     filter.frequency.value = freq
     filter.Q.value = q
     source.connect(filter).connect(amp).connect(pan).connect(output)
-    source.start(0, Math.random() * 8)
-    return { amp, filter, pan }
+    source.start(0, Math.random() * (buffer.duration - 1))
+    return { amp, filter, pan, source }
+  }
+  // Short, uneven clusters of impacts. Generate them on the sample
+  // clock once, so individual grains remain distinct at low frame rates.
+  private grainBed() {
+    const ctx = this.ctx!
+    const rate = ctx.sampleRate
+    const buffer = ctx.createBuffer(1, rate * 5, rate)
+    const data = buffer.getChannelData(0)
+    const noise = this.buffer.getChannelData(0)
+    for (
+      let start = 0;
+      start < data.length;
+      start += Math.floor(rate * (0.007 + Math.random() * 0.025))
+    ) {
+      const force = 0.25 + 0.75 * Math.random()
+      for (let j = 0; j < 6; j++) {
+        const at = start + Math.floor(j * rate * (0.004 + Math.random() * 0.01))
+        const length = Math.floor(rate * (0.009 + 0.026 * Math.random()))
+        const hz = 840 + Math.random() * 1940
+        const level = 0.55 * force * (1 - 0.11 * j)
+        for (let i = 0; i < length; i++) {
+          const k = (at + i) % data.length
+          const tick = Math.sin((2 * Math.PI * hz * i) / rate)
+          data[k] += level * (1 - i / length) ** 4 * (noise[k] + 0.15 * tick)
+        }
+      }
+    }
+    return buffer
   }
   // A quick initial fracture, then a lower pressure front and stereo
   // reflections. Schedule on the audio clock so low FPS cannot smear the hit.
   private rupture(view: WormView, slam: boolean) {
     const ctx = this.ctx!
-    const weight = Math.sqrt(view.r / 75)
+    const weight = Math.sqrt(Math.min(view.r, 75) / 75)
     const pitch = (1.28 - 0.4 * weight) * (slam ? 0.88 : 1.03)
     const impact = view.fade * (slam ? 1 : 0.79) * (0.55 + 0.45 * weight)
     if (impact <= 0) return
@@ -300,6 +330,8 @@ export class Soundscape {
         [162, 0.92],
       ])
         this.tremors.push(this.layer(hz, q, this.wormBus))
+      this.grinding = this.layer(275, 1.45, this.wormBus)
+      this.grains = this.layer(1500, 0.85, this.wormBus, this.grainBed())
       // A falling, rough-edged call rides above the sub-bass. Its upper
       // partials keep the breach audible on small speakers.
       this.bellow = ctx.createOscillator()
@@ -333,6 +365,11 @@ export class Soundscape {
       if (prev.impact < 0.72 && view.impact >= 0.72) this.rupture(view, true)
     }
     const {
+      grind,
+      scrape,
+      gravel,
+      rattle,
+      grainRate,
       windGain,
       breachGain,
       presenceDb,
@@ -359,6 +396,13 @@ export class Soundscape {
     this.bellow.frequency.setTargetAtTime(call * doppler, t, 0.03)
     this.throat.frequency.setTargetAtTime((170 + 140 * crack + 86 * lift + 40 * pulse) * pitch, t, 0.04)
     this.voice.gain.setTargetAtTime(voice, t, 0.035)
+    this.grinding.amp.gain.setTargetAtTime(grind, t, 0.026)
+    this.grinding.filter.frequency.setTargetAtTime((146 + 167 * scrape) * doppler, t, 0.055)
+    // The same impacts become a much deeper crunch under a moving jaw.
+    const rate = grainRate * doppler
+    this.grains.source.playbackRate.setTargetAtTime(rate, t, 0.05)
+    this.grains.filter.frequency.setTargetAtTime(1580 * rate, t, 0.05)
+    this.grains.amp.gain.setTargetAtTime(0.68 * rattle + 0.84 * gravel, t, 0.019)
     const frequencies = [
       65,
       148,

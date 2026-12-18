@@ -137,7 +137,8 @@ export function wormRenderer(
       eruption.set(0, 0, 0, 0)
     }
     creature?.setEnabled(!!view && view.lift > 0.015)
-    spray?.setEnabled(!!view)
+    // Once it dives, only the deforming surface betrays the ambush.
+    spray?.setEnabled(!!view && !view.radial)
     for (const mat of all) {
       mat.setVector4('maw', maw)
       mat.setVector4('course', course)

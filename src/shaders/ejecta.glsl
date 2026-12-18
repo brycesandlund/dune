@@ -86,22 +86,19 @@ void main(){
     density=smoothstep(.12,.88,soft+.36*(f-.55))*.72;
     dust*=.58+.77*fract(seed);
   }
-  float mist=.00111;
-  if(eruption.z<.5){
-    // Warm, scattering tops above a cooler self-shadowed core. Preserve
-    // enough contrast for the silhouette to register above the skyline.
-    // Billboard edges can intersect the hollow mesh. Keep the deep
-    // throat in darkness and let only the forward spills cross the teeth.
-    density*=1.-throatMask(point);
-    float h=(point.y-eruption.x)/maw.w;
-    float shade=smoothstep(-.23,1.64,h+.36*swirl+.19*local.y);
-    float core=1.-smoothstep(.38,1.31,length(point.xz-maw.xz)/maw.w);
-    dust*=mix(.51,1.24,shade)*(.99+.25*back)*(1.-.62*core*course.w);
-    dust*=.83+.29*swirl+.13*(fine-.5);
-    dust+=vec3(.129,.097,.062)*shade*skyLight.z;
-    mist=mix(.0011,.00043,smoothstep(360.,1200.,length(point-eye)));
-  }
-  if(plume.z>1.5 && eruption.z<.5){
+  // Warm, scattering tops above a cooler self-shadowed core. Preserve
+  // enough contrast for the silhouette to register above the skyline.
+  // Billboard edges can intersect the hollow mesh. Keep the deep
+  // throat in darkness and let only the forward spills cross the teeth.
+  density*=1.-throatMask(point);
+  float h=(point.y-eruption.x)/maw.w;
+  float shade=smoothstep(-.23,1.64,h+.36*swirl+.19*local.y);
+  float core=1.-smoothstep(.38,1.31,length(point.xz-maw.xz)/maw.w);
+  dust*=mix(.51,1.24,shade)*(.99+.25*back)*(1.-.62*core*course.w);
+  dust*=.83+.29*swirl+.13*(fine-.5);
+  dust+=vec3(.129,.097,.062)*shade*skyLight.z;
+  float mist=mix(.0011,.00043,smoothstep(360.,1200.,length(point-eye)));
+  if(plume.z>1.5){
     // Sunlight catches broken rivulets spilling over the crown.
     dust+=vec3(.22,.15,.085)*skyLight.z*sat((point.y-maw.y)/maw.w);
   }
