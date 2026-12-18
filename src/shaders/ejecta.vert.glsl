@@ -158,9 +158,14 @@ void placeSand(){
     cycle=fract(seed+course.z/life);
     vec4 source=launch(cycle*life);
     float spread=abs(2.*color.x-1.);
-    float path=mix(spread,.67+.33*spread,1.+min(source.w,0.))+cycle*(.53+.86*color.z);
+    // Match the narrow vent in Plume until the head breaks the surface.
+    float buried=1.-smoothstep(-1.,-.28,source.w);
+    float when=(course.z-cycle*life)/sqrt(r/75.);
+    float vent=.068*sin(1.74*when)+.033*sin(3.7*when);
+    float path=mix(.67+.33*spread,.055*spread,buried)+cycle*(.53+.86*color.z+buried*spread);
     height=source.z+4.*cycle*(1.-cycle)*(.32+1.28*color.y*color.y+.48*abs(source.w));
-    offset=.61*source.xy+across*(side*path)+axis*(.19+.49*color.z);
+    offset=mix(.61,1.,buried)*source.xy+across*(side*path+buried*vent)
+           +axis*mix(.19+.49*color.z,.06+.12*color.z,buried);
     opacity=smoothstep(0.,.18,cycle)*(1.-smoothstep(.45,1.,cycle))*.52*1.63;
     size=(.001+.005*pow(color.z,4.))*sqrt(19./r);
   }

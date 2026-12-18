@@ -29,6 +29,18 @@ void main(){
   q.xy=mat2(cos(twist),sin(twist),-sin(twist),cos(twist))*q.xy;
   q.y+=.025*sin(t*2.4+d);
   q.x+=smoothstep(.35,4.,d)*.66*sin(d*.88-1.1*t);
+  // Fold the outer plates inside the .96-radius bite. Otherwise a
+  // survivor riding the shoulder can see through the back of the jaw.
+  // Leave room for the eye to lean forward over a planted boot.
+  float radius=eruption.z>.5?length(q.xy):abs(q.x);
+  if(radius>.72){
+    float excess=radius-.72;
+    float limit=.24-.38/maw.w;
+    float bend=excess/limit;
+    float squeeze=(.72+excess*inversesqrt(sqrt(1.+bend*bend*bend*bend)))/radius;
+    q.x*=squeeze;
+    if(eruption.z>.5)q.y*=squeeze;
+  }
   q.y-=d*(.05+.36*smoothstep(.32,4.,d));
   q.z+=.023*flex;
   vec2 xz=across*q.x-axis*(eruption.z>.5?q.y:q.z);

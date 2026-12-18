@@ -1,5 +1,7 @@
 import { footfall, gait, strideRise } from './gait.ts'
 import { Terrain, clamp, mix } from './terrain.ts'
+import { sandShift } from './wake.ts'
+import type { WormView } from './worm.ts'
 
 // Side zero denotes a single landing impact centred between both boots.
 export type Step = (x: number, z: number, yaw: number, side: number, speed: number) => void
@@ -22,6 +24,7 @@ export class Player {
   free = false
   private vy = 0
   airborne = false
+  readonly footing = { height: 0, dx: 0, dz: 0 }
   readonly ground: Terrain
   constructor(ground: Terrain) {
     this.ground = ground
@@ -31,10 +34,32 @@ export class Player {
     this.yaw += dx * sensitivity
     this.pitch = clamp(this.pitch + dy * sensitivity, -1.54, 1.54)
   }
+  // Carry the player with the bed, preserving the relative jump and gait.
+  // Sample from the original terrain each frame so a receding wave can't
+  // leave a residual offset, including after a dive or a terrain shift.
+  follow(view?: WormView) {
+    const f = this.footing
+    const previous = f.height
+    if (view && !this.free && view.range < 6.5 * view.r) {
+      const { x, z } = this
+      const weight = this.ground.sandWeight(x, z)
+      const e = 0.35
+      f.height = weight * sandShift(view, x, z)
+      f.dx = (weight * (sandShift(view, x + e, z) - sandShift(view, x - e, z))) / (2 * e)
+      f.dz = (weight * (sandShift(view, x, z + e) - sandShift(view, x, z - e))) / (2 * e)
+    } else {
+      f.height = f.dx = f.dz = 0
+    }
+    this.y += f.height - previous
+  }
+  surfaceAt(x: number, z: number) {
+    const f = this.footing
+    return this.ground.sample(x, z) + f.height + (x - this.x) * f.dx + (z - this.z) * f.dz
+  }
   jump() {
     if (this.free || this.airborne) return
     this.airborne = true
-    this.y = this.ground.sample(this.x, this.z)
+    this.y = this.surfaceAt(this.x, this.z)
     this.vy = 3.65
   }
   toggleFlight() {
@@ -42,6 +67,7 @@ export class Player {
     this.vy = 0
     this.strideWeight = 1
     this.free = !this.free
+    this.footing.height = this.footing.dx = this.footing.dz = 0
     if (!this.free) this.y = this.ground.sample(this.x, this.z)
   }
   move(dt: number, keys: Set<string>, step: Step, motion: number, pace = 1) {
@@ -91,7 +117,8 @@ export class Player {
     const length = Math.hypot(x - this.x, z - this.z)
     this.x = x
     this.z = z
-    const h = g.sample(x, z)
+    const bed = g.sample(x, z)
+    const h = bed + this.footing.height
     this.eye = mix(this.eye, crouch && !this.free ? 1.02 : 1.7, smooth)
     // Bring both feet under the hips before landing resets the phase,
     // then ease back into the stride. Prints and skin use the same weight.
@@ -149,7 +176,7 @@ export class Player {
       smooth,
     )
     this.sprint = mix(this.sprint, stride.run * effort, 1 - Math.exp(-dt * 6))
-    const shelter = g.sample(x - 14, z - 3) - h
+    const shelter = g.sample(x - 14, z - 3) - bed
     this.exposure = mix(this.exposure, clamp(0.83 - shelter * 0.08, 0.18, 1.23), dt * 2)
   }
 }

@@ -61,8 +61,7 @@ export class Pose {
       this.joints[4 * index + 2] = p.z + c * v.z - s * v.x
       this.joints[4 * index + 3] = 1
     }
-    const ground = (x: number, z: number) =>
-      p.ground.sample(p.x + c * x + s * z, p.z + c * z - s * x) - p.y
+    const ground = (x: number, z: number) => p.surfaceAt(p.x + c * x + s * z, p.z + c * z - s * x) - p.y
     const stride = gait(p)
     const { crouch, effort, forward, lateral, run } = stride
     const jump = p.airborne ? smooth(clamp(-ground(0, 0) * 1.85)) : 0

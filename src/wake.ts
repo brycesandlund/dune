@@ -1,4 +1,43 @@
 import type { WormView } from './worm.ts'
+import { clamp, smooth } from './geography.ts'
+
+const mound = (d: number) => Math.max(0, 1 - d * d) ** 2
+const ramp = (x: number) => smooth(clamp(x))
+
+// Load-bearing part of the wake, in metres. The renderer takes the local
+// tangent of this surface from the controller. Fine, fast breaking crests
+// can then travel over it without shaking the camera by metres on a giant.
+export function sandShift(w: WormView, x: number, z: number) {
+  const u = (x - w.x) / w.r,
+    v = (z - w.z) / w.r
+  const side = Math.abs(v * w.dx - u * w.dz)
+  const front = u * w.dx + v * w.dz
+  const scale = w.r * w.fade
+  if (w.radial) {
+    const d = Math.hypot(side, front)
+    const fall = ramp((w.elapsed + 4) / 3.1)
+    return (
+      scale *
+      ((0.043 + 0.056 * fall) * mound((d - 1.03) * 2.12) -
+        (0.072 * fall + 0.11 * w.lift) * mound(d * 1.03))
+    )
+  }
+  const aft = Math.max(0, -front)
+  const wake = mound((side - 0.54 - 0.31 * aft - 0.51 * w.lift) * 1.05) * mound((front + 1.78) * 0.296)
+  const swell = mound(front * 0.65) * mound(side * 0.54)
+  const shoulder = mound((side - 1.22) * 1.15) * mound((front + 0.24) * 0.73)
+  const bow = Math.hypot(side * 0.61, front * 0.86)
+  const lip = mound((bow - 0.85) * 2.7) * ramp((front + 0.67) / 1.01)
+  const slip = mound(side * 1.04) * mound(front * 1.25)
+  return (
+    scale *
+    (0.61 * (1 - w.lift) * swell +
+      0.22 * wake +
+      (0.025 + 0.17 * w.lift) * shoulder +
+      (0.13 - 0.054 * w.lift) * lip -
+      0.19 * w.lift * slip)
+  )
+}
 
 // Sample the last 24 seconds along the actual path. Each spray particle
 // looks up the vent it left, even when the worm speeds up or changes course.

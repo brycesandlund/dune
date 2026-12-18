@@ -482,18 +482,23 @@ export class Terrain implements Field {
       flat: flat?.weight ?? 0,
     }
   }
+  private channel({ k, dx, dz }: { k: number; dx: number; dz: number }, c: number) {
+    const i = 4 * k + c,
+      a = this.light
+    return mix(mix(a[i], a[i + 4], dx), mix(a[i + 4 * N], a[i + 4 * N + 4], dx), dz)
+  }
+  sandWeight(x: number, z: number) {
+    // Match the interpolated rock mask in wake.glsl, including shelf edges.
+    return 1 - smooth(clamp(this.channel(this.cell(x, z), 2) / (255 * 0.12)))
+  }
   conditions(x: number, z: number) {
     if (Math.abs(x - this.cx) > HALF || Math.abs(z - this.cz) > HALF) return this.distantBed(x, z)
-    const { k: cell, dx, dz } = this.cell(x, z)
-    const k = 4 * cell,
-      a = this.light
-    const channel = (c: number) =>
-      mix(mix(a[k + c], a[k + 4 + c], dx), mix(a[k + 4 * N + c], a[k + 4 * N + 4 + c], dx), dz)
-    const rock = channel(2) > 0.18 * 255
-    const bed = rock ? 0 : channel(3)
+    const cell = this.cell(x, z)
+    const rock = this.channel(cell, 2) > 0.18 * 255
+    const bed = rock ? 0 : this.channel(cell, 3)
     const worm = clamp(bed / DEEP)
     const drum = clamp((bed - DEEP) / (255 - DEEP))
-    const spice = rock ? 0 : channel(0) / 255
+    const spice = rock ? 0 : this.channel(cell, 0) / 255
     const flat = rock ? 0 : (flatAt(this.nearby, this.noise, x, z)?.weight ?? 0)
     return { rock, worm, flat, spice, drum, wormTerritory: worm >= 0.55 }
   }

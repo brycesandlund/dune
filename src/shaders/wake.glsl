@@ -3,6 +3,8 @@
 uniform vec4 maw;
 uniform vec4 course;
 uniform vec4 eruption; // surface level, envelope, vertical strike, seconds from impact
+uniform vec2 footPoint;
+uniform vec4 footing; // controller's bed offset, slope in X/Z, contact
 varying vec3 upheaval;
 float mound(float d){
   float a=max(0.,1.-d*d);
@@ -29,7 +31,9 @@ float heave(vec2 q, float t){
   float edge=side-1.23-.4*aft;
   surge+=surf*mound(edge*1.32)*mound((q.y+.76)*.51)*
          (.049+.03*sin(edge*17.-t*3.6+1.2*pulse));
-  return surge*(1.+.10*sin(q.x*7.+t*2.+q.y*4.)+.047*sin(q.x*13.-q.y*8.-t*5.));
+  // Include the slide towards the lip in the surface normals as well.
+  float slip=.19*surf*mound(q.x*1.04)*mound(q.y*1.25);
+  return surge*(1.+.10*sin(q.x*7.+t*2.+q.y*4.)+.047*sin(q.x*13.-q.y*8.-t*5.))-slip;
 }
 float collapse(vec2 q, float t){
   float d=length(q);
@@ -37,7 +41,7 @@ float collapse(vec2 q, float t){
   float lip=mound((d-1.03)*2.12);
   float flow=d*18.+t*3.9+1.2*sin(q.x*6.+q.y*4.)+.6*sin(q.x*11.-q.y*7.+t);
   return lip*(.043+.056*fall+.025*sin(flow))+
-      (.005+.009*fall)*sin(flow)*mound(d*.57)-.072*fall*mound(d*1.03);
+      (.005+.009*fall)*sin(flow)*mound(d*.57)-(.072*fall+.11*course.w)*mound(d*1.03);
 }
 void disturb(inout vec3 p,inout vec3 n){
   upheaval=vec3(0.);
@@ -61,12 +65,17 @@ void disturb(inout vec3 p,inout vec3 n){
   float h=vertical?collapse(warped,t):heave(warped,t);
   vec2 gradient=vertical?vec2(collapse(warped+e,t),collapse(warped+e.yx,t))-h:
                          vec2(heave(warped+e,t),heave(warped+e.yx,t))-h;
-  float loose=vertical ? 1.-smoothstep(1.18,1.93,length(q)) : smoothstep(.001,.094,h);
+  float loose=vertical ? 1.-smoothstep(1.18,1.93,length(q)) : smoothstep(.001,.094,abs(h));
   upheaval.xy=vec2(loose*strength,h);
-  float footing=smoothstep(.04,vertical?.36:.68,length(p.xz-eye.xz)/maw.w);
-  float relief=strength*footing;
-  n.xz-=n.y*(across*gradient.x+axis*gradient.y)*relief/e.x;
-  p.y+=relief*(maw.w*h+min(1.2,maw.w*.035)*loose*clods.b);
+  // Use the controller's moving tangent under both boots. Blend back
+  // into the breaking surface beyond a stride, independent of eye lean.
+  vec2 offset=p.xz-footPoint;
+  float contact=footing.w*(1.-smoothstep(1.1,max(4.,.22*maw.w),length(offset)));
+  float shift=footing.x+dot(offset,footing.yz);
+  vec2 slope=(across*gradient.x+axis*gradient.y)*strength/e.x;
+  n.xz-=n.y*mix(slope,footing.yz,contact);
+  float relief=maw.w*h+min(1.2,maw.w*.035)*loose*clods.b;
+  p.y+=mix(strength*relief,shift,contact);
 #ifdef DETAIL
   // Air escaping from the bed lifts grain clusters at the player's feet.
   vec2 flow=vertical ? normalize(delta+vec2(.0001)) : -axis;
@@ -79,16 +88,17 @@ void disturb(inout vec3 p,inout vec3 n){
   if(vertical){
     // Open the surface from the centre out. The lip conceals the edge
     // of the funnel while its floor drops below the inside of the throat.
-    float opened=smoothstep(.005,.52,course.w);
+    float opened=smoothstep(.005,.52,course.w)*smoothstep(-.05,.49,eruption.w);
     float rim=mix(.77,1.,opened);
     float edge=length(q)+.064*clods.r+.047*sin(q.x*8.+q.y*5.+t)*sin(9.*q.y);
     float hole=1.-smoothstep(.46*rim,1.13*rim,edge);
     float floorY=maw.y-maw.w*mix(.95,2.8,1.-smoothstep(.23,.92,length(q)));
-    p.y=mix(p.y,min(p.y,floorY),hole*opened);
+    p.y=mix(p.y,min(p.y,floorY),hole*opened*strength*(1.-contact));
   }else{
-    float trench=(1.-smoothstep(.79,1.13,abs(q.x)))*(1.-smoothstep(.08,.75,q.y))*smoothstep(-3.12,-1.72,q.y);
+    // Keep the deep cut behind the leading edge and within the bite.
+    float trench=(1.-smoothstep(.65,.96,abs(q.x)))*(1.-smoothstep(-.38,.08,q.y))*smoothstep(-3.12,-1.72,q.y);
     float floorY=maw.y-maw.w*(.96+max(-q.y,0.)*.43);
-    p.y=mix(p.y,min(p.y,floorY),trench*smoothstep(.24,.82,course.w));
+    p.y=mix(p.y,min(p.y,floorY),trench*smoothstep(.24,.82,course.w)*strength*(1.-contact));
   }
   upheaval.z=bed-p.y;
 }

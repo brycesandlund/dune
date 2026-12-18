@@ -58,6 +58,33 @@ function locations(cloud) {
   }
   return xyz
 }
+test('buried jets start together at the moving nose and fan out in flight', () => {
+  const plume = new Plume()
+  for (const r of [19, 75, maxWormRadius]) {
+    const wake = new Wake()
+    for (let age = 6; age <= 32; age += 0.25) {
+      const head = { ...view, age, r, z: view.z + (32 - age) * 28 }
+      const path = wake.sample(head)
+      if (age < 30 || age % 1) continue
+      plume.update(head, path, flat, sun, eye, 0, 1)
+      let fresh = 0,
+        airborne = 0
+      for (const p of plume.cells) {
+        if (!p.opacity) continue
+        if (p.age < 0.065) {
+          // Retrace this parcel to the actual position at release.
+          const seconds = p.age * p.lifetime * (0.36 + 0.64 * Math.sqrt(r / 75))
+          assert.ok(Math.abs(p.x) < 0.2)
+          assert.ok(Math.abs(p.z - (28 * seconds) / r + 0.12) < 0.16)
+          fresh++
+        }
+        if (p.age > 0.35 && Math.abs(p.x) > 0.5 && p.y > 0.4) airborne++
+      }
+      assert.ok(fresh > 20 && airborne > 45)
+    }
+  }
+})
+
 test('low dust follows the local slope and older suspended sand drifts independently', () => {
   const plume = new Plume()
   plume.update(view, trail, flat, sun, eye, 0, 1)

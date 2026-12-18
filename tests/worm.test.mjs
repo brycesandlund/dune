@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { runStore } from '../runs.mjs'
 import { Terrain } from '../src/terrain.ts'
+import { Player } from '../src/player.ts'
 import { nextCenter } from '../src/stream.ts'
 import { Worm, validWorm, disturbance, wormView, encounters, maxWormRadius } from '../src/worm.ts'
 import { Wake, wakeInterval } from '../src/wake.ts'
@@ -19,6 +20,48 @@ function setup(seed = 7109, preview) {
   worm.summon(ground, p, preview)
   return { p, worm, w: worm.state.charge }
 }
+
+test('a grazing giant carries the player over the shoulder and settles back onto the dune', () => {
+  const { worm, w } = setup(7109, 'overlook')
+  const p = new Player({ ...ground, sandWeight: () => 1 })
+  p.x = w.dz * (w.radius + 1)
+  p.z = -w.dx * (w.radius + 1)
+  const idle = new Set()
+  let peak = 0
+  while (worm.state.charge && !worm.caught) {
+    const before = p.y
+    p.move(1 / 30, idle, () => assert.fail('a passing wave is not a step'), 1)
+    worm.advance(1 / 30, ground, p, 0)
+    p.follow(worm.state.charge ? wormView(w, ground, p) : undefined)
+    assert.ok(Math.abs(p.y - before) < 2)
+    assert.ok(Math.abs(p.surfaceAt(p.x, p.z) - p.y) < 1e-6)
+    peak = Math.max(peak, p.y)
+  }
+  assert.ok(!worm.caught && peak > 30)
+  assert.ok(Math.abs(p.y) < 1e-6)
+})
+
+test('moving sand carries jumps, leaves rock still and releases the flight camera', () => {
+  const { w } = setup(7109, 'overlook')
+  const p = new Player({ ...ground, sandWeight: () => 1 })
+  Object.assign(w, { age: 78, locked: true, remaining: 90, x: p.x - w.dx * 90, z: p.z - w.dz * 90 })
+  const view = wormView(w, ground, p)
+  p.follow(view)
+  const trough = p.y
+  assert.ok(trough < -10)
+  p.jump()
+  p.move(0.1, new Set(), () => assert.fail(), 1)
+  p.follow({ ...view, fade: 0.5 })
+  assert.ok(p.airborne && Math.abs(p.y - (trough * 0.5 + 0.3125)) < 1e-6)
+  p.toggleFlight()
+  const altitude = p.y
+  p.follow(view)
+  assert.equal(p.y, altitude)
+  p.toggleFlight()
+  p.ground.sandWeight = () => 0
+  p.follow(view)
+  assert.equal(p.y, 0)
+})
 
 test('the same movement builds pressure according to substrate, pace and impacts', () => {
   const walk = disturbance(sand, 3, 0, 1)

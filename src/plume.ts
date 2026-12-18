@@ -254,13 +254,38 @@ export class Plume {
         p.stretch = 0.91 + 0.69 * c
       }
       const spread = 0.52 + 0.64 * thrust
+      // The first crack travels over the nose. All kinds of sand leave
+      // that same spot, then sort by launch velocity and time in flight.
+      // Only new material can spill across the shoulders as the jaw opens.
+      const buried = spray ? 0 : 1 - ramp((force + 1) / 0.72)
+      const rolling = low && !burst ? buried * ramp((0.59 - b) / 0.4) : 0
       if (!spray) {
         lateral *= spread
         alt *= (high ? 0.49 : 0.42) + 0.72 * thrust
         p.size *= 0.62 + 0.46 * thrust
         p.opacity *= 0.59 + 0.57 * thrust
+        if (buried > 0) {
+          const vent = 0.068 * Math.sin(1.74 * emitted) + 0.033 * Math.sin(3.7 * emitted)
+          const opening = ramp(u * (1.15 + 0.59 * b))
+          const focus = buried * (1 - opening)
+          lateral = mix(lateral, vent + 0.11 * (a - 0.5), focus)
+          forward = mix(forward, 0.12 + 0.12 * (c - 0.5), focus)
+          p.size *= 1 - 0.74 * focus
+          // The heavier sand avalanches down the sides of the crest.
+          // Lighter jets peel up and out through the hanging dust.
+          if (low && !burst) {
+            lateral *= 1 - 0.6 * buried + 0.17 * rolling
+            alt *= 1 - 0.89 * rolling
+            p.size += 0.12 * rolling * (1 - u)
+            p.stretch *= 1 - 0.32 * rolling
+            p.opacity *= 1 + buried * (0.53 - 1.23 * opening)
+          } else {
+            alt += buried * Math.abs(lateral - vent) * (0.4 + 0.42 * d) * (1 - u * u)
+            p.opacity *= 1 - buried * ramp((u - 0.52) / 0.4)
+          }
+        }
       }
-      const carried = spray ? 0.35 : burst ? 0.73 : low ? 0.48 : 1
+      const carried = mix(spray ? 0.35 : burst ? 0.73 : low ? 0.48 : 1, 1, buried)
       p.x =
         sx * carried -
         dz * lateral +
@@ -280,20 +305,19 @@ export class Plume {
         const bow = Math.hypot(0.61 * cross, 0.86 * along)
         p.y += 0.068 * clamp(1 - ((bow - 0.85) * 3.1) ** 2) ** 2 + 0.08 * span ** 3
       } else if (!high) {
-        p.y += (0.57 * (1 - view.lift) * swell * swell + 0.052) * (1 - u * u)
-        // While buried, vent over the shoulders and expose the rising
-        // dune at the nose. Keep the heavier spray close to the bed.
-        const nose = ramp((along + 0.23) / 0.84) * ramp((1.22 - Math.abs(cross)) / 0.73)
-        p.opacity *= 1 - (1 - view.lift) * nose * (low ? 0.7 : 0.93)
+        // Let the column run all the way down into the moving dune.
+        // The terrain itself occludes the lowest sand as it rises.
+        const rise = 1 - buried * (1 - ramp(u / 0.56))
+        p.y +=
+          (0.57 * (1 - view.lift) * swell * swell * rise + 0.052) * (1 - u * u) * (1 - 0.93 * rolling)
         const center = ramp((1.31 - Math.abs(cross)) / 0.87)
         p.opacity *= 1 - view.lift * (low ? 0.71 - 0.19 * advance : 0.78) * center
         p.opacity *= 1 + breach * (low ? 0.59 : 0.16)
       }
       p.age = u
       p.skew = side * (0.24 + 0.49 * curl) + 0.25 * drift * u
-      if (burst) {
-        p.skew = -side * alignment * (0.48 + 0.83 * c) * (1 - 1.6 * u)
-      }
+      if (burst) p.skew = -side * alignment * (0.48 + 0.83 * c) * (1 - 1.6 * u)
+      else p.skew = mix(p.skew, -side * alignment * (0.42 + 0.53 * c) + 0.22 * curl, buried * (1 - u))
       p.opacity *= view.fade * ramp(u / 0.14) * (1 - ramp((u - 0.52) / 0.48))
       const dist = Math.hypot(x + r * p.x - eye.x, height + r * p.y - eye.y, z + r * p.z - eye.z)
       p.depth = dist

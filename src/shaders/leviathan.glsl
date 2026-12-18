@@ -7,10 +7,19 @@ void main(){
   // Material space attaches the sediment and fine fissures to the rings.
   vec3 p=hide*maw.w;
   vec2 uv=p.xy+p.z*vec2(.59,-.73);
+  // At a grazing pass the front projection runs tangent to two of
+  // the flanks. Crossfade to a second projection along those panels.
+  vec2 side=p.xy+p.z*vec2(.73,.59);
+  float panel=abs(dot(hide.xy,vec2(.73,.59)))/max(.01,length(hide.xy));
+  float blend=smoothstep(.11,.26,hide.z)*smoothstep(.53,.82,panel)*(1.-step(.5,tissue.x));
   vec4 grainA=texture2D(grain,(uv*1.45+.5)/512.);
+  grainA=mix(grainA,texture2D(grain,(side*1.45+.5)/512.),blend);
   vec4 grainB=texture2D(grain,(uv*8.3+grainA.rg*1.7)/512.);
+  grainB=mix(grainB,texture2D(grain,(side*8.3+grainA.rg*1.7)/512.),blend);
   vec4 grainC=texture2D(grain,(uv*91.)/512.);
+  grainC=mix(grainC,texture2D(grain,(side*91.)/512.),blend);
   float age=clouds(uv*.47+grainB.ra*.26);
+  age=mix(age,clouds(side*.47+grainB.ra*.26),blend);
   float pits=smoothstep(.67,.91,.65*grainB.g+.35*grainC.r);
   float ridge=abs(sin(length(p.xy)*11.+p.z*32.+5.*grainA.b+grainB.r*2.));
   float crust=(.57+.45*age+.36*grainB.a+.21*(grainC.g-.5)-.25*pits-.23*pow(ridge,9.));

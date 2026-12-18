@@ -13,7 +13,7 @@ import { Engine } from '@babylonjs/core/Engines/engine'
 import { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import { Scene } from '@babylonjs/core/scene'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
-import { Vector2, Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -184,7 +184,7 @@ export async function createWorld(
           ...daylight,
           ...wormUniforms,
           ...(land
-            ? ['heat', 'stationPoint']
+            ? ['heat', 'stationPoint', 'footing', 'footPoint']
             : ['moonA', 'moonB', 'pole', 'west', 'sidereal', 'skyTime']),
           'screenSize',
           'wind',
@@ -339,6 +339,8 @@ export async function createWorld(
   function exposure(x: number, z: number) {
     return terrain.visibility(x, z, current)
   }
+  const footPoint = new Vector2(),
+    footing = new Vector4()
   function animate(
     player: Player,
     clock: number,
@@ -367,7 +369,14 @@ export async function createWorld(
       camera.position.x += Math.sin(player.yaw) * pose.lean
       camera.position.z += Math.cos(player.yaw) * pose.lean
     }
-    for (const mat of [sand, ripples, prints]) mat.setArray4('joints', pose.joints)
+    const { height, dx, dz } = player.footing
+    footPoint.set(player.x, player.z)
+    footing.set(height, dx, dz, Number(!player.free && !swallowed))
+    for (const mat of [sand, ripples, prints]) {
+      mat.setArray4('joints', pose.joints)
+      mat.setVector2('footPoint', footPoint)
+      mat.setVector4('footing', footing)
+    }
   }
   function render(time: number, wind: number, gust: number, seconds: number, heat: number) {
     const { first, second, key, solar: star, night, moonPower, beam, spin } = skyState
@@ -388,7 +397,8 @@ export async function createWorld(
     right.set(Math.cos(camera.rotation.y), 0, -Math.sin(camera.rotation.y))
     dust.setVector3('rightDir', right)
     dust.setFloat('gust', gust)
-    const groundLevel = terrain.sample(camera.position.x, camera.position.z)
+    const nearFeet = Math.hypot(camera.position.x - footPoint.x, camera.position.z - footPoint.y) < 1
+    const groundLevel = terrain.sample(camera.position.x, camera.position.z) + (nearFeet ? footing.x : 0)
     dust.setFloat('altitude', camera.position.y - groundLevel)
     worms.sprayMaterial.setFloat('groundLevel', groundLevel)
     tracks.updateSurface(camera.position.x, camera.position.z)

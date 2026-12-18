@@ -781,6 +781,7 @@ async function main() {
     const charge = worm.state.charge
     const view =
       charge && (!worm.caught || playing) ? wormView(charge, terrain, player, engulfed) : undefined
+    if (!engulfed) player.follow(view)
     world.worms.update(view)
     audio.update(dt, wind, player, gust, sky.night, life.stress, life.critical)
     const camera = world.camera
@@ -799,7 +800,7 @@ async function main() {
       // Leave room for the full 450 m mouth at the ridge.
       camera.position.x -= Math.sin(bearing) * 305
       camera.position.z -= Math.cos(bearing) * 305
-      camera.position.y += 200
+      camera.position.y += 200 - player.footing.height
     } else if (view && !player.free) wormCamera(camera, view, range('motion') / 100, engulfed)
     audio.quake(view, worm.state.pressure, engulfed, camera)
     world.tracks.setWake(view, camera.position)
