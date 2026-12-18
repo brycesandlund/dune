@@ -96,6 +96,16 @@ export function wormSound(
   // contact, separately from the ranges that bring in each layer.
   const span = (view?.r ?? 0) + 14
   const size = span / Math.hypot(range, span)
+  // The jaw first clears the sand several hundred metres away. Bring
+  // the exposed head forward, then give the final approach room to grow.
+  const reach = 160 + 3 * (view?.r ?? 0)
+  const breach = smooth(clamp(lift / 0.48)) * (view?.fade ?? 0) * (1 - smooth(clamp(range / reach - 1)))
+  // The separate slam already carries a sharp transient. Give that hit
+  // headroom without flattening the sustained roar on either side.
+  const impact = view?.impact ?? 0
+  const breachGain = 1 + (6.2 * breach * (1 - size) ** 2) / (1 + 1.35 * impact)
+  const presenceDb = 7 * breach * (1 - 0.35 * impact)
+  const stepGain = 1 - 0.86 * breach
   const volume = view
     ? fade * view.fade * rolling * (0.14 + 0.09 * mass + 0.57 * size + 0.2 * size * size)
     : 0
@@ -167,6 +177,9 @@ export function wormSound(
   const headroom = 1 / (1 + 0.23 * approach + 0.31 * crack + 0.18 * crush)
   return {
     windGain,
+    breachGain,
+    presenceDb,
+    stepGain,
     spread,
     thump,
     undertone,

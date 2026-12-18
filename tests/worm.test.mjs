@@ -433,6 +433,37 @@ test('pressure alone can stir the ground without projecting a worm call', () => 
   assert.ok(warning.noise.some((gain) => gain > 0))
 })
 
+test('the exposed head rises above sprinting without changing quiet or distant footsteps', () => {
+  const { w, p } = setup(7109, 'overlook')
+  const head = { ...wormView(w, ground, p), fade: 1, lift: 1, range: 320, impact: 0 }
+  const mix = (overrides) => wormSound({ ...head, ...overrides }, 0, 0, 0)
+  for (const quiet of [
+    wormSound(undefined, 0, 0, 0),
+    mix({ lift: 0 }),
+    mix({ fade: 0 }),
+    mix({ range: 1000 }),
+  ]) {
+    assert.equal(quiet.stepGain, 1)
+    assert.equal(quiet.breachGain, 1)
+    assert.equal(quiet.presenceDb, 0)
+  }
+  const loud = mix({})
+  assert.ok(loud.stepGain > 0 && loud.stepGain < 0.2)
+  assert.ok(loud.breachGain > 4)
+  const boostDb = 20 * Math.log10(loud.breachGain) + loud.presenceDb
+  assert.ok(boostDb > 19 && boostDb < 21)
+  assert.ok(mix({ impact: 1 }).breachGain < loud.breachGain)
+  assert.equal(mix({ range: 0 }).breachGain, 1)
+  // The extra gain tapers as the head advances. Its total level should
+  // still climb between the breach and contact.
+  const bass = (z) => {
+    const sound = mix({ range: z })
+    const source = wormSource({ ...head, x: 0, y: 0, z }, listener(0))
+    return sound.bass[0] * sound.breachGain * source.gain
+  }
+  assert.ok(bass(320) < bass(150) && bass(150) < bass(75) && bass(75) < bass(0))
+})
+
 test('a charge keeps building through the last radius with the original sand-to-bass balance', () => {
   const { w, p } = setup(7109, 'overlook')
   const head = { ...wormView(w, ground, p), y: 0, x: 0, dx: 0, dz: -1, age: 50, lift: 1, fade: 1 }

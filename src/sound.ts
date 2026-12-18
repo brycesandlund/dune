@@ -54,6 +54,7 @@ export class Soundscape {
   private bus!: GainNode
   private buffer!: AudioBuffer
   private windBus!: GainNode
+  private stepBus!: GainNode
   private winds: { amp: GainNode; filter: BiquadFilterNode; pan: StereoPannerNode }[] = []
   private pulse!: GainNode
   private breath!: GainNode
@@ -75,6 +76,7 @@ export class Soundscape {
   private wormBus!: GainNode
   private wormPan!: StereoPannerNode
   private wormFilter!: BiquadFilterNode
+  private wormPresence!: BiquadFilterNode
   private bellow!: OscillatorNode
   private throat!: BiquadFilterNode
   private voice!: GainNode
@@ -122,6 +124,8 @@ export class Soundscape {
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
     this.windBus = ctx.createGain()
     this.windBus.connect(this.bus)
+    this.stepBus = ctx.createGain()
+    this.stepBus.connect(this.bus)
     for (const [freq, q] of [
       [115, 0.72],
       [285, 1.2],
@@ -131,7 +135,7 @@ export class Soundscape {
       this.winds.push(this.layer(freq, q, this.windBus))
     }
     this.sand = this.layer(5450, 0.92, this.windBus)
-    this.cloth = this.layer(1120, 0.86)
+    this.cloth = this.layer(1120, 0.86, this.stepBus)
     this.resonance = ctx.createGain()
     this.resonance.gain.value = 0
     this.resonance.connect(this.bus)
@@ -272,7 +276,16 @@ export class Soundscape {
       this.wormFilter = ctx.createBiquadFilter()
       this.wormFilter.type = 'lowpass'
       this.wormFilter.Q.value = -3
-      this.wormBus.connect(this.wormFilter).connect(this.wormPan).connect(this.bus)
+      // Bring the existing grit and upper harmonics through on small
+      // speakers without driving the sub-bass harder into the limiter.
+      this.wormPresence = ctx.createBiquadFilter()
+      this.wormPresence.type = 'highshelf'
+      this.wormPresence.frequency.value = 180
+      this.wormBus
+        .connect(this.wormPresence)
+        .connect(this.wormFilter)
+        .connect(this.wormPan)
+        .connect(this.bus)
       for (const [hz, q] of [
         [64, 0.85],
         [148, 1.3],
@@ -313,7 +326,6 @@ export class Soundscape {
     }
     const source = view && wormSource(view, listener, engulfed)
     const doppler = source?.doppler ?? 1
-    this.wormBus.gain.setTargetAtTime(source?.gain ?? (active ? 1 : 0), t, 0.033)
     this.wormPan.pan.setTargetAtTime(source?.pan ?? 0, t, 0.025)
     this.wormFilter.frequency.setTargetAtTime(source?.cutoff ?? 1600, t, 0.04)
     if (view && prev && view.age > prev.age) {
@@ -322,6 +334,9 @@ export class Soundscape {
     }
     const {
       windGain,
+      breachGain,
+      presenceDb,
+      stepGain,
       spread,
       thump,
       undertone,
@@ -337,6 +352,9 @@ export class Soundscape {
       lift,
       moan,
     } = wormSound(view, warning, engulfed, t, source?.distance)
+    this.wormBus.gain.setTargetAtTime(source ? source.gain * breachGain : active ? 1 : 0, t, 0.033)
+    this.wormPresence.gain.setTargetAtTime(presenceDb, t, 0.045)
+    this.stepBus.gain.setTargetAtTime(stepGain, t, active ? 0.06 : 0.25)
     this.windBus.gain.setTargetAtTime(windGain, t, active ? 0.16 : 0.55)
     this.bellow.frequency.setTargetAtTime(call * doppler, t, 0.03)
     this.throat.frequency.setTargetAtTime((170 + 140 * crack + 86 * lift + 40 * pulse) * pitch, t, 0.04)
@@ -397,7 +415,7 @@ export class Soundscape {
         env.gain.setValueAtTime(0, t)
         env.gain.linearRampToValueAtTime(gain * resonance * weight, t + 0.009)
         env.gain.exponentialRampToValueAtTime(0.00001, t + decay)
-        tone.connect(env).connect(this.bus)
+        tone.connect(env).connect(this.stepBus)
         tone.start(t)
         tone.stop(t + decay)
       }
@@ -424,7 +442,7 @@ export class Soundscape {
       a.gain.linearRampToValueAtTime(level * gain, t + 0.013 + delay * 0.26)
       a.gain.exponentialRampToValueAtTime(0.0001, t + tail)
       p.pan.value = side * 0.22
-      s.connect(b).connect(a).connect(p).connect(this.bus)
+      s.connect(b).connect(a).connect(p).connect(this.stepBus)
       s.start(t, Math.random() * 8)
       s.stop(t + tail)
     }
