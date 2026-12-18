@@ -12,6 +12,8 @@ import {
   encounters,
   maxWormRadius,
   maxWorms,
+  biteScale,
+  swallowDuration,
 } from '../src/worm.ts'
 import { Wake, wakeInterval } from '../src/wake.ts'
 import { wormSound, wormSource } from '../src/wormSound.ts'
@@ -328,7 +330,7 @@ test('a sinkhole holds its centre through a reload and swallows only the area in
   ]) {
     const copy = new Worm(1, structuredClone(worm.state))
     const player = { ...p, x: distance * w.radius, airborne: true }
-    for (let i = 0; i < 15 * 30 && copy.state.charges.length && !copy.caught; i++) {
+    for (let i = 0; i < 22 * 30 && copy.state.charges.length && !copy.caught; i++) {
       const view = wormView(copy.state.charges[0], ground, player)
       assert.ok(view.radial && Math.hypot(view.x - start.x, view.z - start.z) < 0.001)
       copy.advance(1 / 30, ground, player, 6.6)
@@ -802,18 +804,57 @@ test('thumper calls vary around the requested size and bearing without following
   }
   for (const n of [left, small, radial]) assert.ok(n > 0 && n < 60)
 })
-test('a rising mouth reverses smoothly with no dwell at its highest point', () => {
+test('larger mouths take longer to swallow and close through a smooth reversal without a dwell', () => {
   const { w, p } = setup(1, 'sinkhole')
-  const at = (seconds) =>
-    wormView({ ...w, locked: true, age: 36, remaining: -seconds * w.speed }, ground, p).y
-  const peak = at(0.45)
-  assert.ok(at(0) > 0 && at(0) < peak)
-  for (let i = 1; i <= 60; i++) {
-    const t = i * 0.05
-    assert.ok(at(0.45 + t) < at(0.45 + t - 0.05))
-    assert.ok(Math.abs(at(0.45 + t) - at(0.45 - t)) < 0.00001)
+  let duration = 0
+  for (const radius of [10, 52, 88, maxWormRadius]) {
+    const scale = biteScale(radius)
+    const at = (phase) =>
+      wormView({ ...w, radius, locked: true, age: 36, remaining: -phase * scale * w.speed }, ground, p)
+    assert.ok(scale > duration)
+    duration = scale
+    const peak = at(0.6)
+    assert.ok(at(0).y > 0 && at(0).y < peak.y)
+    assert.ok(peak.closure > 0.4 && peak.closure < 0.6)
+    assert.equal(at(0).closure, 0)
+    assert.equal(at(1.13).closure, 1)
+    assert.ok(at(1.13).y > 0)
+    assert.ok(at(-0.01).bites === false && at(0.2).bites && !at(1).bites)
+    for (let i = 1; i <= 56; i++) {
+      const t = i * 0.05
+      const now = at(0.6 + t)
+      const last = at(0.6 + t - 0.05)
+      assert.ok(now.y < last.y)
+      assert.ok(now.closure >= last.closure)
+      assert.ok(Math.abs(now.y - at(0.6 - t).y) < 0.00001)
+    }
+    assert.ok(at(3.45).y < -radius)
   }
-  assert.ok(at(3.45) < -w.radius)
+  // From the first inward movement to a sealed lip (stroke 0.08 → 1.12).
+  const closingTime = (radius) => 1.04 * biteScale(radius)
+  assert.ok(Math.abs(closingTime(10) - 1.81) < 0.01)
+  assert.ok(Math.abs(closingTime(88) - 4.31) < 0.02)
+  assert.ok(Math.abs(closingTime(maxWormRadius) - 6.41) < 0.02)
+})
+
+test('entering a half-closed pit still brings the camera and sound inside before the worm dives', () => {
+  const { w, p } = setup(1, 'sinkhole')
+  for (const radius of [10, 88, maxWormRadius]) {
+    const scale = biteScale(radius)
+    for (const entry of [0, 0.46, 0.92]) {
+      const charge = { ...w, locked: true, age: 46, radius, remaining: -entry * scale * w.speed }
+      const duration = swallowDuration(charge)
+      const at = (t) => wormView(charge, ground, p, t)
+      assert.ok(at(0).bites)
+      assert.equal(at(0).swallowed, 0)
+      assert.equal(at(duration / 2).swallowed, 0.5)
+      const end = at(duration)
+      assert.equal(end.swallowed, 1)
+      assert.equal(end.closure, 1)
+      assert.ok(Math.abs(end.stroke - 1.27) < 1e-8)
+      assert.ok(wormSound(end, 0, duration, 0).volume < 0.001)
+    }
+  }
 })
 
 test('every thumper size reaches the beacon across a save and an observer taking flight', () => {

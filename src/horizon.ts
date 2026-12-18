@@ -1,113 +1,120 @@
-import { urbanFoundation, cityLevel } from './landmarks.ts'
+import { Constants } from '@babylonjs/core/Engines/constants'
+import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
+import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
-import { noiseSeed, basinsIn } from './geography.ts'
-import { crag, formations } from './ranges.ts'
-import type { Terrain } from './terrain.ts'
+import { distantRadius, distantStep, distantWidth } from './backdrop.ts'
+import type { Batch } from './stream.ts'
 
-// Coarse, world-aligned tiles behind the collision field. The two grids
-// share the same geology, including the off-centre outlying pinnacles.
-// One sample of border on each side keeps normals continuous at joins.
-const side = 64,
-  step = 10,
-  tile = side * step,
-  n = side + 1
-const indices = new Uint16Array(side * side * 6)
-for (let z = 0, k = 0; z < side; z++)
-  for (let x = 0; x < side; x++) {
-    const i = z * n + x
-    indices[k++] = i
-    indices[k++] = i + n
-    indices[k++] = i + 1
-    indices[k++] = i + 1
-    indices[k++] = i + n
-    indices[k++] = i + n + 1
+// Both terrain vertex shaders read the very same coarse triangle. Keep
+// these textures in the vertex stage, leaving the fragment sampler budget
+// available for the near bed, cast shadows and all six dust volumes.
+export const ridgeMaps = ['ridgeBed', 'ridgeLight', 'previousRidgeLight']
+export const ridgeDefines = [
+  '#define RIDGE_RADIUS ' + distantRadius,
+  '#define RIDGE_STEP ' + distantStep.toFixed(1),
+]
+
+export function skyline(
+  scene: Scene,
+  material: ShaderMaterial,
+  sand: ShaderMaterial,
+  initial: Pick<Batch, 'bed' | 'ridge'>,
+  cx: number,
+  cz: number,
+) {
+  const bed = RawTexture.CreateRGBATexture(
+    initial.bed,
+    distantWidth,
+    distantWidth,
+    scene,
+    false,
+    false,
+    Texture.NEAREST_SAMPLINGMODE,
+    Constants.TEXTURETYPE_FLOAT,
+  )
+  const light = () =>
+    RawTexture.CreateRTexture(
+      initial.ridge,
+      distantWidth,
+      distantWidth,
+      scene,
+      false,
+      false,
+      Texture.NEAREST_SAMPLINGMODE,
+      Constants.TEXTURETYPE_UNSIGNED_BYTE,
+    )
+  let current = light(),
+    previous = light()
+  function bind() {
+    for (const mat of [material, sand]) {
+      mat.setTexture('ridgeBed', bed)
+      mat.setTexture('ridgeLight', current)
+      mat.setTexture('previousRidgeLight', previous)
+    }
   }
-
-export function skyline(scene: Scene, terrain: Terrain, material: ShaderMaterial) {
-  const { seed } = terrain,
-    noise = noiseSeed(seed)
-  let oldX = Infinity,
-    oldZ = Infinity
-  const tiles = new Map<string, Mesh>()
-  const stride = n + 2
-  const heights = new Float32Array(stride * stride)
-  return (cx: number, cz: number) => {
-    if (cx === oldX && cz === oldZ) return
-    oldX = cx
-    oldZ = cz
-    // Change only the outer ring when the full-resolution window moves.
-    const keep = new Set<string>()
-    const reach = 3860 + 220
-    const sites = basinsIn(seed, cx, cz, reach + tile + 1510, noise)
-    const rocks = formations(seed, cx, cz, sites, noise, reach + tile)
-    for (let j = Math.floor((cz - reach) / tile); j <= Math.floor((cz + reach) / tile); j++)
-      for (let i = Math.floor((cx - reach) / tile); i <= Math.floor((cx + reach) / tile); i++) {
-        const left = i * tile,
-          bottom = j * tile,
-          x0 = left + tile * 0.5,
-          z0 = bottom + tile * 0.5
-        if (
-          Math.hypot(
-            Math.max(0, Math.abs(x0 - cx) - tile / 2),
-            Math.max(0, Math.abs(z0 - cz) - tile / 2),
-          ) > reach
-        )
-          continue
-        const id = i + ',' + j
-        keep.add(id)
-        if (tiles.has(id)) continue
-        const near = sites.filter(
-          (s) => Math.max(Math.abs(s.x - x0), Math.abs(s.z - z0)) < tile / 2 + s.length + step,
-        )
-        const peaks = rocks.filter(
-          ([x, z, rx, rz]) =>
-            Math.abs(x - x0) < tile / 2 + rx * 1.8 + step &&
-            Math.abs(z - z0) < tile / 2 + rz * 1.8 + step,
-        )
-        const positions = new Float32Array(n * n * 3),
-          normals = new Float32Array(n * n * 3),
-          colors = new Float32Array(n * n * 4)
-        for (let y = -1; y <= n; y++)
-          for (let u = -1; u <= n; u++) {
-            const x = left + u * step,
-              z = bottom + y * step
-            const sand = terrain.sand(x, z, undefined, near)
-            let h = sand
-            for (const [px, pz, rx, rz, top] of peaks)
-              h = Math.max(h, crag(noise, x, z, (x - px) / rx, (z - pz) / rz, top))
-            h += (cityLevel - h) * urbanFoundation(x, z)
-            heights[(y + 1) * stride + u + 1] = h
-            if (y < 0 || y >= n || u < 0 || u >= n) continue
-            const p = y * n + u
-            positions[3 * p] = x
-            positions[3 * p + 1] = h
-            positions[3 * p + 2] = z
-            colors[4 * p] = Math.min(1, (h - sand) * 0.12)
-          }
-        for (let y = 0; y < n; y++)
-          for (let u = 0; u < n; u++) {
-            const k = (y + 1) * stride + u + 1,
-              q = 3 * (y * n + u)
-            normals[q] = (heights[k - 1] - heights[k + 1]) / (2 * step)
-            normals[q + 1] = 1
-            normals[q + 2] = (heights[k - stride] - heights[k + stride]) / (2 * step)
-          }
-        const mesh = new Mesh('far range ' + id, scene)
-        const data = new VertexData()
-        Object.assign(data, { positions, normals, colors, indices })
-        data.applyToMesh(mesh)
-        mesh.isPickable = false
-        mesh.material = material
-        mesh.freezeWorldMatrix()
-        tiles.set(id, mesh)
-      }
-    for (const [id, m] of tiles)
-      if (!keep.has(id)) {
-        m.dispose()
-        tiles.delete(id)
-      }
+  bind()
+  // One immutable grid shared by all the patches. The worker supplies
+  // elevations, so crossing a tile boundary never rebuilds meshes here.
+  const count = 10,
+    cells = (2 * distantRadius) / count,
+    n = cells + 1,
+    size = cells * distantStep
+  const positions = new Float32Array(n * n * 3),
+    indices = new Uint16Array(cells * cells * 6)
+  for (let z = 0, k = 0; z < n; z++)
+    for (let x = 0; x < n; x++) {
+      const i = z * n + x
+      positions[3 * i] = x * distantStep
+      positions[3 * i + 2] = z * distantStep
+      if (x === cells || z === cells) continue
+      indices[k++] = i
+      indices[k++] = i + n
+      indices[k++] = i + 1
+      indices[k++] = i + 1
+      indices[k++] = i + n
+      indices[k++] = i + n + 1
+    }
+  const data = new VertexData()
+  Object.assign(data, { positions, indices })
+  const tiles: { mesh: Mesh; x: number; z: number }[] = []
+  for (let j = -count / 2; j < count / 2; j++)
+    for (let i = -count / 2; i < count / 2; i++) {
+      const x = i * size,
+        z = j * size
+      if (
+        Math.hypot(
+          Math.max(0, Math.abs(x + size / 2) - size / 2),
+          Math.max(0, Math.abs(z + size / 2) - size / 2),
+        ) >
+        distantRadius * distantStep
+      )
+        continue
+      const mesh = new Mesh('far range ' + i + ',' + j, scene)
+      if (tiles.length) tiles[0].mesh.geometry!.applyToMesh(mesh)
+      else data.applyToMesh(mesh)
+      mesh.isPickable = false
+      mesh.material = material
+      mesh.setBoundingInfo(new BoundingInfo(new Vector3(0, -120, 0), new Vector3(size, 960, size)))
+      tiles.push({ mesh, x, z })
+    }
+  function align(x0: number, z0: number) {
+    for (const { mesh, x, z } of tiles) mesh.position.set(x0 + x, 0, z0 + z)
+  }
+  align(cx, cz)
+  return {
+    shift(batch: Batch) {
+      align(batch.field.cx, batch.field.cz)
+      bed.update(batch.bed)
+    },
+    relight(ridge: Uint8Array) {
+      ;[current, previous] = [previous, current]
+      current.update(ridge)
+      bind()
+    },
   }
 }

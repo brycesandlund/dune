@@ -31,13 +31,13 @@ function segment(out: Matrix, from: V, to: V, length: number, offset = 0) {
 
 // Solve the knee in the plane of the hip, ankle and bend direction. Limit
 // flexion on steep slopes, where the full reach can exceed the rest length.
-function bend(hip: V, ankle: V, toward: V) {
+function bend(hip: V, ankle: V, toward: V, a = thigh, b = shin) {
   const leg = ankle.subtract(hip)
   const distance = Math.max(0.001, leg.length())
   const axis = leg.scale(1 / distance)
-  const along = (distance * distance + thigh * thigh - shin * shin) / (2 * distance)
+  const along = (distance * distance + a * a - b * b) / (2 * distance)
   // A soft limit keeps the knee from snapping straight at full extension.
-  const flex = thigh * thigh - along * along
+  const flex = a * a - along * along
   const height = Math.sqrt(0.001 + 0.5 * (flex + Math.hypot(flex, 0.006)))
   return hip.add(axis.scale(along)).add(
     toward
@@ -83,9 +83,25 @@ export class Pose {
       p.eye - 0.27 + 0.68 * rise - 0.028 * effort + breath,
       -0.015 + 0.052 * crouch + drive * (0.016 + 0.045 * run),
     )
+    const f = p.footing
+    const { drop, brace } = f
+    if (f.down) {
+      // Fold through the hips, with the high shoulder lagging behind.
+      hips.y = mix(hips.y, 0.941, drop) - f.sink
+      hips.z = mix(hips.z, -0.046, drop)
+      chest.set(
+        sway - 0.49 * Math.sin(f.roll),
+        hips.y + 0.49 * Math.cos(f.pitch) + breath,
+        mix(chest.z, hips.z, drop) + 0.49 * Math.sin(f.pitch),
+      )
+    }
     const neckPitch = (p.pitch - 0.45 + 0.18 * crouch) / (1.06 + 0.18 * crouch)
     this.lean = (0.35 + 0.16 * crouch + 0.038 * p.sprint) * smooth(clamp(neckPitch))
-    const across = new V(Math.cos(twist), 0, -Math.sin(twist))
+    if (f.down) {
+      const clearance = 0.149 + 0.137 * smooth(clamp((p.pitch - 0.26) / 0.88))
+      this.lean = Math.max(this.lean, chest.z + clearance * smooth(clamp(f.lean * 2)))
+    }
+    const across = new V(Math.cos(twist), Math.sin(f.roll), -Math.sin(twist)).normalize()
     frame(this.bones[0], hips, chest.subtract(hips).scale(1 / 0.49), across)
     mark(0, V.Zero())
     mark(1, hips)
@@ -93,15 +109,16 @@ export class Pose {
     mark(3, new V(sway * 0.2, p.eye + 0.44 * rise + breath - 0.029, chest.z + 0.052 + 0.25 * this.lean))
     for (const { sign, base } of sides) {
       const foot = footfall(p, sign, p.phase, stride)
-      const x = foot.x,
-        z = foot.z + jump * sign * 0.135
+      const x = foot.x * (1 + 0.31 * drop),
+        z = mix(foot.z + jump * sign * 0.135, -0.252 + 0.049 * sign * f.side, drop)
       const h = ground(x, z)
       const dx = clamp((ground(x + 0.07, z) - ground(x - 0.07, z)) / 0.14, -0.8, 0.8)
       const dz = clamp((ground(x, z + 0.13) - ground(x, z - 0.13)) / 0.26, -0.92, 0.92)
-      const lift = foot.lift + jump * (0.12 + 0.046 * sign)
+      const lift = foot.lift + jump * (0.12 + 0.046 * sign) + 0.104 * drop
       const sole = new V(x, mix(clamp(h, -0.38, 0.42), 0, jump) + lift - 0.009, z)
       const boot = this.bones[base + 2]
       const normal = new V(-dx * (1 - jump), 1, -dz * (1 - jump) + foot.pitch + 0.2 * jump).normalize()
+      if (drop) V.LerpToRef(normal, new V(-0.23 * sign, 0.195, 0.95), drop, normal).normalize()
       frame(boot, sole, normal, new V(Math.cos(foot.yaw), 0, -Math.sin(foot.yaw)))
       boot.setTranslation(sole.subtract(V.TransformNormal(bootOrigin, boot)))
       const ankle = V.TransformCoordinates(anklePivot, boot)
@@ -129,16 +146,43 @@ export class Pose {
       const inward = (0.086 + 0.063 * run) * follow + 0.098 * run
       const wrist = reach(elbow, forearm, b, 0.065 + 0.13 * crouch - inward + 0.021 * idle)
       const hand = reach(wrist, 0.157, b - 0.17 + 0.11 * (follow - swing), -0.06 - inward)
+      if (brace) {
+        // Catch the fall with an open hand on either side, then push off
+        // the slope. Clamp reach so the sleeves can't stretch to the sand.
+        const out = sign * (0.308 + 0.017 * f.landing)
+        const reach = upperArm + forearm - 0.004
+        const ahead = 0.841 + 0.053 * f.landing + sign * f.side * 0.039
+        const contact = new V(out, 0, ahead)
+        // Find the farthest reachable point on the incline, so the wrist
+        // can stay planted on a downslope as well as on flat sand.
+        const limit = reach ** 2 - (out - shoulder.x) ** 2
+        for (let i = 0; i < 3; i++) {
+          const y = ground(out, contact.z) + 0.063
+          const span = Math.sqrt(Math.max(0, limit - (y - shoulder.y) ** 2))
+          contact.z = Math.min(ahead, shoulder.z + span)
+          contact.y = Math.max(
+            y,
+            shoulder.y - Math.sqrt(Math.max(0, limit - (contact.z - shoulder.z) ** 2)),
+          )
+        }
+        const planted = bend(shoulder, contact, new V(sign, 0, -0.9), upperArm, forearm)
+        V.LerpToRef(elbow, planted, brace, elbow)
+        V.LerpToRef(wrist, contact, brace, wrist)
+        const palm = contact.add(
+          new V(-sign * 0.039, -0.013 + f.grade * 0.15 - f.bank * sign * 0.039, 0.15),
+        )
+        V.LerpToRef(hand, palm, brace, hand)
+      }
       segment(this.bones[base + 3], shoulder, elbow, upperArm)
       segment(this.bones[base + 4], elbow, wrist, forearm, upperArm)
       // Relax the palms inwards and roll the knuckles up as the hands rise.
       const roll = sign * (1.48 + 0.045 * crouch + 0.11 * idle - 0.3 * p.sprint - 0.13 * swing)
-      frame(
-        this.bones[base + 5],
-        wrist,
-        wrist.subtract(hand).normalize(),
-        new V(Math.cos(roll), Math.sin(roll) * Math.sin(b), Math.sin(roll) * Math.cos(b)),
-      )
+      const palmAxis = new V(Math.cos(roll), Math.sin(roll) * Math.sin(b), Math.sin(roll) * Math.cos(b))
+      if (brace) {
+        const normal = new V(-f.bank, 1, -f.grade).normalize().scale(sign)
+        V.LerpToRef(palmAxis, normal, brace, palmAxis)
+      }
+      frame(this.bones[base + 5], wrist, wrist.subtract(hand).normalize(), palmAxis)
       const k = sign < 0 ? 4 : 11
       mark(k, knee)
       mark(k + 1, ankle)
@@ -147,6 +191,7 @@ export class Pose {
       mark(k + 4, elbow)
       mark(k + 5, wrist)
       mark(k + 6, hand)
+      this.joints[(k + 5) * 4 + 3] = brace
     }
   }
 }

@@ -105,23 +105,28 @@ export class Defence {
   }
   private defend(p: Person, targets: Direction[], dt: number) {
     const job = p.duty!
-    if (p.hp <= 0) return
+    if (p.hp <= 0 || p.footing.down) return
     const from = { x: p.x, y: p.y + 1.472, z: p.z }
     const reach = p.local ? (this.canyon ? 60 : 52) : p.post.weapon === 'lasgun' ? 72 : 38
     let nearest = reach
     let target: Direction | undefined
+    let aim = from
     for (const other of targets) {
       if (other instanceof Person && other.hp <= 0) continue
       const d = distance(p, other)
       if (d >= nearest) continue
-      const chest = {
-        x: other.x,
-        y: other.y + ('eye' in other ? (other as Walker).eye * 0.69 : 1.22),
-        z: other.z,
-      }
+      const chest =
+        other instanceof Person
+          ? other.target(1.22)
+          : {
+              x: other.x,
+              y: other.y + ('eye' in other ? (other as Walker).eye * 0.69 : 1.22),
+              z: other.z,
+            }
       const span = distance(from, chest)
       if (cover(this.battle.world, from, toward(from, chest), span) < span - 0.12) continue
       target = other
+      aim = chest
       nearest = d
     }
     job.aim = target
@@ -135,16 +140,16 @@ export class Defence {
     p.cooldown = (p.local ? 1.73 : 1.84) + 0.33 * Math.cos(phase)
     const lateral = hit ? 0 : Math.sin(phase * 1.6) * 2.49
     const to = {
-      x: target.x + lateral * Math.cos(p.yaw),
-      y: target.y + (hit ? 1.22 : 0.19),
-      z: target.z - lateral * Math.sin(p.yaw),
+      x: aim.x + lateral * Math.cos(p.yaw),
+      y: hit ? aim.y : target.y + 0.19,
+      z: aim.z - lateral * Math.sin(p.yaw),
     }
     this.battle.flash(close ? 'sword' : p.post.weapon, from, to, 0.185)
     if (hit) {
       if (target instanceof Person) {
         target.hp -= close ? 0.61 : p.local ? 0.32 : 0.24
         target.hurt = 0.3
-      } else this.battle.wound(close ? 0.37 : 0.139, target, close)
+      } else this.battle.wound(close ? 0.37 : 0.139, target, close, this.battle.j.shield, from)
     }
   }
   step(dt: number, player: Walker) {

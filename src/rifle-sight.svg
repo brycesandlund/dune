@@ -8,6 +8,6 @@
   </g>
   <use href="#scaleHalf" transform="rotate(180 300 300)" />
   <path d="M300 320v60m-8-38h16m-19 19h22m-25 19h28M300 257v22" />
-  <circle cx="300" cy="300" r="2" fill="currentColor" stroke="none" />
+  <circle cx="300" cy="300" r="2" fill="currentColor" stroke="#211509" stroke-opacity=".68" stroke-width=".8" paint-order="stroke" />
   <path d="M276 100h48M300 95v10M275 470h50" opacity=".7" />
 </svg>

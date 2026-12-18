@@ -4,33 +4,46 @@ import { START } from '../cycle.ts'
 // Travel the length of the spice deposit, lift from four hardpoints,
 // return upwind and set down at the start of the next cut. No accumulated
 // state: the same sky clock yields the same lift and load after a reload.
-export const haulCycle = 196
+export const haulCycle = 280
+export const cutLength = 106
+export const cutEnds = 98
+export const pickup = 112
+export const extractionLead = 15
+// The same 176 m worm reaches the end of the cut in either preview.
+// One arrives during the last metres of travel, one just after lift-off.
+export const pickupVisit = (rescued: boolean) =>
+  START + (rescued ? pickup + 25 : cutEnds - 3) - extractionLead
 export function operation(time: number, offset = 0) {
-  const t = (((time - START + offset) % haulCycle) + haulCycle) % haulCycle
+  const phase = time - START + offset
+  const cycle = Math.floor(phase / haulCycle)
+  const t = phase - cycle * haulCycle
   const rise = (a: number, b: number) => smooth(clamp((t - a) / (b - a)))
-  const inbound = rise(0, 64)
-  const clampLine = rise(57, 75) - rise(151, 167)
-  const airborne = rise(78, 102) - rise(127, 149)
-  const home = rise(102, 127)
-  const cut = rise(0, 68)
-  const x = -53 + 106 * (cut - home)
+  const inbound = rise(0, 92)
+  const clampLine = rise(82, 108) - rise(216, 239)
+  const airborne = rise(pickup, 146) - rise(182, 213)
+  const home = rise(146, 182)
+  const cut = rise(0, cutEnds)
+  // Drive the shoes and the intake off distance on the ground. Keep
+  // their phase through the airlift, set-down and the next cut.
+  const drive = cutLength * (cycle + cut)
+  const x = cutLength * (cut - home - 0.5)
   const elevation = 56 * airborne
-  const carrierX = x - 114 * (1 - inbound) - 114 * rise(167, 196)
-  const lock = rise(38, 68) - rise(156, 186)
+  const carrierX = x - 114 * (1 - inbound) - 114 * rise(239, haulCycle)
+  const lock = rise(55, cutEnds) - rise(223, 266)
   const clearance = mix(163, 58, lock)
   const separated = clearance - 10 - 29
   const cables = separated * clampLine
-  const cutting = rise(0, 8) - rise(60, 68)
-  return { t, x, elevation, carrierX, clearance, cables, cutting, clampLine }
+  const cutting = rise(0, 11) - rise(cutEnds - 11, cutEnds)
+  return { t, x, drive, elevation, carrierX, clearance, cables, cutting, clampLine }
 }
 // The return leg is in the air. Keep the ground imprint at its full
 // extent until the wind levels it, even as the craft flies back upwind.
 export function sweptBed(op: ReturnType<typeof operation>, disabledFor: number) {
   const settle = 1 - smooth(clamp(disabledFor / 109))
   return {
-    travel: op.t < 78 ? op.x + 53 : 106,
-    wake: (1 - smooth(clamp((op.t - 85) / 80))) * settle,
-    landing: smooth(clamp((op.t - 147) / 3)) * settle,
+    travel: op.t < pickup ? op.x + cutLength / 2 : cutLength,
+    wake: (1 - smooth(clamp((op.t - 122) / 114))) * settle,
+    landing: smooth(clamp((op.t - 210) / 4)) * settle,
   }
 }
 
@@ -49,10 +62,10 @@ export function disabledOperation(time: number, offset: number, truck: number, s
   const airborne = job.elevation
   const shipFloor = 17 + 19 * smooth(clamp((120 - Math.abs(job.x - job.carrierX)) / 36))
   const release = job.clearance + airborne
-  const climb = (elapsed: number) => mix(release, 173, smooth(clamp(elapsed / 9)))
+  const climb = (elapsed: number) => mix(release, 173, smooth(clamp(elapsed / 15)))
   job.elevation = Math.max(0, airborne - 4.9 * falling ** 2)
-  job.cables *= 1 - smooth(clamp(falling / 1.45))
-  job.cutting *= 1 - smooth(clamp(falling / 1.47))
+  job.cables *= 1 - smooth(clamp(falling / 2.75))
+  job.cutting *= 1 - smooth(clamp(falling / 2.4))
   job.clearance =
     Math.max(shipFloor, climb(Math.min(falling, ship - lost)) - 4.9 * Math.max(0, time - ship) ** 2) -
     job.elevation

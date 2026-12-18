@@ -1,5 +1,5 @@
 import type { WormView } from '../worm.ts'
-import { sandShift } from '../wake.ts'
+import { groundRise } from '../wake.ts'
 import { atBasin } from './operation.ts'
 import type { FieldSite } from './space.ts'
 import type { Terrain } from '../terrain.ts'
@@ -7,15 +7,7 @@ import { clamp, smooth } from '../geography.ts'
 
 type Ground = Pick<Terrain, 'sandWeight'>
 
-// One common displaced bed for people, machinery and loose equipment.
-export function groundRise(waves: WormView[], ground: Ground, x: number, z: number) {
-  let y = 0
-  for (const w of waves) {
-    if (Math.abs(x - w.x) > w.r * 6 || Math.abs(z - w.z) > w.r * 6) continue
-    y += sandShift(w, x, z)
-  }
-  return y === 0 ? 0 : y * ground.sandWeight(x, z)
-}
+export { groundRise }
 
 // Fit the rigid chassis to the average of its six track contacts. The
 // hoist takes its load progressively as the crawler clears the ground.
@@ -28,7 +20,23 @@ export function chassis(
   ground: Ground,
 ) {
   const contact = 1 - smooth(clamp(elevation / 12))
-  const sink = smooth(clamp(age / 1.48))
+  // Roll the cutter down first, leaving the rear bogies above the rim
+  // as the lip folds over. An ambush follows the actual swallowing stroke
+  // through the same checkpoint, even with a second worm passing nearby.
+  const centre = atBasin(site, x, 0)
+  const mouth =
+    age >= 0
+      ? waves.find(
+          (w) =>
+            w.radial &&
+            w.elapsed >= 0 &&
+            w.elapsed >= age - 1 &&
+            w.stroke < 1.25 &&
+            Math.hypot(w.x - centre.x, w.z - centre.z) < 0.94 * w.r + 9,
+        )
+      : undefined
+  const sink = mouth ? clamp(mouth.stroke / 1.23) : smooth(clamp(age / 1.48))
+  const pitchDown = mouth ? smooth(clamp((sink - 0.02) / 0.82)) : sink
   let height = 0,
     roll = 0,
     pitch = 0
@@ -43,9 +51,9 @@ export function chassis(
       }
   }
   return {
-    height: height - 85 * sink,
-    roll: Math.atan(roll) - sink * 0.61,
-    pitch: Math.atan(pitch) + sink * 0.22,
+    height: height - (mouth ? 104 * sink * sink : 85 * sink),
+    roll: Math.atan(roll) - pitchDown * (mouth ? 0.94 : 0.61),
+    pitch: Math.atan(pitch) + pitchDown * 0.22,
     hidden: sink === 1,
   }
 }
@@ -79,7 +87,7 @@ export function escape(waves: WormView[], x: number, z: number) {
     const along = dx * w.dx + dz * w.dz
     if (
       w.radial
-        ? w.elapsed > 1.65 || d > 1.3 * w.r + 8
+        ? w.stroke > 1.25 || d > 1.3 * w.r + 8
         : along < -0.4 * w.r || Math.abs(across) > w.r * 1.33 + 12
     )
       continue

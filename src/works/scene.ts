@@ -20,7 +20,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Terrain } from '../terrain.ts'
 import { type Basin, cellSeed, clamp, smooth } from '../geography.ts'
-import { atBasin, disabledOperation, haulCycle, operation, sweptBed } from './operation.ts'
+import { atBasin, cutEnds, disabledOperation, haulCycle, operation, sweptBed } from './operation.ts'
 import { carryall, rotor, hoist } from './carrier.ts'
 import { harvester, cutter } from './crawler.ts'
 import { sides, type Model } from './model.ts'
@@ -60,10 +60,13 @@ export class Works {
       const phase = time - START + m.offset
       const cycle = Math.floor(phase / haulCycle)
       const t = phase - cycle * haulCycle
-      if (t < 23 || t >= 23 + dt) continue
+      // Keep the emergency pickup possible on the longer cut. The
+      // earliest wave arrives three seconds before the cutter stops.
+      const call = cutEnds - 3 - 42
+      if (t < call || t >= call + dt) continue
       const dice = Math.abs(cellSeed(this.terrain.seed + cycle, m.site.x, m.site.z))
       if (dice % 5 === 0)
-        worm.extraction(this.terrain, atBasin(m.site, 53, 0), 42 + (dice % 43), 57 + (dice % 40))
+        worm.extraction(this.terrain, atBasin(m.site, 53, 0), 42 + (dice % 52), 57 + (dice % 40))
     }
   }
   strike(time: number) {
@@ -141,7 +144,8 @@ export class Works {
         fans.push(fan)
       }
     deck.rotation.y = ship.rotation.y = -site.angle
-    const timeOffset = site.x === -173 ? 0 : Math.abs(cellSeed(this.terrain.seed, site.x, site.z)) % 196
+    const timeOffset =
+      site.x === -173 ? 0 : Math.abs(cellSeed(this.terrain.seed, site.x, site.z)) % haulCycle
     const suffix = site.x === -173 ? '' : '/' + Math.round(site.x) + ',' + Math.round(site.z)
     const engine = {
       site,
@@ -198,7 +202,8 @@ export class Works {
       const op = disabledOperation(seconds, timeOffset, lost, crash)
       const bed = chassis(site, op.x, op.elevation, seconds - swallowed, this.waves, this.terrain)
       deck.setEnabled(!bed.hidden)
-      deck.rotation.x = bed.pitch + 0.21 * smooth(clamp((seconds - lost) * 0.68))
+      deck.rotation.x =
+        bed.pitch + (swallowed < Infinity ? 0 : 0.21 * smooth(clamp((seconds - lost) * 0.68)))
       deck.rotation.z = bed.roll
       ship.rotation.z = -0.23 * smooth(clamp((seconds - crash) * 0.34))
       engine.stopped = failed
@@ -207,18 +212,27 @@ export class Works {
       if (!grounded) this.hulls.push(aircraft)
       const ground = atBasin(site, op.x, 0),
         flight = atBasin(site, op.carrierX, 0)
-      const normal = this.terrain.sample(ground.x, ground.z) - 0.31 + op.elevation
-      const h = normal + bed.height
+      // The lift uses the pan's undisturbed datum. Otherwise a new crater
+      // pulls an airborne machine and its carrier back down with the bed.
+      const datum = this.terrain.sand(ground.x, ground.z)
+      const normal = datum - 0.31 + op.elevation
+      const contact = 1 - smooth(clamp(op.elevation / 12))
+      const floor = (this.terrain.sample(ground.x, ground.z) - datum) * contact
+      const h = normal + floor + bed.height
       deck.position.set(ground.x, h, ground.z)
       ship.position.set(
         flight.x,
-        normal + op.clearance + bed.height * op.clampLine * (swallowed === Infinity ? 1 : 0),
+        normal +
+          op.clearance +
+          (floor + bed.height) *
+            smooth(clamp((op.clampLine - 0.91) / 0.09)) *
+            (swallowed === Infinity ? 1 : 0),
         flight.z,
       )
       cables.setEnabled(op.cables > 0.01)
       cables.position.y = -10 - op.cables
       cables.scaling.y = Math.max(0.01, op.cables)
-      const travel = op.x + 53
+      const travel = op.drive
       drum.rotation.z = -travel * 0.296
       if (Math.abs(last - travel) > 0.002 && Math.hypot(eye.x - ground.x, eye.z - ground.z) < 380) {
         const { positions, slopes } = advance(travel)

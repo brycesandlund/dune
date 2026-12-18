@@ -3,11 +3,11 @@ import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Works } from '../works/scene.ts'
 import { sides, type Model } from '../works/model.ts'
-import { clamp, smooth } from '../geography.ts'
+import { clamp, mix, smooth } from '../geography.ts'
 import { weapon } from '../works/arms.ts'
 import { blade } from '../arms.ts'
 import { head } from './faces.ts'
-import { body, arm, neck, shoulder, hip, leg, shoe, sleeve, thigh, calf, reach } from './kit.ts'
+import { body, cloak, arm, neck, shoulder, hip, leg, shoe, sleeve, thigh, calf, reach } from './kit.ts'
 import type { Person } from './patrol.ts'
 
 export function rig(person: Person, works: Works) {
@@ -26,6 +26,7 @@ export function rig(person: Person, works: Works) {
     return mesh
   }
   const chest = mount('body', () => (civic ? coat(v, role === 'marshal') : body(local, v)))
+  const mantle = local && !civic ? mount('cloak', () => cloak(v), chest, 0, 0.49, -0.18) : undefined
   const headMesh = mount('head', () => head(local, v), chest, 0, neck, 0.009)
   chest.scaling.setAll(person.scale)
   const limbs = sides.map((s) => {
@@ -67,24 +68,36 @@ export function rig(person: Person, works: Works) {
     Quaternion.FromUnitVectorsToRef(down, u, rot)
     upper.conjugate().multiplyToRef(rot, lower)
   }
+  const reachPoint = Vector3.Zero()
+  const upperRest = Quaternion.Identity(),
+    lowerRest = Quaternion.Identity()
   const move = (time: number) => {
     const gait = person.stride * Math.PI
     const run = person.running
     const walk = clamp(person.speed / 1.15)
     const breath = Math.sin(time * 1.98 + person.post.variant * 1.8)
     const fall = smooth(person.fall)
+    const footing = person.footing
+    const brace = footing.brace * (1 - fall)
+    const kneel = footing.drop * (1 - fall)
+    const tip = footing.pitch * (1 - fall)
+    const roll = footing.roll * (1 - fall)
     const heave = (0.016 + 0.026 * run) * walk * Math.cos((gait - 0.54) * 2)
     const scale = person.scale
-    const height = hip + 0.004 * breath - 0.026 * walk - heave - 0.832 * fall
+    const height = hip + 0.004 * breath - 0.026 * walk - heave - 0.832 * fall - footing.sink * (1 - fall)
     chest.position.set(person.x, person.y + height * scale, person.z)
     const lean = (0.057 + 0.124 * run) * walk
     chest.rotation.set(
-      0.012 * breath + lean - 1.49 * fall,
+      0.012 * breath + lean - 1.49 * fall + tip,
       person.yaw + 0.057 * walk * Math.cos(gait),
-      0.029 * walk * Math.sin(gait) + 0.52 * fall,
+      0.029 * walk * Math.sin(gait) + 0.52 * fall + roll,
     )
+    if (mantle) {
+      mantle.rotation.x = -tip * 0.575
+      mantle.rotation.z = -roll * 0.74
+    }
     headMesh.rotation.set(
-      person.pitch - lean * 0.78 + 0.019 * breath + 0.45 * person.hurt,
+      person.pitch - lean * 0.78 + 0.019 * breath + 0.45 * person.hurt - 0.54 * brace,
       person.gaze + 0.092 * Math.sin(0.93 * time + v * 3.23),
       0.033 * Math.sin(time + v),
     )
@@ -96,6 +109,13 @@ export function rig(person: Person, works: Works) {
       const pitch = (pistol ? 0.45 : 0.275) * (1 - aim) + aim * person.pitch + 0.015 * breath
       gun.position.set(-0.138, 0.288 + 0.147 * aim + 0.008 * walk * Math.cos(gait), 0.246 + 0.047 * aim)
       gun.rotation.set(pitch, yaw, 0.046)
+      if (brace) {
+        // Keep the weapon in the trailing hand, clear of the supporting arm.
+        gun.position.x -= 0.22 * brace
+        gun.position.y -= 0.158 * brace
+        gun.position.z += 0.094 * brace
+        gun.rotation.set(mix(pitch, -tip, brace), mix(yaw, -0.27, brace), 0.046 - 0.8 * brace)
+      }
       const offset = pistol ? 0.13 : 0.235
       foregrip.set(
         gun.position.x + Math.sin(yaw) * offset + 0.017,
@@ -131,6 +151,13 @@ export function rig(person: Person, works: Works) {
       upper.rotation.z = s * 0.052
       shin.rotation.x = bend * (1 - fall) + fall * (s === 1 ? 0.46 : 0.08)
       foot.rotation.x = -swing - bend + rise * 1.88
+      if (kneel) {
+        const knee = 0.515 + 0.119 * s * footing.side
+        upper.rotation.x = mix(upper.rotation.x - tip, -tip - knee, kneel)
+        upper.rotation.z += kneel * (s * 0.226 - roll)
+        shin.rotation.x = mix(shin.rotation.x, 1.7 + knee - Math.atan(footing.grade), kneel)
+        foot.rotation.x = mix(foot.rotation.x, -0.3, kneel)
+      } else upper.rotation.x -= tip
       if (!edged && !person.disarmed && fall < 0.18 && (s === -1 || w !== 'maula')) {
         grasp(sleeveTop, hand, s === -1 ? gun.position : foregrip, s)
       } else {
@@ -142,11 +169,46 @@ export function rig(person: Person, works: Works) {
         )
         hand.rotation.set(-0.255 - walk * 0.27 - run * 0.54, 0, 0)
       }
+      if (brace && (person.disarmed || s === 1 || edged)) {
+        // Invert the leaning chest transform to reach a patch of ground
+        // ahead, on the high and low side of the slope independently.
+        const x = s * (0.355 + 0.061 * footing.landing)
+        const z = 0.64 + s * footing.side * 0.047
+        const y =
+          (works.floor(
+            person.x + scale * (x * Math.cos(yaw) + z * Math.sin(yaw)),
+            person.z + scale * (z * Math.cos(yaw) - x * Math.sin(yaw)),
+          ) -
+            chest.position.y) /
+            scale +
+          0.058
+        const up = y * Math.cos(tip) + z * Math.sin(tip)
+        reachPoint.set(
+          x * Math.cos(roll) + up * Math.sin(roll),
+          up * Math.cos(roll) - x * Math.sin(roll),
+          z * Math.cos(tip) - y * Math.sin(tip),
+        )
+        if (sleeveTop.rotationQuaternion) {
+          upperRest.copyFrom(sleeveTop.rotationQuaternion)
+          lowerRest.copyFrom(hand.rotationQuaternion!)
+        } else {
+          Quaternion.FromEulerVectorToRef(sleeveTop.rotation, upperRest)
+          Quaternion.FromEulerVectorToRef(hand.rotation, lowerRest)
+        }
+        grasp(sleeveTop, hand, reachPoint, s)
+        Quaternion.SlerpToRef(
+          upperRest,
+          sleeveTop.rotationQuaternion!,
+          brace,
+          sleeveTop.rotationQuaternion!,
+        )
+        Quaternion.SlerpToRef(lowerRest, hand.rotationQuaternion!, brace, hand.rotationQuaternion!)
+      }
     }
     gun.setEnabled(!person.disarmed && fall < 0.18)
     if (edged) {
       gun.position.set(0, -reach, 0.029)
-      gun.rotation.set(1.93, -0.05, -0.18)
+      gun.rotation.set(1.93 - 1.93 * brace, -0.05 - 0.65 * brace, -0.18)
     }
   }
   return { parts, move, far: false, dispose: () => chest.dispose(false, false) }

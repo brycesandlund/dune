@@ -18,7 +18,7 @@ export function stepSpan(span: number, amount: number, contact: number) {
 
 export function gait(p: Player) {
   const speed = Math.hypot(p.vx, p.vz)
-  const crouch = clamp((1.7 - p.eye) / 0.68)
+  const crouch = clamp((1.7 - p.stance) / 0.68)
   const effort = p.strideWeight * smooth(clamp(speed / (3 - 1.5 * crouch - 0.49 * p.shuffle)))
   const c = Math.cos(p.yaw),
     s = Math.sin(p.yaw)

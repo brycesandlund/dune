@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { METRES, STEP, Terrain } from '../src/terrain.ts'
-import { CORNER_HORIZON, coverage, GUARD, HORIZON, nextCenter, tileId, TRIGGER } from '../src/stream.ts'
+import {
+  CORNER_HORIZON,
+  coverage,
+  GUARD,
+  HORIZON,
+  nextCenter,
+  obsoleteShift,
+  Generator,
+  terrainFocus,
+  tileId,
+  TRIGGER,
+} from '../src/stream.ts'
 import { meshBuilder } from '../src/mesh.ts'
 
 test('travel across 16 km retains a bounded set and covers the visible terrain even during a delayed load', () => {
@@ -20,9 +31,62 @@ test('travel across 16 km retains a bounded set and covers the visible terrain e
   for (let i = -9; i < 9; i++)
     for (let j = -9; j < 9; j++) {
       if (tiles.has(tileId(i * METRES, j * METRES))) continue
-      const gap = (k) => Math.max(0, (Math.abs(k + 0.5) - 0.5) * METRES - GUARD - 44 * 0.06)
+      const gap = (k) => Math.max(0, (Math.abs(k + 0.5) - 0.5) * METRES - GUARD - 77 * 0.06)
       assert.ok(Math.max(gap(i), gap(j)) > HORIZON || Math.hypot(gap(i), gap(j)) > CORNER_HORIZON)
     }
+})
+
+test('an offset camera can look back without opening a gap beyond the last tile', () => {
+  for (const center of [-1120, 0, 8800]) {
+    for (const sign of [-1, 1]) {
+      const onFoot = center + sign * 37
+      assert.equal(terrainFocus(onFoot, center), onFoot)
+      assert.equal(terrainFocus(onFoot + sign * 305, center), center + sign * GUARD)
+    }
+  }
+})
+
+test('fast flight loads the leading strip early without chasing a stationary camera', () => {
+  for (const center of [-1280, 0, 960])
+    for (const sign of [-1, 1]) {
+      const x = center + sign * 67
+      assert.equal(nextCenter(x, center, sign * 77), center)
+      assert.equal(nextCenter(x, center, -sign * 360), center)
+      const lead = nextCenter(x, center, sign * 260)
+      assert.equal(lead, center + sign * METRES)
+      assert.equal(nextCenter(x, lead, 0), lead)
+      assert.equal(nextCenter(x, lead, sign * 260), lead)
+      assert.equal(nextCenter(center + sign * 48, center, sign * 617), center)
+    }
+})
+
+test('a predicted window survives forward motion but is dropped after a reversal', () => {
+  const start = { cx: 320, cz: -480 }
+  const predicted = { cx: 480, cz: -480 }
+  assert.ok(!obsoleteShift(470, -480, start, predicted))
+  assert.ok(!obsoleteShift(475, -375, start, predicted))
+  assert.ok(obsoleteShift(354, -490, start, predicted))
+  assert.ok(obsoleteShift(301, -475, start, predicted))
+})
+
+test('after cancelling an upload, new strips and lighting still match the displayed tiles', () => {
+  const seed = 7109
+  const light = { angle: 0.28, shear: 1.16, reverse: false, swap: false }
+  const generator = new Generator()
+  const start = { seed, light, cx: 0, cz: 0 }
+  const first = generator.build(start)
+  generator.build({ ...start, cx: METRES })
+  generator.restore({ restore: true, cx: 0, cz: 0 })
+  const next = generator.relight(light, new Uint8Array(first.field.shadows.length))
+  assert.ok(first.field.shadows.every((v, i) => v === next.shadows[i]))
+  assert.ok(first.ridge.every((v, i) => v === next.ridge[i]))
+  const turn = generator.build({ ...start, cx: -METRES })
+  assert.equal(turn.added.length, 14)
+  assert.equal(turn.removed.length, 14)
+  const shown = new Set(first.added.map((t) => t.id))
+  for (const id of turn.removed) assert.ok(shown.delete(id))
+  for (const tile of turn.added) shown.add(tile.id)
+  assert.deepEqual(shown, new Set(coverage(-METRES, 0).keys()))
 })
 
 test('both directions preload before reaching an edge and resist oscillation', () => {

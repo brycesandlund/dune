@@ -24,7 +24,7 @@ export function interaction(
     let best = reach,
       found: Person | undefined
     for (const person of world.company.people.values()) {
-      if (person.hp <= 0) continue
+      if (person.hp <= 0 || person.footing.down) continue
       const x = person.x - p.x,
         z = person.z - p.z,
         y = person.y - p.y

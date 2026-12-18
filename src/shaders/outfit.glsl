@@ -78,5 +78,5 @@ void main(){
   // Keep the subdued leather and dyed yarns distinct in shade.
   vec3 graded=finish(insideLight(surfaceLight(col),fibreColour,n));
   graded+=(1.-skyLight.x)*(.18+.12*hide)*(col-vec3(dot(col,vec3(.3,.6,.1))));
-  gl_FragColor=vec4(graded,1.);
+  gl_FragColor=vec4(graded+fieldLight(n,rd),1.);
 }

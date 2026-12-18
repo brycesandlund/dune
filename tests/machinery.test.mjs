@@ -1,7 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { START } from '../src/cycle.ts'
-import { atBasin, disabledOperation, operation, haulCycle, sweptBed } from '../src/works/operation.ts'
+import { Worm, wormView, biteScale } from '../src/worm.ts'
+import {
+  atBasin,
+  cutEnds,
+  disabledOperation,
+  operation,
+  haulCycle,
+  sweptBed,
+  pickupVisit,
+  extractionLead,
+} from '../src/works/operation.ts'
 import { chassis, groundRise, escape, engulfing } from '../src/works/disturbance.ts'
 import { foundation, resolve, obstruction } from '../src/works/space.ts'
 import { section, surgeSlice } from '../src/surge.ts'
@@ -32,31 +42,83 @@ test('every extraction locks the sling above its cargo before moving it, includi
         assert.equal(job.clampLine, 1)
         assert.equal(job.cables, 19)
         assert.equal(job.cutting, 0)
+        assert.equal(job.drive, last.drive)
       }
       if (job.cutting > 0) assert.equal(job.elevation, 0)
-      assert.ok(Math.abs(last.x - job.x) < 0.65 && Math.abs(last.carrierX - job.carrierX) < 0.69)
-      assert.ok(Math.abs(last.elevation - job.elevation) < 0.42)
+      // 106 m on the ground, then the much faster airborne return.
+      const speed = Math.abs(last.x - job.x) * 10
+      assert.ok(job.drive >= last.drive)
+      if (job.cutting > 0) assert.ok(Math.abs(job.drive - last.drive - job.x + last.x) < 1e-10)
+      assert.ok(speed <= (last.elevation || job.elevation ? 4.42 : 1.63))
+      assert.ok(Math.abs(last.carrierX - job.carrierX) < 0.45)
+      assert.ok(Math.abs(last.elevation - job.elevation) < 0.28)
       assert.ok(Math.abs(last.cables - job.cables) < 0.34)
       last = job
     }
-    assert.deepEqual(last, operation(t))
+    const start = operation(t)
+    assert.ok(Math.abs(last.drive - start.drive - 106) < 1e-10)
+    assert.deepEqual({ ...last, drive: start.drive }, start)
   }
 })
 test('treads and the cleared bed stay put through the airborne return flight', () => {
   const state = (t) => sweptBed(operation(START + t), 0)
   assert.ok(state(41).travel > state(33).travel)
-  assert.equal(state(75).travel, 106)
-  assert.equal(state(121).travel, 106)
-  assert.ok(state(121).wake > 0 && state(121).wake < state(75).wake)
-  assert.equal(state(121).landing, 0)
-  assert.equal(state(168).landing, 1)
-  assert.equal(state(168).wake, 0)
-  assert.equal(state(196).travel, 0)
+  assert.equal(state(cutEnds).travel, 106)
+  assert.equal(state(166).travel, 106)
+  assert.ok(state(166).wake > 0 && state(166).wake < state(cutEnds).wake)
+  assert.equal(state(166).landing, 0)
+  assert.equal(state(240).landing, 1)
+  assert.equal(state(240).wake, 0)
+  assert.equal(state(haulCycle).travel, 0)
   assert.equal(sweptBed(operation(START + 30), 120).wake, 0)
 })
 
+test('the same rising mouth encloses the late crawler and misses the high load', () => {
+  const desert = { ...plain, conditions: () => ({ rock: false, worm: 1 }) }
+  const observer = { free: true, x: 0, z: -200 }
+  const basin = { x: -173, z: 322, cos: Math.cos(0.26), sin: Math.sin(0.26) }
+  const target = atBasin(basin, 53, 0)
+  for (const rescued of [true, false])
+    for (const fps of [20, 60, 120]) {
+      let worm = new Worm(7109)
+      assert.ok(worm.extraction(desert, target, extractionLead, 88))
+      const start = pickupVisit(rescued)
+      let lost = Infinity,
+        end = Infinity,
+        seen = false
+      for (let frame = 1; frame <= fps * (extractionLead + 8); frame++) {
+        worm.advance(1 / fps, desert, observer, 0)
+        const time = start + frame / fps
+        const mouth = wormView(worm.state.charges[0], desert, observer)
+        const op = disabledOperation(time, 0, lost, Infinity)
+        const pos = atBasin(basin, op.x, 0)
+        if (engulfing(mouth, pos.x, pos.z, 9)) {
+          seen = true
+          if (op.elevation <= 10) lost = Math.min(time, lost)
+        }
+        const truck = chassis(basin, op.x, op.elevation, time - lost, [mouth], desert)
+        if (rescued) assert.equal(truck.hidden, false)
+        else if (Number.isFinite(lost)) {
+          if (time - lost < 2) assert.ok(!truck.hidden && truck.height > -42)
+          if (truck.hidden) {
+            assert.equal(mouth.closure, 1)
+            assert.ok(truck.height < -80)
+            end = Math.min(end, time)
+          } else assert.equal(end, Infinity)
+        }
+        if (frame === fps * (extractionLead + 1)) worm = new Worm(7109, structuredClone(worm.state))
+      }
+      assert.ok(seen)
+      if (rescued) assert.equal(lost, Infinity)
+      else {
+        assert.ok(Math.abs(lost - start - extractionLead) < 0.06)
+        assert.ok(Math.abs(end - lost - 1.23 * biteScale(88)) < 0.06)
+      }
+    }
+})
+
 test('a disabled crawler settles at the point where it lost power and the two ships separate', () => {
-  const loss = START + 117
+  const loss = START + 167
   const job = operation(loss)
   assert.equal(job.elevation, 56)
   assert.equal(disabledOperation(loss + 1, 0, loss, Infinity).elevation, 51.1)

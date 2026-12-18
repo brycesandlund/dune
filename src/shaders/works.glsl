@@ -138,6 +138,7 @@ void main(){
     float glitter=skyNoise(p*40.+vec2(-sandstorm.z*1.71,swell*2.18));
     col=vec3(.018,.302,.64)*(.34+.97*swell)+vec3(.23,.61,.811)*pow(glitter,5.);
   }
+  col+=fieldLight(n,rd);
   float haze=1.-exp(-dist*.00128*exp(-.0024*max(0.,point.y)));
   float edge=smoothstep(1310.,1610.,dist);
   if(edge>randomPixel(gl_FragCoord.xy))discard;

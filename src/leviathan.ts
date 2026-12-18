@@ -1,4 +1,4 @@
-import { rand } from './geography.ts'
+import { clamp, rand, smooth } from './geography.ts'
 
 // Body-space units are mouth radii. +Z runs down the gullet. A continuous
 // cross-section turns back on itself over the lip and down the outer hide.
@@ -37,6 +37,10 @@ export function carapace() {
   }
   function ring(d: number, radius: number, kind: number, tone: number, groove = 0) {
     const start = positions.length / 3
+    // Material-space hinge weights run from the throat, over the curled
+    // lip, to the first rigid plates. Each ring keeps the same neighbours
+    // throughout the bite, even where a scallop extends past the next ring.
+    const hinge = kind === 1 ? 1 - smooth(clamp((d - 0.13) / 0.64)) : 1 - clamp((radius - 0.805) / 0.2)
     for (let i = 0; i < n; i++) {
       const a = (tau * i) / n
       const ridge = fold(a + 0.09 * d)
@@ -50,7 +54,12 @@ export function carapace() {
         0.064 * Math.sin(4 * a + d * 1.8) * (1 - lip) +
         groove * 0.016 * Math.sin(a * 52)
       positions.push(r * Math.cos(a), r * Math.sin(a), z)
-      colors.push(kind, tone * (0.77 + 0.21 * flute + 0.09 * random()), ridge, 0)
+      colors.push(
+        kind,
+        tone * (0.77 + 0.21 * flute + 0.09 * random()),
+        ridge,
+        d > 0.235 && kind === 0 ? 0 : hinge,
+      )
       if (start) join(start + i, n)
     }
   }
@@ -122,7 +131,7 @@ export function carapace() {
             h * Math.sin(theta) + u * Math.cos(theta),
             z + length * t * (0.54 * t - 0.41) + b * Math.cos(f) * 1.6,
           )
-          colors.push(2, hue * (0.78 + 0.43 * t), t, 0)
+          colors.push(2, hue * (0.78 + 0.43 * t), t, 1 - smooth(clamp((depth - 0.13) / 0.64)))
           if (t) {
             const k = positions.length / 3 - 1
             const next = k + 1 - (j === sides - 1 ? sides : 0)

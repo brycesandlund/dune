@@ -88,9 +88,12 @@ export function wormSound(
   const fractures = boom(0.82 * t + 0.085 * Math.cos(t * 2.3))
   const pulse = 0.5 + 0.5 * Math.sin(3.4 * t + 0.87 * Math.sin(t * 1.6))
   const crush = Math.exp(-engulfed * 3.3) * Number(engulfed > 0)
-  const fade = 1 - smooth(clamp(engulfed / (burrow ? 2.25 : 1.21)))
-  const treble = 1 - smooth(clamp(engulfed / (burrow ? 1.05 : 0.25)))
-  const crack = (view?.impact ?? 0) * treble
+  const swallowing = burrow && view ? view.swallowed : engulfed
+  const fade = 1 - smooth(clamp(swallowing / (burrow ? 1 : 1.21)))
+  const treble = 1 - smooth(clamp(swallowing / (burrow ? 0.72 : 0.25)))
+  // A second, deeper compression as the plates draw shut over the load.
+  const seal = view?.radial ? Math.exp(-(((view.stroke - 0.965) / 0.145) ** 2)) * view.fade : 0
+  const crack = (view?.impact ?? 0) * treble + 0.54 * seal * fade
   const elapsed = view?.elapsed ?? 0
   // Below the ring the air is still. Let loose grains tick against
   // each other before the surface opens and the full roar escapes.
@@ -131,7 +134,8 @@ export function wormSound(
   const grit = 0.84 + 0.16 * Math.sin(53 * age + 2.4 * Math.cos(15 * age))
   // Detuned fundamentals, then octave and third harmonic for speakers
   // that cannot reproduce the deepest note. Let bass outlast the hiss.
-  const pitch = (1 - 0.23 * mass) * (0.96 + 0.09 * pulse + 0.21 * crack + 0.12 * surge - 0.08 * lift)
+  const pitch =
+    (1 - 0.23 * mass) * (0.96 + 0.09 * pulse + 0.21 * crack + 0.12 * surge - 0.08 * lift - 0.16 * seal)
   const sub =
     (34 - 11 * mass) * (1 + 0.19 * surge + 0.34 * crack + 0.62 * crush + 0.026 * Math.sin(age * 3.3))
   const pressure = volume * (0.68 + 0.38 * mass + 0.32 * pulse) + 0.74 * crack + 0.66 * crush

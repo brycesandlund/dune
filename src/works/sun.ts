@@ -32,10 +32,13 @@ void main(){
   gl_FragColor=vec4(floor(v)/255.,fract(v),0.,1.);
 }`
 
-// The terrain worker handles mountains. Only dynamic props and buildings
-// enter these two passes. Snap both projections to whole texels in light
+// The terrain worker handles mountains. Dynamic props, creatures and
+// buildings enter these two passes. Snap both projections to whole texels in light
 // space to stop the shading from swimming as the player walks.
 export function castShadows(scene: Scene, receivers: ShaderMaterial[]) {
+  // Geometry posed on the GPU has a unit-space bounding box. Keep a
+  // world-space bound for culling and run its own vertex shader in depth.
+  const moving: { mesh: Mesh; center: Vector3; radius: number; passes: ShaderMaterial[] }[] = []
   function cascade(i: number, width: number, res: number) {
     const depth = new RenderTargetTexture(castMaps[i], res, scene, {
       generateMipMaps: false,
@@ -64,7 +67,23 @@ export function castShadows(scene: Scene, receivers: ShaderMaterial[]) {
     const beam = new Matrix()
     const assigned = new WeakSet<Mesh>()
     for (const mat of receivers) mat.setTexture(castMaps[i], depth)
-    return (meshes: Mesh[], eye: Vector3, sun: Vector3) => {
+    function attach(mesh: Mesh, receiver: ShaderMaterial, source: string, uniforms: string[]) {
+      receiver.setTexture(castMaps[i], depth)
+      const pass = new ShaderMaterial(
+        'cast ' + mesh.name + i,
+        scene,
+        { vertexSource: source, fragmentSource },
+        {
+          attributes: ['position', 'color'],
+          uniforms: ['beam', ...uniforms],
+          defines: ['#define CAST_DEPTH'],
+        },
+      )
+      pass.backFaceCulling = false
+      depth.setMaterialForRendering(mesh, pass)
+      return pass
+    }
+    function draw(meshes: Mesh[], eye: Vector3, sun: Vector3) {
       const axis = Vector3.Cross(sun, Vector3.Up()).normalize()
       const up = Vector3.Cross(axis, sun).normalize()
       const base = Vector3.Dot(eye, sun)
@@ -96,15 +115,20 @@ export function castShadows(scene: Scene, receivers: ShaderMaterial[]) {
       for (const mat of receivers) mat.setMatrix(castUniforms[i], beam)
       const list = depth.renderList!
       list.length = 0
+      const outside = (pos: Vector3, r: number) =>
+        Math.abs(Vector3.Dot(pos, sun) - base) > 1190 + r ||
+        Math.abs(Vector3.Dot(pos, axis) + (x - 0.5) * width) > width * 0.5 + r ||
+        Math.abs(Vector3.Dot(pos, up) + (y - 0.5) * width) > width * 0.5 + r
+      for (const { mesh, center, radius, passes } of moving) {
+        if (!mesh.isEnabled() || !radius || outside(center, radius)) continue
+        passes[i].setMatrix('beam', beam)
+        list.push(mesh)
+      }
       for (const mesh of meshes) {
         if (!mesh.isEnabled() || !mesh.isVisible) continue
         mesh.computeWorldMatrix()
         const b = mesh.getBoundingInfo().boundingSphere
-        const pos = b.centerWorld
-        const r = b.radiusWorld
-        if (Math.abs(Vector3.Dot(pos, sun) - base) > 1190 + r) continue
-        if (Math.abs(Vector3.Dot(pos, axis) + (x - 0.5) * width) > width * 0.5 + r) continue
-        if (Math.abs(Vector3.Dot(pos, up) + (y - 0.5) * width) > width * 0.5 + r) continue
+        if (outside(b.centerWorld, b.radiusWorld)) continue
         if (!assigned.has(mesh)) {
           depth.setMaterialForRendering(mesh, caster)
           assigned.add(mesh)
@@ -112,11 +136,20 @@ export function castShadows(scene: Scene, receivers: ShaderMaterial[]) {
         list.push(mesh)
       }
     }
+    return { attach, draw }
   }
   const near = cascade(0, 54, 1024),
     wide = cascade(1, 780, 2048)
-  return (meshes: Mesh[], eye: Vector3, sun: Vector3) => {
-    wide(meshes, eye, sun)
-    near(meshes, eye, sun)
+  function attach(mesh: Mesh, receiver: ShaderMaterial, source: string, uniforms: string[]) {
+    const passes = [near, wide].map((c) => c.attach(mesh, receiver, source, uniforms))
+    const caster = { mesh, passes, center: Vector3.Zero(), radius: 0 }
+    receivers.push(receiver)
+    moving.push(caster)
+    return caster
   }
+  function draw(meshes: Mesh[], eye: Vector3, sun: Vector3) {
+    wide.draw(meshes, eye, sun)
+    near.draw(meshes, eye, sun)
+  }
+  return { attach, draw }
 }

@@ -1,19 +1,17 @@
 precision highp float;
 attribute vec3 position;
-attribute vec3 normal;
-attribute vec4 color;
+uniform mat4 world;
 uniform mat4 worldViewProjection;
-uniform vec3 eye;
+uniform vec2 center;
 varying vec3 point;
 varying vec3 slope;
-varying float crag;
+#include<ridge>
 void main(){
-  vec2 delta=abs(position.xz-eye.xz);
-  float margin=min(HORIZON-max(delta.x,delta.y),CORNER_HORIZON-length(delta));
-  point=position;
-  // Pull the underlay into the near bed, away from z fighting.
-  point.y-=smoothstep(0.,175.,margin)*(17.+.21*max(0.,point.y));
-  slope=normal;
-  crag=color.r;
-  gl_Position=worldViewProjection*vec4(point,1.);
+  vec2 xz=position.xz+world[3].xz;
+  float visibility;
+  vec4 bed=ridgeSample(ivec2(round((xz-center)/RIDGE_STEP)),visibility);
+  point=vec3(xz.x,bed.x,xz.y);
+  slope=vec3(bed.y,1.,bed.z);
+  ridgeSurface=vec2(bed.w,visibility);
+  gl_Position=worldViewProjection*vec4(position.x,bed.x,position.z,1.);
 }

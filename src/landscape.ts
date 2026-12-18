@@ -5,7 +5,15 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import type { Tracks } from './tracks.ts'
 import { Terrain } from './terrain.ts'
-import { type Batch, type Request, type TileData, GUARD, nextCenter } from './stream.ts'
+import {
+  type Batch,
+  type Request,
+  type Restore,
+  type TileData,
+  GUARD,
+  nextCenter,
+  obsoleteShift,
+} from './stream.ts'
 
 export async function openTerrain(scene: Scene, seed: number, cx: number, cz: number, light: Light) {
   const worker = new Worker(new URL('./terrain.worker.ts', import.meta.url), { type: 'module' })
@@ -16,7 +24,7 @@ export async function openTerrain(scene: Scene, seed: number, cx: number, cz: nu
     worker.postMessage({ seed, cx, cz, light } satisfies Request)
   })
   const terrain = new Terrain(seed, initial.field)
-  return { worker, terrain, tiles: initial.added }
+  return { worker, terrain, tiles: initial.added, bed: initial.bed, ridge: initial.ridge }
 }
 
 export function landscape(
@@ -26,7 +34,7 @@ export function landscape(
   drift: ShaderMaterial,
   tracks: Tracks,
   commit: (batch: Batch) => void,
-  relit: (light: Light, shadows: Uint8Array) => void,
+  relit: (light: Light, shadows: Uint8Array, ridge: Uint8Array) => void,
 ) {
   const { worker, terrain } = source
   const dust = new Map<string, Mesh>()
@@ -70,12 +78,12 @@ export function landscape(
   let spare = new Uint8Array(terrain.shadows.length)
   worker.onmessage = ({
     data,
-  }: MessageEvent<Batch | { light: Light; shadows: Uint8Array<ArrayBuffer> }>) => {
+  }: MessageEvent<Batch | { light: Light; shadows: Uint8Array<ArrayBuffer>; ridge: Uint8Array }>) => {
     if ('shadows' in data) {
       lighting = false
       // The reply always precedes a later terrain shift on the same worker.
       spare = terrain.shadows as Uint8Array<ArrayBuffer>
-      relit(data.light, data.shadows)
+      relit(data.light, data.shadows, data.ridge)
       return
     }
     pending = data
@@ -84,9 +92,19 @@ export function landscape(
     failed = true
   }
 
+  let lastX = terrain.cx,
+    lastZ = terrain.cz,
+    lastTime = -Infinity
   // One request at a time. Keep drawing the old window while the worker
   // runs, then amortize GPU uploads before switching all terrain consumers.
   function update(x: number, z: number, light: Light, updateLight: boolean) {
+    if (pending && !staged.length && obsoleteShift(x, z, terrain, pending.field)) {
+      // Worker messages are ordered. Roll back before sending another
+      // request. No visible mesh has been changed at this point.
+      worker.postMessage({ restore: true, cx: terrain.cx, cz: terrain.cz } satisfies Restore)
+      pending = undefined
+      busy = false
+    }
     if (pending) {
       const deadline = performance.now() + 2
       do {
@@ -109,8 +127,13 @@ export function landscape(
       }
     }
     if (failed) return 'error'
-    const cx = nextCenter(x, terrain.cx),
-      cz = nextCenter(z, terrain.cz)
+    const now = performance.now()
+    const elapsed = Math.max(0.001, (now - lastTime) * 0.001)
+    const cx = nextCenter(x, terrain.cx, (x - lastX) / elapsed),
+      cz = nextCenter(z, terrain.cz, (z - lastZ) / elapsed)
+    lastX = x
+    lastZ = z
+    lastTime = now
     if (!busy && (cx !== terrain.cx || cz !== terrain.cz)) {
       started = performance.now()
       busy = true

@@ -148,36 +148,6 @@ export function body(local: boolean, v: number) {
       m.box(iron, 0, 0, 0, 0.049, 0.053, 0.023, 0.009)
       m.oval(brass, 0, 0.002, 0.012, 0.014, 0.014, 0.007)
     })
-    // A travel cloak is cut away at the arms. Tight flutes widen and
-    // twist towards an uneven lower hem swept behind the legs.
-    const rings = Array.from({ length: 25 }, (_, j) => {
-      const t = j / 24
-      return Array.from({ length: 36 }, (_, i): [number, number, number] => {
-        const a = (i / 35 - 0.5) * Math.PI * (1.32 - 0.35 * t),
-          s = Math.sin(a)
-        const fold = 0.021 * Math.sin(a * 14 + 0.37 * t) + 0.013 * Math.cos(a * 21 - 1.93 * t)
-        const width = 0.243 + 0.043 * t + 0.178 * t * t + fold
-        const drop = 0.93 + 0.216 * Math.cos(a) + 0.023 * Math.sin(8 * a)
-        return [
-          s * width,
-          0.543 - t * drop + 0.022 * Math.cos(a * 6),
-          -0.023 - 0.11 * t - 0.19 * t * t - (0.208 + 0.079 * t + fold * 2) * Math.cos(a),
-        ]
-      })
-    })
-    // Mark the cloak and its piping for the same wind deformation.
-    function mantle(c: Paint): Paint {
-      return [c[0], c[1], c[2], 14]
-    }
-    m.join(mantle(weave(v)), rings, true, false)
-    for (const idx of [0, 2, 33, 35])
-      pipe(
-        m,
-        mantle(idx === 2 || idx === 33 ? seam : belt),
-        rings.map((r) => r[idx]),
-        0.0035,
-        5,
-      )
   } else {
     drape(
       m,
@@ -445,5 +415,41 @@ export function sleeve(local: boolean, lower: boolean, s: number, v: number) {
     m.box(local ? seam : iron, 0.091 * s, -0.066, 0, 0.029, 0.102, 0.101, 0.018)
     m.box(local ? ink : signal, 0.107 * s, -0.066, 0, 0.007, 0.071, 0.023, 0.003)
   }
+  return m
+}
+
+// Pivot at the shoulder wrap so the hem can hang loose when kneeling.
+export function cloak(v: number) {
+  const m = new Model()
+  // A travel cloak is cut away at the arms. Tight flutes widen and
+  // twist towards an uneven lower hem swept behind the legs.
+  const rings = Array.from({ length: 25 }, (_, j) => {
+    const t = j / 24
+    return Array.from({ length: 36 }, (_, i): [number, number, number] => {
+      const a = (i / 35 - 0.5) * Math.PI * (1.32 - 0.35 * t),
+        s = Math.sin(a)
+      const fold = 0.021 * Math.sin(a * 14 + 0.37 * t) + 0.013 * Math.cos(a * 21 - 1.93 * t)
+      const width = 0.243 + 0.043 * t + 0.178 * t * t + fold
+      const drop = 0.93 + 0.216 * Math.cos(a) + 0.023 * Math.sin(8 * a)
+      return [
+        s * width,
+        0.053 - t * drop + 0.022 * Math.cos(a * 6),
+        0.157 - 0.11 * t - 0.19 * t * t - (0.208 + 0.079 * t + fold * 2) * Math.cos(a),
+      ]
+    })
+  })
+  // Mark the cloak and its piping for the same wind deformation.
+  function mantle(c: Paint): Paint {
+    return [c[0], c[1], c[2], 14]
+  }
+  m.join(mantle(weave(v)), rings, true, false)
+  for (const idx of [0, 2, 33, 35])
+    pipe(
+      m,
+      mantle(idx === 2 || idx === 33 ? seam : belt),
+      rings.map((r) => r[idx]),
+      0.0035,
+      5,
+    )
   return m
 }

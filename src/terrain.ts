@@ -376,11 +376,15 @@ export class Terrain implements Field {
   // The worker sweeps parallel rays from the sunward edge. Interpolate
   // along each row, never across horizons (which would diffuse a shadow
   // with distance). The receiver uses this same shear in visibility.glsl.
-  illuminate(angle: number, { shear = 1, swap = false, reverse = false }: Partial<Light> = {}) {
+  illuminate(
+    angle: number,
+    { shear = 1, swap = false, reverse = false }: Partial<Light> = {},
+    incoming?: { height: Float32Array; scan: Int16Array },
+  ) {
     const stride = STEP * Math.hypot(1, shear / 2)
     const drop = stride * Math.tan(angle)
     const horizon = new Float32Array(LANES).fill(-10000)
-    const source = new Uint16Array(LANES)
+    const source = new Int16Array(LANES).fill(-32768)
     const row = new Float32Array(LANES)
     const h = this.height,
       step = swap ? N : 1
@@ -401,6 +405,10 @@ export class Terrain implements Field {
         if (i > 0 && i < SIZE - 1 && !this.light[k * 4 + 2] && !this.light[(k + step) * 4 + 2]) {
           y +=
             0.5 * t * (1 - t) * ((1 - t) * (2 * a - h[k - step] - b) + t * (2 * b - h[k + 2 * step] - a))
+        }
+        if (incoming && source[lane] === -32768) {
+          source[lane] = incoming.scan[lane]
+          horizon[lane] = incoming.height[lane] - (scan - 1) * drop
         }
         const blocker = horizon[lane] - drop
         const distance = (scan - source[lane]) * stride

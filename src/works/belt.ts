@@ -1,13 +1,16 @@
 import { Model, steel, rubber, iron, shade, rust, sides, type V } from './model.ts'
+import { cutLength } from './operation.ts'
 
 // Parametrise the full loop by arc length. During a cut the bottom shoes
 // have zero velocity in the sand. Both end turns run at the same speed.
 const radius = 4.37
-const run = 22.4
 const arc = Math.PI * radius
-const length = run * 2 + 2 * arc
 export const links = 56
-export const shoePitch = length / links
+// A whole number of pitches per cut keeps successive impressions aligned.
+export const shoePitch = cutLength / 82
+const length = shoePitch * links
+const run = (length - 2 * arc) / 2
+export const firstShoe = run / 2
 export function contact(s: number) {
   const t = ((s % length) + length) % length
   if (t < run) return { x: t - run / 2, y: 0, angle: 0 }

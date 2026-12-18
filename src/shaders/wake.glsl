@@ -2,6 +2,9 @@
 // Local coordinates are in mouth radii, with +Y along the charge.
 uniform vec2 footPoint;
 uniform vec4 footing; // controller's bed offset, slope in X/Z, contact
+// Pairs of support point (xz, shift, influence) and tangent (xz).
+uniform int supportCount;
+uniform vec4 supports[SUPPORT_VECTORS];
 varying vec3 upheaval;
 float mound(float d){
   float a=max(0.,1.-d*d);
@@ -84,11 +87,13 @@ float heave(vec2 q, float t){
 }
 float collapse(vec2 q, float t){
   float d=length(q);
-  float fall=smoothstep(-4.,-.9,eruption.w);
+  float fall=smoothstep(-1.6,-.24,eruption.w);
   float lip=mound((d-1.03)*2.12);
   float flow=d*18.+t*3.9+1.2*sin(q.x*6.+q.y*4.)+.6*sin(q.x*11.-q.y*7.+t);
-  return lip*(.043+.056*fall+.025*sin(flow))+
-      (.005+.009*fall)*sin(flow)*mound(d*.57)-(.072*fall+.11*course.w)*mound(d*1.03);
+  float pulse=(d-1.055-.51*eruption.w)*5.55;
+  float ring=(.033*mound(pulse)-.021*mound(pulse+1.08))*mound(eruption.w*1.18);
+  return ring+lip*(.043+.056*fall+.025*sin(flow))+
+      (.005+.009*fall)*sin(flow)*mound(d*.57)-(.029*fall+.028*course.w+.134*smoothstep(.1,1.06,eruption.w))*mound(d*1.03);
 }
 // Add the independent bow waves, but excavate an overlapping section
 // once, to the deepest cut. Restore a single tangent beneath both boots.
@@ -137,10 +142,13 @@ void addWave(vec3 p,inout vec3 n,inout float span,inout float heaves,inout vec3 
   if(vertical){
     // Open the surface from the centre out. The lip conceals the edge
     // of the funnel while its floor drops below the inside of the throat.
-    float opened=smoothstep(.005,.52,course.w)*smoothstep(-.05,.49,eruption.w);
+    float opened=smoothstep(.005,.52,course.w)*smoothstep(-.058,.36,eruption.w);
     float rim=mix(.77,1.,opened);
     float edge=length(q)+.064*clods.r+.047*sin(q.x*8.+q.y*5.+t)*sin(9.*q.y);
     float hole=1.-smoothstep(.46*rim,1.13*rim,edge);
+    // Draw the surface down in a shallow cone before the rim breaks.
+    // The deeper cavity follows once the front ranks are in view.
+    hole*=mix(.12,1.,smoothstep(-.01,.27,eruption.w));
     float floorY=maw.y-maw.w*mix(.95,2.8,1.-smoothstep(.23,.92,length(q)));
     upheaval.z=max(upheaval.z,(bed-floorY)*hole*opened*strength);
   }else{
@@ -163,12 +171,30 @@ bool disturb(inout vec3 p,inout vec3 n){
     addWave(p,warped,span,heaves,grit);
   }
   if(span>0.){
+    // Blend local support planes by distance. Two people close together
+    // share one unbroken crest, with fine spray still free to roll over it.
     vec2 offset=p.xz-footPoint;
     float contact=footing.w*(1.-smoothstep(1.1,max(4.,.22*span),length(offset)));
-    float shift=footing.x+dot(offset,footing.yz);
+    float localDist=.025+dot(offset,offset);
+    float sum=contact/(localDist*localDist);
+    vec3 plane=vec3(footing.x+dot(offset,footing.yz),footing.yz)*sum;
+    for(int j=0;j<supportCount;j++){
+      vec4 anchor=supports[2*j];
+      vec2 dir=p.xz-anchor.xy;
+      float d2=dot(dir,dir);
+      float limit=max(4.,.15*span);
+      if(d2>limit*limit)continue;
+      float strength=anchor.w*(1.-smoothstep(1.25,limit,sqrt(d2)));
+      vec2 slope=supports[2*j+1].xy;
+      float weight=strength/((.025+d2)*(.025+d2));
+      plane+=vec3(anchor.z+dot(slope,dir),slope)*weight;
+      sum+=weight;
+      contact=max(contact,strength);
+    }
+    plane/=max(sum,1.e-10);
     upheaval.z*=1.-contact;
-    n.xz=mix(warped.xz,n.xz-n.y*footing.yz,contact)+grit.rg*.43;
-    p.y+=mix(heaves,shift,contact)+grit.b*.058-upheaval.z;
+    n.xz=mix(warped.xz,n.xz-n.y*plane.yz,contact)+grit.rg*.43;
+    p.y+=mix(heaves,plane.x,contact)+grit.b*mix(.058,.019,contact)-upheaval.z;
   }
   return nearby;
 }

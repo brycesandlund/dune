@@ -94,7 +94,7 @@ export class Riding {
       p.mounted = true
       p.sprint = p.vx = p.vz = p.bob = 0
       p.eye = 1.7
-      p.footing.dx = p.footing.dz = p.footing.height = 0
+      p.footing.reset()
       this.j.shield = false
       this.pose(w, p)
       this.save()

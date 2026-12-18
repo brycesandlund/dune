@@ -60,11 +60,6 @@ void main(){
   }
   float size=.21+.74*sqrt(phase);
   float alpha=(1.-smoothstep(.33,.97,phase));
-  if(hue>.5&&hue<1.5){
-    float pulse=exp(-16.*abs(r-size))*(.51+.49*sin(151.*foot.y+phase*2.));
-    gl_FragColor=vec4(.19,.76,1.,pulse*alpha);
-    return;
-  }
   vec3 color=vec3(0.);
   float tr=1.;
   float hot=hue>1.5?.045:1.;

@@ -4,10 +4,12 @@ import { award, type Journey } from '../journey.ts'
 import { city, burrows, under, mentors } from '../landmarks.ts'
 import type { Direction } from '../cycle.ts'
 import type { Works } from '../works/scene.ts'
+import type { WormView } from '../worm.ts'
 import type { Terrain } from '../terrain.ts'
 import { guardPost, Person, type Posting } from './patrol.ts'
 import { rig } from './rig.ts'
 
+export const maxSupports = 12
 // The simulation follows the terrain window. Only nearby actors have a
 // skeleton. The source meshes stay shared when a second patrol arrives.
 export class Company {
@@ -190,8 +192,45 @@ export class Company {
         continue
       }
       p.update(dt, player, this.terrain, this.works, p === this.focus, exit)
-      p.y = this.works.floor(p.x, p.z) - 0.031
+      if (p.speed > 0) p.y = this.works.floor(p.x, p.z) - 0.031
     }
+  }
+  rideSand(dt: number, before: WormView[]) {
+    for (const person of this.people.values()) {
+      if (!this.works.waves.length && !before.length && !person.footing.down) continue
+      person.rideSand(dt, this.terrain, before, this.works.waves)
+    }
+  }
+  readonly supports = new Array<number>(maxSupports * 8).fill(0)
+  private affected: Person[] = []
+  // Only nearby people on displaced sand need a tangent in the shader.
+  // Simulation and recovery run for the entire patrol, at every LOD.
+  supportCount(eye: Direction) {
+    if (!this.works.waves.length) return 0
+    const d = (p: Person) => (p.x - eye.x) ** 2 + (p.z - eye.z) ** 2
+    const affected = this.affected
+    affected.length = 0
+    for (const p of this.people.values()) {
+      const f = p.footing
+      if (f.height || f.dx || f.dz) affected.push(p)
+    }
+    if (affected.length > maxSupports) affected.sort((a, b) => d(a) - d(b))
+    const count = Math.min(affected.length, maxSupports)
+    for (let i = 0; i < count; i++) {
+      const p = affected[i],
+        f = p.footing,
+        j = i * 8
+      this.supports[j] = p.x
+      this.supports[j + 1] = p.z
+      this.supports[j + 2] = f.height
+      this.supports[j + 3] = Math.min(
+        1,
+        Math.abs(f.height) * 4 + Math.abs(f.dx) * 10 + Math.abs(f.dz) * 10,
+      )
+      this.supports[j + 4] = f.dx
+      this.supports[j + 5] = f.dz
+    }
+    return count
   }
   private contacts = new Array<number>(12 * 4).fill(0)
   private near: Person[] = []

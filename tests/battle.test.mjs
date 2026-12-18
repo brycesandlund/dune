@@ -110,6 +110,66 @@ test('a shield stops ranged hits but guards advance to blade range and can kill 
   trained.battle.shoot(p, 'crysknife')
   assert.ok(trained.guard.hp <= 0)
 })
+test('the personal field points to the attacker even after turning, and never flashes for a blade', () => {
+  const { j, battle, p, run } = scene()
+  j.shield = true
+  const source = { x: -3, y: 1.35, z: 4 }
+  battle.wound(0.25, p, false, j.shield, source)
+  const flash = battle.flashes[0]
+  source.x = 13
+  p.yaw = Math.PI
+  run(12)
+  assert.deepEqual(flash.field.direction, { x: -0.6, y: 0, z: 0.8 })
+  assert.equal(battle.injury, 0)
+  battle.wound(0.25, p, true)
+  assert.equal(battle.injury, 0.25)
+  assert.equal(battle.flashes.length, 1)
+  run(36)
+  assert.equal(battle.flashes.length, 0)
+  j.shield = false
+  battle.wound(0.25, p)
+  assert.equal(battle.injury, 0.5)
+  assert.equal(battle.flashes.length, 0)
+})
+
+test('hits land on the moving shield, keep separate centres and expire independently', () => {
+  const { j, p, map, battle, listener, run } = scene()
+  map.people.clear()
+  const flight = new Flight(j, map)
+  const { hull, sentry } = flight
+  map.hulls = [hull]
+  Object.assign(hull.site, { x: 0, z: 84, sin: 0, cos: 1 })
+  Object.assign(hull.boxes[0], { low: -1, high: 5 })
+  Object.assign(sentry, { y: 0, bank: 0 })
+  const origin = { x: 0, y: 1.7, z: 0 },
+    dir = { x: 0, y: 0, z: 1 }
+  hull.fieldTrace = () => undefined
+  assert.equal(traceShot(map, origin, dir, 300).hull, undefined)
+  const wing = { part: 7, local: { x: 9, y: 0.23, z: -0.43 } }
+  const body = { part: 0, local: { x: -2, y: 1.7, z: -3 } }
+  hull.fieldTrace = () => ({ range: 81, contact: hull.site.x ? body : wing })
+  map.trace = () => 52
+  assert.equal(traceShot(map, origin, dir, 300).hull, undefined)
+  assert.equal(traceShot(map, origin, dir, 300).contact, undefined)
+  map.trace = (_p, _v, d) => d
+  battle.shoot(p, 'lasgun')
+  run(25)
+  hull.site.x = 2
+  battle.shoot(p, 'lasgun')
+  assert.deepEqual(listener, ['lasgun', 'shield', 'lasgun', 'shield'])
+  const hits = battle.flashes.filter((f) => f.field)
+  assert.deepEqual(
+    hits.map((f) => f.field.contact),
+    [wing, body],
+  )
+  assert.ok(hits.every((f) => f.field.hull === 'gunship' && !f.field.pierced))
+  assert.equal(battle.hitMarker, 0)
+  run(32)
+  assert.deepEqual(battle.flashes, [hits[1]])
+  run(25)
+  assert.equal(battle.flashes.length, 0)
+})
+
 test('rocket travel, blast radius, armoured and shielded hulls have distinct outcomes', () => {
   const { j, p, map, battle, listener, guard, run } = scene()
   guard.x = 3
@@ -133,6 +193,7 @@ test('rocket travel, blast radius, armoured and shielded hulls have distinct out
   assert.equal(guard.hp, 1)
   run(10)
   assert.equal(battle.rockets.length, 0)
+  assert.ok(battle.flashes.some((f) => f.field?.hull === 'gunship' && f.field.pierced))
   assert.ok(guard.hp <= 0 && !j.marks.some((m) => m.startsWith('wreck/')))
   run(100)
   battle.shoot(p, 'launcher')

@@ -1,6 +1,6 @@
 import { footfall, gait, stepSpan, strideRise } from './gait.ts'
 import { Terrain, clamp, mix } from './terrain.ts'
-import { sandShift } from './wake.ts'
+import { Footing } from './footing.ts'
 import type { WormView } from './worm.ts'
 
 // Side zero denotes a single landing impact centred between both boots.
@@ -14,7 +14,17 @@ export class Player {
   vx = 0
   vz = 0
   y: number
-  eye = 1.7
+  stance = 1.7
+  get eye() {
+    const f = this.footing
+    if (!f.down) return this.stance
+    // Rise with the shoulders first. An eye tied only to the knee angle
+    // would pass through the collar while pushing off the sand.
+    return mix(this.stance, 1.7, f.drop) - f.sink - 0.729 * (1 - Math.cos(f.bend))
+  }
+  set eye(value: number) {
+    this.stance = value
+  }
   bob = 0
   roll = 0
   phase = 0
@@ -26,7 +36,7 @@ export class Player {
   mounted = false
   private vy = 0
   airborne = false
-  readonly footing = { height: 0, dx: 0, dz: 0 }
+  readonly footing = new Footing()
   readonly ground: Terrain
   constructor(ground: Terrain) {
     this.ground = ground
@@ -49,24 +59,28 @@ export class Player {
   follow(...views: WormView[]) {
     const f = this.footing
     const previous = f.height
-    f.height = f.dx = f.dz = 0
-    for (const view of views) {
-      if (this.free || this.mounted || view.range >= 6.5 * view.r) continue
-      const { x, z } = this
-      const weight = this.ground.sandWeight(x, z)
-      const e = 0.35
-      f.height += weight * sandShift(view, x, z)
-      f.dx += (weight * (sandShift(view, x + e, z) - sandShift(view, x - e, z))) / (2 * e)
-      f.dz += (weight * (sandShift(view, x, z + e) - sandShift(view, x, z - e))) / (2 * e)
+    if (this.free || this.mounted) {
+      f.reset()
+      return
     }
-    this.y += f.height - previous
+    f.sample(this.ground, this, views)
+    if (this.airborne) this.y += f.height - previous
+    else if (previous || f.height || f.down) this.y = this.ground.sample(this.x, this.z) + f.height
+  }
+  rideSand(dt: number, before: WormView[], waves: WormView[]) {
+    this.follow(...waves)
+    if (this.airborne || this.mounted || this.free) return
+    const stability = 1 + 0.31 * clamp((1.7 - this.stance) / 0.68)
+    const reaction = this.footing.react(dt, this.ground, this, before, waves, stability)
+    if (reaction === 'slip') this.vx = this.vz = 0
+    return reaction
   }
   surfaceAt(x: number, z: number) {
     const f = this.footing
     return this.ground.sample(x, z) + f.height + (x - this.x) * f.dx + (z - this.z) * f.dz
   }
   jump() {
-    if (this.free || this.mounted || this.airborne) return
+    if (this.free || this.mounted || this.airborne || this.footing.down) return
     this.airborne = true
     this.y = this.surfaceAt(this.x, this.z)
     this.vy = 3.65
@@ -76,11 +90,11 @@ export class Player {
     this.vy = 0
     this.strideWeight = 1
     this.free = !this.free
-    this.footing.height = this.footing.dx = this.footing.dz = 0
+    this.footing.reset()
     if (!this.free) this.y = this.ground.sample(this.x, this.z)
   }
   move(dt: number, keys: Set<string>, step: Step, motion: number, pace = 1, zoom = 1, sandwalk = false) {
-    const pressed = (key: string) => Number(keys.has(key))
+    const pressed = (key: string) => Number(!this.footing.down && keys.has(key))
     const walk = pressed('KeyW') - pressed('KeyS'),
       strafe = pressed('KeyD') - pressed('KeyA')
     const crouch = keys.has('KeyC') || keys.has('ControlLeft')
@@ -133,7 +147,7 @@ export class Player {
     this.z = z
     const bed = g.sample(x, z)
     const h = bed + this.footing.height
-    this.eye = mix(this.eye, crouch && !this.free ? 1.02 : 1.7, smooth)
+    this.stance = mix(this.stance, crouch && !this.free ? 1.02 : 1.7, smooth)
     // Bring both feet under the hips before landing resets the phase,
     // then ease back into the stride. Prints and skin use the same weight.
     this.strideWeight = clamp(this.strideWeight + dt * (this.airborne ? -4 : 6))

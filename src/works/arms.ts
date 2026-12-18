@@ -11,7 +11,7 @@ import {
   beacon,
   type Paint,
 } from './model.ts'
-import { blade, type Weapon } from '../arms.ts'
+import { barrel, blade, type Weapon } from '../arms.ts'
 
 const alloy: Paint = [0.205, 0.213, 0.22]
 const black: Paint = [0.065, 0.071, 0.072]
@@ -67,8 +67,7 @@ export function weapon(w: Weapon) {
   const tube = w === 'launcher',
     big = w === 'cutter' || tube
   const r = big ? 0.122 : pistol ? 0.026 : 0.051
-  const y = big ? 0.217 : 0.092
-  const z = big ? 0.967 : pistol ? 0.242 : 0.869
+  const { height: y, tip: z, muzzle } = barrel(w)
   m.place([0, 0.003, 0.003], [-0.17, 0, 0], () => {
     m.box(black, 0, 0, 0, 0.045, 0.162, 0.067, 0.006)
     for (let j = 0; j < 8; j++) m.box(iron, 0, -0.066 + j * 0.014, 0, 0.048, 0.006, 0.069, 0.002)
@@ -110,7 +109,7 @@ export function weapon(w: Weapon) {
       12,
     )
   }
-  m.rail(rubber, [0, y, z], [0, y, z + 0.036], r * 0.74, 16)
+  m.rail(rubber, [0, y, z], [0, y, muzzle], r * 0.74, 16)
   if (w === 'lasgun' || w === 'cutter') {
     const offset = y + r * 1.44 + 0.03
     m.box(black, 0, offset - 0.05, 0.13, 0.04, 0.087, 0.24)

@@ -212,10 +212,12 @@ body:has(#talk:not([hidden]), #field:not([hidden])) #defence {
   background: #fffdea;
   left: 50%;
   top: 50%;
-  width: 4px;
-  height: 4px;
+  width: clamp(4px, 0.42vmin, 6px);
+  aspect-ratio: 1;
   border-radius: 100%;
-  box-shadow: 0 0 3px #211509;
+  box-shadow:
+    0 0 0 1px #211509a6,
+    0 0 3px #211509;
   transform: translate(-50%, -50%);
 }
 #hitShade {
@@ -227,6 +229,21 @@ body:has(#talk:not([hidden]), #field:not([hidden])) #defence {
   background:
     no-repeat center/contain url('./rifle-sight.svg'),
     radial-gradient(circle closest-side, transparent 98%, #080909 100%);
+}
+#riflePower {
+  position: absolute;
+  top: calc(50% + 31vmin);
+  left: 50%;
+  transform: translateX(-50%);
+  font:
+    500 clamp(11px, 1.95vmin, 22px) 'IBM Plex Mono',
+    monospace;
+  color: #fff0c9;
+  letter-spacing: 0.08em;
+  text-shadow:
+    0 1px 3px #171311,
+    0 0 7px #170b05;
+  font-variant-numeric: tabular-nums;
 }
 @media (max-height: 510px) {
   #talk {
@@ -243,11 +260,8 @@ body:has(#talk:not([hidden]), #field:not([hidden])) #defence {
     0 0 0 6px #ffaf73;
   background: #ff986f;
 }
-#hitShade.blocked {
-  background: radial-gradient(ellipse at center, transparent 35%, #3fc2e688 83%, #1883cf);
-}
 body:has(#hint.show) :is(#armed, #mount),
-body:has(#rifle:not([hidden])) :is(#collect, #vitals, #paracompass) {
+body:has(#rifle:not([hidden])) :is(#collect, #vitals, #paracompass, #armed) {
   display: none;
 }
 #reserve {

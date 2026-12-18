@@ -1,3 +1,5 @@
+import { castMaps, castUniforms, type castShadows } from './works/sun.ts'
+import objectShadow from './shaders/cast.glsl?raw'
 import { surgeSlice, section } from './surge.ts'
 import surgeShader from './shaders/surge.glsl?raw'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -5,7 +7,7 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Vector4, type Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
-import { clamp, mix } from './geography.ts'
+import { clamp, mix, smooth } from './geography.ts'
 import type { Scene } from '@babylonjs/core/scene'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { maxWorms, type Charge, type WormView } from './worm.ts'
@@ -62,6 +64,7 @@ export function wormRenderer(
   scenery: ShaderMaterial[],
   drift: ShaderMaterial,
   terrain: Terrain,
+  shadows: ReturnType<typeof castShadows>,
 ) {
   const slices = new Uint8Array(section * section * maxWorms * 4)
   const beds = RawTexture.CreateRGBATexture(
@@ -99,10 +102,12 @@ export function wormRenderer(
           'screenSize',
           'groundLevel',
           'surgeSlot',
+          'closure',
           'wakeTrail',
           ...wormUniforms,
+          ...(transparent ? [] : castUniforms),
         ],
-        samplers: ['grain', 'dustField', 'surgeBed'],
+        samplers: ['grain', 'dustField', 'surgeBed', ...(transparent ? [] : castMaps)],
         needAlphaBlending: transparent,
       },
     )
@@ -144,7 +149,7 @@ export function wormRenderer(
     return field
   }
   function createSlot() {
-    const body = material('sandworm', bodyVertex, flow + bodyPixel)
+    const body = material('sandworm', bodyVertex, flow + objectShadow + bodyPixel)
     body.setTexture('surgeBed', beds)
     const dust = material(
       'sand spray',
@@ -168,6 +173,7 @@ export function wormRenderer(
     for (const mat of materials) mat.setTexture('dustField', field)
     const creature = model(body, bodySource, carapace),
       spray = model(dust, spraySource, ejecta)
+    const shadow = shadows.attach(creature, body, bodyVertex, [...wormUniforms, 'closure'])
     bodySource ??= creature
     spraySource ??= spray
     const wake = new Wake()
@@ -190,14 +196,24 @@ export function wormRenderer(
     function update(next: WormView, offset: number) {
       view = next
       body.setFloat('surgeSlot', offset / 12)
+      body.setFloat('closure', view.closure)
       const { x, y, z, dx, dz, age, lift, r, height, fade } = view
       maw.set(x, y, z, r).toArray(approaches, offset)
       course.set(dx, dz, age, lift).toArray(approaches, offset + 4)
-      eruption.set(height, fade, Number(view.radial), view.elapsed).toArray(approaches, offset + 8)
+      eruption.set(height, fade, Number(view.radial), view.stroke).toArray(approaches, offset + 8)
       trail = wake.sample(view)
       dust.setArray4('wakeTrail', trail)
       for (const mat of materials) bind(mat)
       creature.setEnabled(lift > 0.015)
+      // A vertical attack exposes just the crown. Retain the volume
+      // shadow for lateral charges, whose bodies run for kilometres.
+      shadow.center.set(x, y, z)
+      shadow.radius = view.radial && lift > 0.46 ? 1.38 * r : 0
+      if (shadow.radius)
+        for (const pass of shadow.passes) {
+          bind(pass)
+          pass.setFloat('closure', view.closure)
+        }
       // During an ambush only the deforming surface betrays the approach.
       spray.setEnabled(!view.radial)
       suspended.setEnabled(!view.radial)
@@ -283,15 +299,16 @@ export function wormCamera(camera: FreeCamera, view: WormView, scale: number, en
   camera.rotation.y += shock * 0.012 * Math.sin(t * 34.8)
   camera.rotation.z += shock * (0.024 * Math.sin(t * 13.7) + 0.019 * Math.sin(t * 48))
   if (view.radial && engulfed > 0) {
-    // The floor collapses before the lip overtakes the camera. Track
-    // the fall into the throat without rotating the player controller.
-    const fall = clamp(engulfed / 2.12)
-    const pitch = clamp(engulfed / 0.95)
-    camera.rotation.x = mix(camera.rotation.x, 1.52, pitch * pitch * (3 - 2 * pitch))
-    camera.rotation.z += 0.13 * fall * scale
-    camera.position.x = mix(camera.position.x, view.x, fall)
-    camera.position.z = mix(camera.position.z, view.z, fall)
-    camera.position.y += view.r * (0.22 * Math.sin(fall * 3.14) - 1.65 * fall * fall)
+    // Drag the observer under the rim. The last patch of daylight is
+    // framed by teeth and closes overhead. Honour reduced head motion.
+    const t = view.swallowed
+    const pull = 1 - (1 - clamp(t / 0.66)) ** 2
+    const pitch = smooth(clamp(t / 0.5)) * smooth(clamp(scale / 0.68))
+    camera.rotation.x = mix(camera.rotation.x, -1.48, pitch)
+    camera.rotation.z += 0.09 * pull * scale
+    camera.position.x = mix(camera.position.x, view.x, pull)
+    camera.position.z = mix(camera.position.z, view.z, pull)
+    camera.position.y = mix(camera.position.y, view.height - view.r * 1.32, smooth(t))
   } else if (engulfed > 0) {
     const f = clamp(engulfed / 0.86)
     const pull = f * f * (3 - 2 * f)

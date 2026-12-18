@@ -4,7 +4,18 @@ import { Scour, maxCuts } from '../src/scour.ts'
 
 function charge(radial = false) {
   const worm = { locked: true, dive: 0 }
-  const view = { x: 183.25, z: -115.5, r: 50, dx: 1, dz: 0, lift: 1, elapsed: 0.5, fade: 1, radial }
+  const view = {
+    x: 183.25,
+    z: -115.5,
+    r: 50,
+    dx: 1,
+    dz: 0,
+    lift: 1,
+    elapsed: 0.5,
+    stroke: 0.5,
+    fade: 1,
+    radial,
+  }
   const waves = new Map([[worm, view]])
   return { worm, view, waves }
 }
@@ -50,6 +61,9 @@ test('a vertical strike leaves one crater, with overlapping centres excavated on
   const s = new Scour()
   const { view, waves } = charge(true)
   const { x, z, r } = view
+  s.update(waves, -1, 0)
+  assert.equal(s.count, 0, 'the rising mouth still supports the sand')
+  view.stroke = 1.2
   waves.set({ locked: true, dive: 0 }, { ...view })
   s.update(waves, 0, 0)
   s.update(waves, 3, 0)

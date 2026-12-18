@@ -38,7 +38,9 @@ export class Scour {
     }
     for (const [worm, v] of views) {
       if (!worm.locked || worm.dive || v.fade < 0.22) continue
-      if (v.radial ? v.elapsed < 0.1 || v.elapsed > 2 : v.lift < 0.46) continue
+      // The active funnel already moves the surface. Start the residual
+      // crater on the return stroke so it cannot pull the rising jaw down.
+      if (v.radial ? v.stroke < 1.05 || v.stroke > 2.5 : v.lift < 0.46) continue
       const { dx, dz, r } = v
       const x = v.x - (v.radial ? 0 : dx * r * 0.81)
       const z = v.z - (v.radial ? 0 : dz * r * 0.81)

@@ -1,4 +1,5 @@
-import type { WormView } from './worm.ts'
+import { bitePhase, type WormView } from './worm.ts'
+import type { Terrain } from './terrain.ts'
 import { clamp, smooth } from './geography.ts'
 
 const mound = (d: number) => Math.max(0, 1 - d * d) ** 2
@@ -15,11 +16,17 @@ export function sandShift(w: WormView, x: number, z: number) {
   const scale = w.r * w.fade
   if (w.radial) {
     const d = Math.hypot(side, front)
-    const fall = ramp((w.elapsed + 4) / 3.1)
+    const stroke = bitePhase(w.elapsed, w.r)
+    const fall = ramp((stroke + 1.6) / 1.36)
+    // As the lip breaks, a short crest races outward and collapses
+    // back into a trough. Keep in phase with collapse() in wake.glsl.
+    const pulse = (d - 1.055 - 0.51 * stroke) * 5.55
+    const ring = (0.033 * mound(pulse) - 0.021 * mound(pulse + 1.08)) * mound(stroke * 1.18)
     return (
       scale *
-      ((0.043 + 0.056 * fall) * mound((d - 1.03) * 2.12) -
-        (0.072 * fall + 0.11 * w.lift) * mound(d * 1.03))
+      (ring +
+        (0.043 + 0.056 * fall) * mound((d - 1.03) * 2.12) -
+        (0.029 * fall + 0.028 * w.lift + 0.134 * ramp((stroke - 0.1) / 0.96)) * mound(d * 1.03))
     )
   }
   const aft = Math.max(0, -front)
@@ -41,6 +48,18 @@ export function sandShift(w: WormView, x: number, z: number) {
       (0.13 - 0.054 * w.lift) * lip -
       0.19 * w.lift * slip)
   )
+}
+
+type Ground = Pick<Terrain, 'sandWeight'>
+
+// One common displaced bed for people, machinery and loose equipment.
+export function groundRise(waves: WormView[], ground: Ground, x: number, z: number) {
+  let y = 0
+  for (const w of waves) {
+    if (Math.abs(x - w.x) > w.r * 6 || Math.abs(z - w.z) > w.r * 6) continue
+    y += sandShift(w, x, z)
+  }
+  return y === 0 ? 0 : y * ground.sandWeight(x, z)
 }
 
 // Sample the last 24 seconds along the actual path. Each spray particle

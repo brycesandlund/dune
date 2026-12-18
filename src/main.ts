@@ -1,7 +1,7 @@
 import { Defence, fronts, type Front } from './defence.ts'
 import { markLine } from './works/beacons.ts'
 import { fieldVisits } from './visits.ts'
-import { atBasin } from './works/operation.ts'
+import { atBasin, pickupVisit, extractionLead } from './works/operation.ts'
 import { Riding } from './riding.ts'
 import { Relay } from './reserve.ts'
 import { shelter } from './landmarks.ts'
@@ -13,10 +13,11 @@ import { interaction } from './interaction.ts'
 import { has, newJourney, award, skills } from './journey.ts'
 import { supplies } from './landmarks.ts'
 import { slots, weapons } from './arms.ts'
-import { coordinates, DAY, START, heavens, PEAK_AIR, Survival, timeLabel } from './cycle.ts'
+import { coordinates, DAY, heavens, PEAK_AIR, Survival, timeLabel } from './cycle.ts'
 import { wormCamera } from './wormRenderer.ts'
 import {
   Worm,
+  swallowDuration,
   wormView,
   encounters,
   maxWorms,
@@ -40,8 +41,10 @@ import {
   temperature,
 } from './hud.ts'
 import { clamp, mix } from './terrain.ts'
+import { GUARD } from './stream.ts'
 import { createEngine, createWorld } from './world.ts'
 import { renderSize, MAX_HEIGHT } from './resolution.ts'
+import { Person } from './people/patrol.ts'
 import { Player } from './player.ts'
 import { Soundscape, gustAt } from './sound.ts'
 
@@ -127,8 +130,10 @@ async function main() {
   }
   const seed = savedRun?.seed ?? Number(params.get('seed') ?? 7109)
   const region = params.get('region') ?? ''
-  let rescue = region === 'rescue' || region === 'extraction'
-  if (rescue) life.time = START + (region === 'rescue' ? 80 : 51)
+  const groundVisit = !account && region === 'footing'
+  let rescue = region === 'rescue' || region === 'extraction' || groundVisit
+  if (region === 'shields' && !params.has('hour')) life.time += 39
+  if (rescue) life.time = pickupVisit(region === 'rescue')
   const initial = heavens(life.time, life.calendar)
   el('coordinates').hidden = true
   // Field visits use real world coordinates. Return to start always brings
@@ -137,9 +142,11 @@ async function main() {
   const visits = new Map<string, { x: number; z: number; yaw: number; pitch: number }>([
     ['gate', fronts.gate],
     ['pass', fronts.pass],
-    ['extraction', { x: -26, z: 130, yaw: -0.428, pitch: 0.149 }],
-    ['rescue', { x: -26, z: 130, yaw: -0.428, pitch: 0.149 }],
+    ['extraction', { x: -81, z: 160, yaw: -0.225, pitch: 0.326 }],
+    ['footing', { x: -75.253, z: 252.186, yaw: -0.5, pitch: 0.037 }],
+    ['rescue', { x: -81, z: 160, yaw: -0.225, pitch: 0.077 }],
     ['spice', { x: -173, z: 347, yaw: -0.32, pitch: 0.092 }],
+    ['shields', { x: -235, z: 176, yaw: -0.472, pitch: -0.444 }],
     ['harvester', { x: -143, z: 286, yaw: -0.85, pitch: -0.215 }],
     ['carryall', { x: -95, z: 238, yaw: -0.92, pitch: -0.47 }],
     ['mountains', { x: -43, z: 269, yaw: 0.92, pitch: -0.39 }],
@@ -187,9 +194,32 @@ async function main() {
     Object.assign(player, { x, z, yaw, pitch: aerial ? 0.35 : pitch, y: terrain.sample(x, z) })
   }
   if (flight.active) flight.attach(player)
-  if (rescue) {
+  if (groundVisit) {
+    // An on-foot angle on the late pickup, just outside the bite. The
+    // two observers use the ordinary patrol, collision and recovery rules.
+    for (const [variant, across, forward] of [
+      [0, -2.37, 3.67],
+      [1, 3.56, 7.55],
+    ]) {
+      const id = 'rim/' + variant
+      const s = Math.sin(player.yaw),
+        c = Math.cos(player.yaw)
+      const scout = new Person({
+        id,
+        role: 'scout',
+        variant,
+        weapon: variant ? 'crysknife' : 'maula',
+        x: player.x + across * c + forward * s,
+        z: player.z - across * s + forward * c,
+        yaw: player.yaw - 0.29 * across,
+        route: [],
+      })
+      scout.duty = { pace: 0 }
+      world.company.people.set(id, scout)
+    }
+  } else if (rescue) {
     player.toggleFlight()
-    player.y = 59
+    player.y = region === 'rescue' ? 55 : 81
   }
   if (swarm) {
     player.toggleFlight()
@@ -262,6 +292,18 @@ async function main() {
     message,
     (f) => audio.weapon(f),
   )
+  if (!account && region === 'shields') {
+    for (const item of ['shield', 'lasgun', 'launcher']) award(journey, item)
+    journey.equipped = 'lasgun'
+    // Follow the real patrol, including at a custom time of day. Aim
+    // just behind the cockpit as the banked aircraft comes into view.
+    flight.patrol(life.time + 0.29, 0, player, battle, false)
+    const s = flight.sentry
+    const x = s.x - 2 * Math.sin(s.yaw) - player.x
+    const z = s.z - 2 * Math.cos(s.yaw) - player.z
+    player.yaw = Math.atan2(x, z)
+    player.pitch = Math.atan2(player.y + player.eye - s.y - 1.4, Math.hypot(x, z))
+  }
   const defence =
     !account && Object.hasOwn(fronts, region) ? new Defence(region as Front, battle) : undefined
   if (defence) markLine(world.works, defence)
@@ -270,13 +312,9 @@ async function main() {
     aiming = false
   function release() {
     trigger = aiming = false
+    tools.aim(false)
   }
-  const scoping = () =>
-    !player.mounted &&
-    aiming &&
-    (journey.equipped === 'lasgun' || journey.equipped === 'cutter') &&
-    tools.zoom === 1
-  const zoom = () => (flight.active && aiming ? 2.5 : scoping() ? 5 : tools.zoom)
+  const zoom = () => (flight.active && aiming ? 2.5 : Math.max(tools.rifleZoom, tools.zoom))
   const relay = new Relay((f) => audio.weapon(f))
   const journal = field(
     journey,
@@ -302,10 +340,13 @@ async function main() {
   let mountedGun: 'lasgun' | 'launcher' = 'lasgun'
   const aircraftWeapon = () => (mountedGun === 'lasgun' ? 'Wing laser' : 'Rockets')
   const fire = () => {
-    if (!riding.active) battle.shoot(player, flight.active ? mountedGun : journey.equipped)
+    if (riding.active || player.footing.down) return
+    const gun = flight.active ? mountedGun : journey.equipped
+    const sight = !flight.active && (gun === 'lasgun' || gun === 'cutter') ? world.camera : undefined
+    battle.shoot(player, gun, sight)
   }
   function recover() {
-    if (!playing || dead() || player.free) return
+    if (!playing || dead() || player.free || player.footing.down) return
     if (riding.use(worm, player)) {
       release()
       tools.close()
@@ -657,7 +698,7 @@ async function main() {
   }
   el('spawn').onclick = () => {
     if (account) return
-    if (defence) {
+    if (defence || groundVisit) {
       const url = new URL(location.href)
       url.searchParams.set('region', 'ridge')
       location.replace(url)
@@ -759,7 +800,11 @@ async function main() {
     document.body.classList.add('play')
     if (!started && rescue) {
       const works = terrain.sites.find((m) => m.x === -173)!
-      if (!worm.extraction(terrain, atBasin(works, 53, 0), 15, 88)) message('No route through deep sand')
+      if (!worm.extraction(terrain, atBasin(works, 53, 0), extractionLead, 88))
+        message('No route through deep sand')
+    } else if (!started && region === 'shields') {
+      battle.hot = 15
+      message('Hold right click to aim   ·   Scroll to zoom   ·   H   Shield   ·   6   Rockets', 4700)
     } else if (!started && region === 'hooks' && player.x > 3100) {
       award(journey, 'ride')
       worm.state.count++
@@ -827,12 +872,16 @@ async function main() {
   }
   canvas.onmousedown = (event) => {
     if (!playing || dead() || journal.visible() || relay.target) return
-    if (!player.free && tools.zoom === 1 && (flight.active || journey.equipped)) {
+    if (!player.free && !player.footing.down && tools.handsFree && (flight.active || journey.equipped)) {
       if (event.button === 0) {
         trigger = true
         fire()
       }
-      if (event.button === 2) aiming = true
+      if (event.button === 2) {
+        if (flight.active) aiming = true
+        else if (!player.mounted && (journey.equipped === 'lasgun' || journey.equipped === 'cutter'))
+          tools.aim(true)
+      }
     }
     if (playing && !document.pointerLockElement && !journal.visible()) {
       dragging = true
@@ -842,7 +891,10 @@ async function main() {
   window.onmouseup = (e) => {
     dragging = false
     if (e.button === 0) trigger = false
-    if (e.button === 2) aiming = false
+    if (e.button === 2) {
+      aiming = false
+      tools.aim(false)
+    }
   }
   window.onmousemove = (e) => {
     if (playing && (document.pointerLockElement || dragging)) look(e.movementX, e.movementY)
@@ -954,8 +1006,15 @@ async function main() {
       keys.add(e.code)
       return
     }
+    if (player.footing.down && /^(Key[TQE]|Enter|NumpadEnter|Space)$/.test(e.code)) {
+      e.preventDefault()
+      return
+    }
     if (tools.key(e.code)) {
-      if (e.code === 'KeyQ' || e.code === 'KeyT') message('')
+      if (e.code === 'KeyQ' || e.code === 'KeyT') {
+        release()
+        message('')
+      }
       e.preventDefault()
       return
     }
@@ -1003,6 +1062,7 @@ async function main() {
       else message(worm.summon(terrain, player) ? '' : 'No clear path through the sand')
     }
     if (!account && e.code === 'KeyF') {
+      release()
       player.toggleFlight()
       message(player.free ? 'Free camera   ·   Space / C   Rise / descend   ·   F   Walk' : 'On foot')
     }
@@ -1024,7 +1084,7 @@ async function main() {
     })
   }
   let blocked = false
-  function simulate(dt: number, activeTime: number, waiting: boolean, wind: number) {
+  function simulate(dt: number, waiting: boolean, wind: number) {
     if (journal.visible()) return
     const oldX = player.x,
       oldZ = player.z
@@ -1070,19 +1130,19 @@ async function main() {
         panel.hidden = false
       }
       flight.patrol(life.time, playing ? dt : 0, player, battle, engage, defence?.air)
-      if (engage && trigger && tools.zoom === 1) fire()
+      if (engage && trigger && tools.handsFree) fire()
       battle.step(playing ? dt : 0, player, engage && !player.mounted)
-      world.sites.refresh(player.x, player.z, found, gear, tools.zoom > 1)
-      site = player.free || player.mounted || worm.caught ? undefined : world.sites.nearby(player)
+      world.sites.refresh(player.x, player.z, found, gear, zoom() > 1)
+      const busy = player.free || player.mounted || worm.caught || player.footing.down
+      site = busy ? undefined : world.sites.nearby(player)
       const hooks = riding.prompt(worm, player)
-      action =
-        player.free || player.mounted || worm.caught
-          ? undefined
-          : hooks
-            ? { label: hooks, run: () => player.jump() }
-            : flight.nearby(player)
-              ? { label: 'Board ornithopter', run: recover }
-              : interactions.nearby(player)
+      action = busy
+        ? undefined
+        : hooks
+          ? { label: hooks, run: () => player.jump() }
+          : flight.nearby(player)
+            ? { label: 'Board ornithopter', run: recover }
+            : interactions.nearby(player)
       collect.hidden = !site && !action
       if (action && playing) collect.textContent = (touch ? '' : 'E  ·  ') + action.label
       else if (site && playing)
@@ -1101,12 +1161,13 @@ async function main() {
       )
       if (playing && worm.caught) {
         engulfed += dt
-        if (engulfed >= (worm.state.charges[0]?.below ? 2.75 : 1.45)) pause()
+        const charge = worm.state.charges[0]
+        if (engulfed >= (charge?.below ? swallowDuration(charge) + 0.24 : 1.45)) pause()
       } else if (playing) {
-        if (player.free) life.time += activeTime
+        if (player.free) life.time += dt
         else {
           exploration.visit(player.x, player.z)
-          life.advance(activeTime, jumps)
+          life.advance(dt, jumps)
         }
         jumps = 0
         const visible = visibleGear()
@@ -1121,8 +1182,7 @@ async function main() {
           const previous = charges.length
           const locked = charges.reduce((n, w) => n + Number(w.locked), 0)
           const speed = Math.hypot(player.x - oldX, player.z - oldZ) / dt
-          if (!rescue && !encounter && !swarm && !player.free)
-            world.works.cutting(worm, life.time, activeTime)
+          if (!rescue && !encounter && !swarm && !player.free) world.works.cutting(worm, life.time, dt)
           worm.advance(dt, terrain, player, sandwalk ? 0 : speed, landing, journey.shield)
           riding.step(worm, player, dt, keys)
           if (journey.defeat) {
@@ -1149,8 +1209,36 @@ async function main() {
       clock += dt
       windTime += dt * wind
     }
+    followSand(playing && !waiting && !dead() ? dt : 0)
   }
-  function tick(dt: number, activeTime: number) {
+  // Resolve every body against the same two instants, even if diagnostic
+  // speed divides one rendered frame into several simulation steps.
+  function followSand(dt: number) {
+    const before = world.works.waves
+    const charges = worm.state.charges
+    if (charges.length || before.length) {
+      // The strongest nearby shock owns the camera. Keep the simulation
+      // order intact and give the killing charge priority through blackout.
+      const approaches = worm.caught && !playing ? [] : charges
+      const pairs = approaches.map(
+        (w, i) => [w, wormView(w, terrain, player, i === 0 ? engulfed : 0)] as const,
+      )
+      if (!worm.caught) pairs.sort(([, a], [, b]) => b.shake - a.shake || a.range / a.r - b.range / b.r)
+      views.clear()
+      for (const [w, v] of pairs) views.set(w, v)
+      world.works.waves = [...views.values()]
+    }
+    terrain.scour.update(views, clock, windTime)
+    world.company.rideSand(dt, before)
+    if (engulfed || (!charges.length && !before.length && !player.footing.down)) return
+    const reaction = player.rideSand(dt, before, world.works.waves)
+    if (reaction === 'slip') {
+      release()
+      tools.close()
+      collect.hidden = true
+    } else if (reaction === 'land') audio.tumble(player.footing.side)
+  }
+  function tick(dt: number) {
     if (journal.visible()) return
     sky = heavens(life.time, life.calendar)
     if (relay.frame(world, player, playing ? dt : 0, life.time, clock, windTime, sky)) return
@@ -1174,30 +1262,29 @@ async function main() {
       )
     }
     const wind = range('wind') * 0.01
-    // Keep physics steps bounded while drawing only once per real frame.
+    // Share the elapsed time between the crawler, the sky and the worm.
+    // Split slow frames into short physics steps so a hitch cannot let
+    // the pickup clock race ahead of an approaching mouth.
     const rate = playing && !account ? Number(gameSpeed.value) : 1
-    const steps = Math.ceil(rate)
+    const steps = Math.ceil(rate * Math.max(1, dt / 0.06))
     for (let i = 0; i < steps; i++) {
-      if (i > 0 && !playing) break
-      if (i > 0) sky = heavens(life.time, life.calendar)
-      simulate((dt * rate) / steps, (activeTime * rate) / steps, waiting, wind)
+      if (i > 0) {
+        // Even at maximum diagnostic speed, stop within a single
+        // physics step of the guard while the worker catches up.
+        if (
+          !playing ||
+          Math.max(Math.abs(player.x - terrain.cx), Math.abs(player.z - terrain.cz)) >= GUARD
+        )
+          break
+        sky = heavens(life.time, life.calendar)
+      }
+      simulate((dt * rate) / steps, waiting, wind)
     }
     const weather = stormAt(terrain.seed, life.time, player.z, stormPreview)
     const local = stormExposure(weather, player.z)
     const localWind = mix(wind, 1.65, local.wind)
     const gust = gustAt(clock)
-    // The strongest nearby shock owns the camera. Keep the simulation
-    // order intact and give the killing charge priority through blackout.
-    const approaches = worm.caught && !playing ? [] : worm.state.charges
-    const pairs = approaches.map(
-      (w, i) => [w, wormView(w, terrain, player, i === 0 ? engulfed : 0)] as const,
-    )
-    if (!worm.caught) pairs.sort(([, a], [, b]) => b.shake - a.shake || a.range / a.r - b.range / b.r)
-    views.clear()
-    for (const [w, v] of pairs) views.set(w, v)
-    terrain.scour.update(views, clock, windTime)
-    const wakes = [...views.values()]
-    world.works.waves = wakes
+    const wakes = world.works.waves
     if (
       !flight.active &&
       Math.abs(flight.ship.x - terrain.cx) < 940 &&
@@ -1206,7 +1293,6 @@ async function main() {
       flight.settle(world.works.floor(flight.ship.x, flight.ship.z))
     if (playing && !waiting && !dead() && wakes.length) world.works.strike(life.time)
     const view = wakes[0]
-    if (!engulfed) player.follow(...wakes)
     world.worms.update(views)
     audio.thump(world.sites.thumpers(views, player), player)
     audio.update(
@@ -1220,14 +1306,20 @@ async function main() {
       local,
       shelter(player.x, player.y, player.z),
     )
-    tools.update(player.yaw, playing && !dead())
+    tools.update(player.yaw, playing && !dead() && !player.footing.down)
     const camera = world.camera
     const breathing = ((0.008 + 0.009 * player.sprint) * Math.sin(clock * 1.43) * range('motion')) / 100
     camera.position.set(player.x, player.y + player.eye + player.bob + breathing, player.z)
+    const footing = player.footing
+    const motion = range('motion') / 100
+    const lurch = Math.min(1.13, 1.54 - player.pitch) * footing.nod * motion
     camera.rotation.set(
-      player.pitch,
+      player.pitch + lurch,
       player.yaw,
-      player.roll + (0.017 * life.critical * Math.sin(clock * 2.8) * range('motion')) / 100,
+      player.roll +
+        motion *
+          (0.017 * life.critical * Math.sin(clock * 2.8) +
+            footing.side * (0.108 * footing.brace + 0.112 * footing.landing)),
     )
     camera.fov = mix(camera.fov, lensFov(1.08 + 0.055 * player.sprint, zoom()), 1 - Math.exp(-dt * 19))
     world.animate(player, clock, breathing, windTime, localWind, worm.caught)
@@ -1240,12 +1332,20 @@ async function main() {
       camera.position.y += 200 - player.footing.height
     } else if (view && !player.free && !player.mounted)
       wormCamera(camera, view, range('motion') / 100, engulfed)
+    world.fields.update(
+      battle,
+      camera,
+      playing ? dt : 0,
+      clock,
+      range('motion') / 100,
+      !player.free && !player.mounted && !dead(),
+    )
     fx.render(
       player,
       clock,
       dt,
-      playing && !dead() && !player.free && !player.mounted && tools.zoom === 1,
-      scoping(),
+      playing && !dead() && !player.free && !player.mounted && !player.footing.down && tools.zoom === 1,
+      tools.rifleZoom > 1,
     )
     el('mount').classList.toggle('pilot', flight.active)
     if (flight.active) {
@@ -1282,7 +1382,9 @@ async function main() {
     audio.quake(views, worm.state.pressure, engulfed, camera)
     world.tracks.setWake(wakes, camera.position)
     if (playing && worm.caught)
-      blackout.style.opacity = String(clamp((engulfed - (approaches[0]?.below ? 1.56 : 0.38)) / 0.68))
+      blackout.style.opacity = String(
+        view?.radial ? clamp((view.swallowed - 0.77) / 0.22) : clamp((engulfed - 0.38) / 0.68),
+      )
     world.render(
       windTime,
       wind,
@@ -1304,11 +1406,12 @@ async function main() {
     if (!playing && !first && stats.hidden && !panel.open) {
       idle += delta
       if (idle < 0.031) return
-      tick(Math.min(idle, 0.06), 0)
+      tick(Math.min(idle, 0.06))
       idle = 0
       return
     }
-    tick(clamp(delta, 0.001, 0.06), clamp(delta, 0, 1))
+    // Bound catch-up work after a suspended tab or a shader compile.
+    tick(clamp(delta, 0.001, 0.24))
     if (first && world.scene.isReady()) {
       first = false
       menu.hidden = false

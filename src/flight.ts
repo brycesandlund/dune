@@ -120,7 +120,7 @@ export class Flight {
     p.yaw = this.ship.yaw
     p.pitch = 0.044
     p.vx = p.vz = p.roll = p.bob = p.sprint = 0
-    p.footing.dx = p.footing.dz = p.footing.height = 0
+    p.footing.reset()
     this.above = Math.max(0, this.ship.y - flightFloor(this.terrain, p.x, p.z))
     this.j.flight = this.ship
     this.ship.piloted = true
@@ -265,7 +265,7 @@ export class Flight {
     if (this.threat < 1 || !seen || this.cooldown > 0) return
     this.shot++
     const hit = !this.active ? this.shot % 2 === 0 : this.power < 0.6 || this.shot % 3 === 0
-    if (hit) battle.wound(this.active ? 0.18 : 0.146, p, false, this.active ? false : this.j.shield)
+    if (hit) battle.wound(this.active ? 0.18 : 0.146, p, false, !this.active && this.j.shield, ship)
     else {
       target.x -= 6
       target.y -= 4

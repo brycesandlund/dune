@@ -24,9 +24,10 @@ export function fieldTools(
   const zoomLabel = el('magnification'),
     bearing = el('bearing')
   let power = 0,
+    rifle = 1,
     size = 4,
     wheel = 0
-  let mode: 'scope' | 'thumper' | undefined
+  let mode: 'scope' | 'thumper' | 'rifle' | undefined
   if (touch) el('tuneGuide').textContent = 'Look to aim · Adjust size with − / +'
   function showPower() {
     zoomLabel.textContent = powers[power] + '×'
@@ -37,6 +38,7 @@ export function fieldTools(
     wheel = 0
     scope.hidden = mode !== 'scope'
     if (!scope.hidden) showPower()
+    if (mode === 'rifle') el('riflePower').textContent = powers[rifle] + '×'
     tuning.hidden = mode !== 'thumper'
     el('less').hidden = el('more').hidden = !mode
     el('plant').hidden = tuning.hidden
@@ -45,7 +47,10 @@ export function fieldTools(
   }
   function adjust(step: number) {
     if (mode === 'thumper') size = clamp(size + step, 0, diameters.length - 1)
-    else if (mode === 'scope') {
+    else if (mode === 'rifle') {
+      rifle = clamp(rifle + step, 0, powers.length - 1)
+      el('riflePower').textContent = powers[rifle] + '×'
+    } else if (mode === 'scope') {
       power = clamp(power + step, 0, powers.length - 1)
       showPower()
     }
@@ -68,6 +73,16 @@ export function fieldTools(
   return {
     close: () => select(),
     key,
+    aim(held: boolean) {
+      if (held && !mode) select('rifle')
+      if (!held && mode === 'rifle') select()
+    },
+    get rifleZoom() {
+      return mode === 'rifle' ? powers[rifle] : 1
+    },
+    get handsFree() {
+      return !mode || mode === 'rifle'
+    },
     get zoom() {
       return mode === 'scope' ? powers[power] : 1
     },
@@ -87,7 +102,7 @@ export function fieldTools(
         el('thumperKey').hidden = !equipment().thumper
       }
       if (!mode) return
-      if (!playing || !equipment()[mode]) {
+      if (!playing || (mode !== 'rifle' && !equipment()[mode])) {
         select()
         return
       }

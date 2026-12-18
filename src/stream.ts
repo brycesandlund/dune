@@ -1,3 +1,4 @@
+import { Backdrop } from './backdrop.ts'
 import type { Light } from './shadow.ts'
 import {
   cellSeed,
@@ -16,9 +17,15 @@ import { meshBuilder } from './mesh.ts'
 import type { Surface } from './impression.ts'
 
 // The innermost missing tile starts at least 1120 m from the window centre.
-// Begin loading at 110 m. Reversing takes 60 m before a second shift.
+// At ordinary speeds start loading at 110 m. Reversing then takes
+// another 60 m before the window can shift back.
 export const TRIGGER = 110
 export const GUARD = 165
+// A detached eye can look back past the player's streamed window.
+// Clamp only the mesh join, never the viewpoint or shading direction.
+export function terrainFocus(eye: number, center: number) {
+  return Math.max(center - GUARD, Math.min(center + GUARD, eye))
+}
 // A rounded square reaches a little farther between the axes without
 // streaming extra tiles. Keep the terrain fade inside this same boundary.
 export const HORIZON = 940
@@ -26,8 +33,29 @@ export const CORNER_HORIZON = 1000
 // Include one final movement step and camera lean before the guard engages.
 const gap = (index: number) => Math.max(0, (Math.abs(index + 0.5) - 0.5) * METRES - GUARD - 5)
 export const tileId = (x: number, z: number) => x + ',' + z
-export function nextCenter(value: number, center: number) {
-  return Math.abs(value - center) > TRIGGER ? Math.round(value / METRES) * METRES : center
+export function nextCenter(value: number, center: number, velocity = 0) {
+  const delta = value - center
+  if (Math.abs(delta) > TRIGGER) return Math.round(value / METRES) * METRES
+  // In accelerated flight a new strip can take longer to build than
+  // the remaining 55 m take to cross. Request one strip about 400 ms
+  // ahead. Leave 10 m inside the new window's return trigger even if
+  // the camera stops the instant a request is made.
+  const outward = Math.sign(delta) * velocity
+  const earliest = METRES - TRIGGER + 10
+  if (Math.abs(delta) > Math.max(earliest, GUARD - 0.4 * outward))
+    return center + Math.sign(delta) * METRES
+  return center
+}
+// Fast turns can leave a predicted strip behind the camera by the
+// time the worker responds. Keep whichever window has more headroom.
+export function obsoleteShift(
+  x: number,
+  z: number,
+  current: Pick<Field, 'cx' | 'cz'>,
+  next: Pick<Field, 'cx' | 'cz'>,
+) {
+  const distance = ({ cx, cz }: Pick<Field, 'cx' | 'cz'>) => Math.max(Math.abs(x - cx), Math.abs(z - cz))
+  return distance(next) > distance(current)
 }
 export function coverage(cx: number, cz: number) {
   const tiles = new Map<string, { x: number; z: number; i: number; j: number }>()
@@ -97,22 +125,40 @@ export function spindrift(terrain: Terrain, x0: number, z0: number) {
 }
 
 export type Request = { seed: number; cx: number; cz: number; light: Light }
+export type Restore = { restore: true; cx: number; cz: number }
 export type TileData = {
   id: string
   base: Surface
   dust: ReturnType<typeof spindrift>
 }
-export type Batch = { field: Field; light: Light; added: TileData[]; removed: string[] }
+export type Batch = {
+  bed: Float32Array
+  ridge: Uint8Array
+  field: Field
+  light: Light
+  added: TileData[]
+  removed: string[]
+}
 
 // Runs in one dedicated worker. The worker retains only the height and
 // material fields needed to build the next strips. Meshes go to Babylon.
 export class Generator {
   private previous?: Terrain
+  private backdrop = new Backdrop()
+  // A cancelled request never reached the GPU. Restore only the
+  // worker's retained fields before accepting the next light or tile
+  // request so all mesh differences refer to the displayed window.
+  restore({ cx, cz }: Restore) {
+    const terrain = this.previous!
+    terrain.shift(cx, cz)
+    this.backdrop.shift(terrain)
+  }
   relight(light: Light, buffer: Uint8Array) {
     const terrain = this.previous!
     terrain.shadows = buffer
-    terrain.illuminate(light.angle, light)
-    return { light, shadows: terrain.shadows }
+    const rays = this.backdrop.illuminate(light)
+    terrain.illuminate(light.angle, light, rays)
+    return { light, shadows: terrain.shadows, ridge: rays.shadow }
   }
   build({ seed, cx, cz, light }: Request): Batch {
     const previous = this.previous
@@ -121,7 +167,8 @@ export class Generator {
     const old = previous ? coverage(previous.cx, previous.cz) : new Map()
     if (previous) terrain.shift(cx, cz)
     this.previous = terrain
-    terrain.illuminate(light.angle, light)
+    const bed = this.backdrop.shift(terrain)
+    const { ridge } = this.relight(light, terrain.shadows)
     const build = meshBuilder(terrain)
     const added: TileData[] = []
     for (const [id, { x, z, i, j }] of coverage(cx, cz)) {
@@ -130,6 +177,8 @@ export class Generator {
     }
     return {
       light,
+      bed: bed.slice(),
+      ridge,
       added,
       removed: [...old.keys()],
       field: {

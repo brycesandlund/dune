@@ -37,6 +37,12 @@ float postShade(vec3 p){
 #ifdef PRINTS
 varying vec4 impression;
 #endif
+// Adjacent horizontal slices use displaced cells of the grain texture.
+// Continuous interpolation in height keeps the fall coherent on a slope.
+vec3 fallingNoise(vec3 p){
+  vec2 u=p.xz+vec2(27.,101.)*floor(p.y);
+  return mix(eddies(u),eddies(u+vec2(27.,101.)),smoothstep(0.,1.,fract(p.y)));
+}
 void main(){
   // The distant grid continues the actual ridge instead of painting
   // a patch of sky over its near edge. Keep grounded worm crests intact.
@@ -125,19 +131,37 @@ void main(){
   // stream along gravity so the bed texture never stretches down it.
   if(upheaval.z>.02){
     vec2 offset=point.xz-maw.xz;
-    float drop=point.y+course.z*6.;
-    vec2 along=eruption.z>.5?maw.w*offset/max(.1,length(offset)):offset;
-    float curl=skyNoise(along*.37+drop*vec2(.087,-.045));
-    vec2 flow=along*1.89+vec2(curl*.85)+drop*vec2(.16,.29);
-    float streak=skyNoise(flow);
-    float grains=skyNoise(flow*5.2+streak+vec2(drop));
-    grains=mix(grains,skyNoise(vec2(dot(along,vec2(.6,-.8)),drop)*6.7+curl),.48);
-    float stream=.32*curl+.33*streak+.35*grains;
-    float edge=smoothstep(.02,1.44,upheaval.z);
-    float occlude=exp(-upheaval.z*1.52/maw.w);
-    vec3 falling=mix(vec3(.49,.32,.19),vec3(1.,.72,.45),stream)*(.63+.37*skyLight.z);
-    falling*=occlude*(.89+.14*stream+.24*grains);
-    sand=mix(sand,falling,edge);
+    vec3 falling;
+    if(eruption.z>.5){
+      // The cone is nearly vertical inside a bite. Project the slumping
+      // sand in three dimensions so a band on the flat bed cannot turn
+      // into a long stripe. Accelerating clumps draw finer grit after them.
+      float height=point.y-eruption.x;
+      float t=clamp(eruption.w+.25,0.,1.6);
+      float drop=height+maw.w*t*(.14+.87*t);
+      vec3 path=vec3(offset.x,drop,offset.y);
+      vec3 fold=fallingNoise(path*.31);
+      vec3 chunk=fallingNoise(path*vec3(1.49,.82,1.49)+2.3*fold);
+      vec3 grit=fallingNoise(path*vec3(6.2,4.3,6.2)+chunk*2.+fold);
+      vec2 spray=path.xz*18.6+path.y*vec2(7.2,-5.13)+grit.rg*2.;
+      float speckle=skyNoise(spray);
+      float stream=dot(vec4(fold.x,chunk.z,grit.g,speckle)-.5,vec4(.24,.32,.28,.16));
+      float pool=smoothstep(.03,.72,upheaval.z/maw.w);
+      float light=shadow*sat(.31+.62*dot(n,sun));
+      falling=(vec3(.422,.297,.207)+vec3(.62,.45,.26)*light)*(.93+stream*.98);
+      falling*=1.-.7*pool;
+    }else{
+      float drop=point.y+course.z*6.;
+      float curl=skyNoise(offset*.37+drop*vec2(.087,-.045));
+      vec2 flow=offset*1.89+vec2(curl*.85)+drop*vec2(.16,.29);
+      float streak=skyNoise(flow);
+      float grains=skyNoise(flow*5.2+streak+vec2(drop));
+      grains=mix(grains,skyNoise(vec2(dot(offset,vec2(.6,-.8)),drop)*6.7+curl),.48);
+      float stream=.32*curl+.33*streak+.35*grains;
+      falling=mix(vec3(.49,.32,.19),vec3(1.,.72,.45),stream)*(.63+.37*skyLight.z);
+      falling*=exp(-upheaval.z*1.52/maw.w)*(.89+.14*stream+.24*grains);
+    }
+    sand=mix(sand,falling,smoothstep(.02,1.44,upheaval.z));
   }
   // Sandstone bands and exposed cliff faces.
   vec3 col=sand;
@@ -159,6 +183,13 @@ void main(){
       float t=sat(dot(point-heel,axis)/max(.0001,dot(axis,axis)));
       float gap=distance(point,heel+t*axis)-mix(.084,.052,t);
       col*=.59+.41*smoothstep(.005,.081,gap);
+      if(joints[i+4].w>0.){
+        vec3 wrist=joints[i+4].xyz;
+        vec3 palm=joints[i+5].xyz-wrist;
+        float u=sat(dot(point-wrist,palm)/max(.0001,dot(palm,palm)));
+        float shadeGap=distance(point,wrist+u*palm);
+        col*=1.-.24*joints[i+4].w*(1.-smoothstep(.045,.099,shadeGap));
+      }
     }
   }
   // Low wind-driven sheets of airborne sand.
@@ -216,5 +247,11 @@ void main(){
     float inside=-dot(point.xz-maw.xz,course.xy)/maw.w;
     col*=1.-.998*throatMask(point)*smoothstep(.1,1.08,inside);
   }
+#ifndef DETAIL
+  if(horizonMargin<232.){
+    vec3 farColour=ridgeColour(n,max(length(dx),length(dy)),dist,rd);
+    col=mix(farColour,col,smoothstep(18.,232.,horizonMargin));
+  }
+#endif
   gl_FragColor=vec4(finishAt(sandFlow(col,rd,dist),dist),1.);
 }

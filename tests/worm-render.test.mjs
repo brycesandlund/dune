@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { registerHooks } from 'node:module'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { shaderHooks } from './shader-hooks.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
@@ -8,18 +8,8 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { maxWorms } from '../src/worm.ts'
 
-// Node needs the two loader conveniences Vite supplies for the browser.
-const hooks = registerHooks({
-  resolve(name, context, next) {
-    if (name.startsWith('@babylonjs/') && !name.endsWith('.js')) name += '.js'
-    return next(name, context)
-  },
-  load(url, context, next) {
-    if (!url.endsWith('.glsl?raw')) return next(url, context)
-    const source = 'export default ' + JSON.stringify(readFileSync(new URL(url), 'utf8'))
-    return { format: 'module', shortCircuit: true, source }
-  },
-})
+const hooks = shaderHooks()
+const { castShadows } = await import('../src/works/sun.ts')
 const { wormRenderer, dustFields } = await import('../src/wormRenderer.ts')
 hooks.deregister()
 
@@ -38,7 +28,8 @@ test('concurrent worms share geometry but keep independent wakes as camera prior
   const grain = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene)
   const land = new ShaderMaterial('land', scene, {}, {})
   const air = new ShaderMaterial('air', scene, {}, {})
-  const renderer = wormRenderer(scene, grain, [land], air, { sample: () => 0 })
+  const shadows = castShadows(scene, [land])
+  const renderer = wormRenderer(scene, grain, [land], air, { sample: () => 0 }, shadows)
   const ids = Array.from({ length: maxWorms }, () => ({}))
   const head = {
     age: 15,
@@ -51,6 +42,8 @@ test('concurrent worms share geometry but keep independent wakes as camera prior
     lift: 0.6,
     fade: 1,
     radial: false,
+    closure: 0,
+    stroke: -1,
     elapsed: -3,
     near: 0.72,
     impact: 0,
@@ -59,7 +52,9 @@ test('concurrent worms share geometry but keep independent wakes as camera prior
   const draw = (entries) => {
     renderer.update(new Map(entries))
     renderer.illuminate({ x: 0, y: 1, z: 0 }, { x: 0, y: 1.7, z: 0 }, 0.75, 1, 0)
-    assert.equal(scene.meshes.filter((m) => m.isEnabled()).length, 3 * entries.length)
+    shadows.draw([], Vector3.Zero(), new Vector3(0.6, 0.8, 0))
+    const count = entries.reduce((sum, [, v]) => sum + (v.radial ? 1 : 3), 0)
+    assert.equal(scene.meshes.filter((m) => m.isEnabled()).length, count)
     return renderer.materials.filter((m) => m.name === 'sandworm')
   }
   const bodies = draw(views)
@@ -75,7 +70,33 @@ test('concurrent worms share geometry but keep independent wakes as camera prior
     assert.equal(left[i], bodies[maxWorms - 1 - i])
     assert.ok(left[i].hasTexture(land._textures[dustFields[i]]))
   }
+  // Only the exposed crown enters the near and wide shadow maps.
+  // Recycled slots must clear both lists when a charge ends.
+  const cascades = scene.customRenderTargets
+  const counts = () => cascades.map((t) => t.renderList.length)
+  assert.deepEqual(counts(), [0, 0])
+  const bite = {
+    ...head,
+    x: 0,
+    z: 0,
+    radial: true,
+    stroke: 0.57,
+    closure: 0.48,
+    lift: 1,
+    elapsed: 1.8,
+    range: 0,
+  }
+  const [jaw] = draw([[ids[0], bite]])
+  assert.deepEqual(counts(), [1, 1])
+  for (const map of cascades) {
+    assert.ok(jaw.hasTexture(map))
+    assert.equal(map.renderList[0].material, jaw)
+  }
+  draw([[ids[0], { ...bite, z: 300, range: 300 }]])
+  assert.deepEqual(counts(), [0, 1])
   draw([])
+  assert.deepEqual(counts(), [0, 0])
   draw(views)
+  assert.deepEqual(counts(), [0, 0])
   assert.equal(scene.meshes.length, maxWorms * 3)
 })

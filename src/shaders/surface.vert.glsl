@@ -2,6 +2,7 @@ precision highp float;
 attribute vec3 position;
 uniform mat4 worldViewProjection;
 uniform vec3 eye;
+uniform vec2 focusXZ;
 uniform float clockTime;
 uniform float heat;
 varying vec3 point;
@@ -28,6 +29,9 @@ uniform sampler2D grain;
 uniform sampler2D lightMap;
 uniform vec2 grid;
 uniform vec2 center;
+#ifndef DETAIL
+#include<ridge>
+#endif
 #include<wormWake>
 void main(){
 #ifdef INSTANCES
@@ -39,8 +43,12 @@ void main(){
   point=position;
   slope=normal;
 #endif
-  vec2 offset=abs(point.xz-eye.xz);
+  vec2 offset=abs(point.xz-focusXZ);
   horizonMargin=min(HORIZON-max(offset.x,offset.y),CORNER_HORIZON-length(offset));
+  float localRelief=1.;
+#ifndef DETAIL
+  localRelief=meetRidge(horizonMargin);
+#endif
   disturbedBed=settle(point,slope);
   float dent=0.;
 #ifdef PRINTS
@@ -100,5 +108,5 @@ void main(){
 #endif
   gl_Position=worldViewProjection*vec4(point,1.);
   float haze=smoothstep(85.,470.,gl_Position.w);
-  gl_Position.y+=gl_Position.w*.00032*heat*haze*sin(.62*point.x+clockTime*4.5+sin(point.z*.24-clockTime*1.75));
+  gl_Position.y+=gl_Position.w*.00032*heat*localRelief*haze*sin(.62*point.x+clockTime*4.5+sin(point.z*.24-clockTime*1.75));
 }

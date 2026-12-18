@@ -178,9 +178,10 @@ function cockpit() {
 
 // Each articulated foil has a cambered section, a trailing washout
 // toward the tip, recessed battens, and a high-contrast tip on one side.
+const span = [11.78, 12.34, 11.48, 10.16]
 function wing(s: number, order: number, enemy: boolean) {
   const m = new Model()
-  const length = [11.78, 12.34, 11.48, 10.16][order]
+  const length = span[order]
   const point = (t: number, u: number): V => {
     const width = (0.91 + 0.37 * Math.sin(Math.PI * t) - 0.47 * t * t) * 0.71
     return [
@@ -241,7 +242,7 @@ function aircraft(scene: Scene, works: Works, state?: Flight) {
     Array.from({ length: 4 }, (_, i) => {
       const mesh = mount('foil ' + enemy + ' ' + s + ' ' + i, () => wing(s, i, enemy))
       mesh.position.set(s * (1.41 + 0.126 * i), 3.44 - i * 0.17, -1.48 - i * 1.42)
-      return { mesh, s, i }
+      return { mesh, s, i, length: span[i] }
     }),
   )
   function pose(
@@ -281,15 +282,15 @@ function aircraft(scene: Scene, works: Works, state?: Flight) {
     }
     for (const m of meshes) if (m !== pilot) works.casters.push(m)
   }
-  return pose
+  return { pose, root, foils }
 }
 export function hangar(scene: Scene, works: Works, state: Flight) {
   const mine = aircraft(scene, works, state),
     patrol = aircraft(scene, works)
-  return (seconds: number, look: number) => {
+  function update(seconds: number, look: number) {
     const { sentry, ship, active, blades, pitch, bank } = state
-    mine(ship.x, ship.y, ship.z, ship.yaw, pitch, bank, blades, seconds, active, look)
-    patrol(
+    mine.pose(ship.x, ship.y, ship.z, ship.yaw, pitch, bank, blades, seconds, active, look)
+    patrol.pose(
       sentry.x,
       works.destroyed(-173, 348) ? -888 : sentry.y,
       sentry.z,
@@ -302,4 +303,5 @@ export function hangar(scene: Scene, works: Works, state: Flight) {
     )
     if (sentry.live) works.hulls.push(state.hull)
   }
+  return { update, patrol }
 }

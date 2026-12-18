@@ -1,6 +1,6 @@
 import { clamp, smooth } from './geography.ts'
 import type { Terrain } from './terrain.ts'
-import type { WormView } from './worm.ts'
+import { bitePhase, type WormView } from './worm.ts'
 import { sandShift } from './wake.ts'
 
 // One slice for each active head. X runs across the shoulders, Z along
@@ -13,8 +13,9 @@ export function surgeSlice(buffer: Uint8Array, slot: number, w: WormView, ground
   const base = slot * section * section * 4
   // Keep an ambush utterly clear until the rim actually crosses the bed.
   // Then throw a thin outward skirt, leaving the centre open to view.
+  const stroke = w.radial ? bitePhase(w.elapsed, w.r) : 0
   const blast = w.radial
-    ? smooth(clamp((w.elapsed + 0.27) / 0.57)) * (1 - smooth(clamp((w.elapsed - 1.1) / 3.4)))
+    ? smooth(clamp((stroke + 0.27) / 0.57)) * (1 - smooth(clamp((stroke - 1.1) / 3.4)))
     : 1
   if (!blast || w.fade <= 0 || w.range > 1400 + w.r * 5) {
     buffer.fill(0, base, base + section * section * 4)
@@ -35,7 +36,7 @@ export function surgeSlice(buffer: Uint8Array, slot: number, w: WormView, ground
       const back = hill((side - 0.58 - 0.42 * stern) * 1.15) * hill((f + 1.67) * 0.44)
       const cross = hill(side * 0.65) * hill(f * 0.77)
       const buried = (1 - w.lift) * (0.64 * cross + 0.48 * back)
-      const ring = w.radial ? hill((Math.hypot(f, side) - 1.02 - 0.097 * w.elapsed) * 2.51) : 0
+      const ring = w.radial ? hill((Math.hypot(f, side) - 1.02 - 0.097 * stroke) * 2.51) : 0
       const energy = w.radial ? blast * ring : clamp(0.88 * front + 0.97 * flank + buried)
       const k = base + (j * section + i) * 4
       if (energy < 0.0001) {

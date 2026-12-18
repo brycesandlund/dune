@@ -26,7 +26,7 @@ vec4 ruts(vec2 p, float loose){
       float reach=1.-smoothstep(sweep.x+10.3,sweep.x+12.,s);
       float parked=(1.-smoothstep(10.3,12.,s))*sweep.z;
       float gain=smoothstep(-12.4,-10.8,s)*max(reach*sweep.y,parked);
-      float phase=s*6.2831853/SHOE_PITCH;
+      float phase=(s+FIRST_SHOE)*6.2831853/SHOE_PITCH;
       float c=cos(phase);
       float tooth=smoothstep(-.13,.97,c);
       cleat=mix(cleat,tooth,gain);

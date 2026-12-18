@@ -165,18 +165,28 @@ export function distant(person: Person, works: Works) {
     const gait = person.stride * Math.PI
     const walk = clamp(person.speed / 1.15)
     const fall = person.fall
+    const f = person.footing
+    const live = 1 - fall
     body.position.set(
       person.x,
-      person.y + (0.922 - 0.018 * walk * Math.cos(gait * 2) - 0.81 * fall) * person.scale,
+      person.y +
+        (0.922 - 0.018 * walk * Math.cos(gait * 2) - 0.81 * fall - f.sink * live) * person.scale,
       person.z,
     )
     body.rotation.set(
-      0.017 * Math.sin(time * 1.79) + (0.063 + person.running * 0.124) * walk - 1.52 * fall,
+      0.017 * Math.sin(time * 1.79) +
+        (0.063 + person.running * 0.124) * walk -
+        1.52 * fall +
+        f.pitch * live,
       person.yaw + 0.053 * walk * Math.cos(gait),
-      0.03 * walk * Math.sin(gait) + 0.5 * fall,
+      0.03 * walk * Math.sin(gait) + 0.5 * fall + f.roll * live,
     )
     groups[0].rotation.x = 0.33 * walk * Math.cos(gait)
     groups[1].rotation.x = -groups[0].rotation.x
+    for (const limb of groups) {
+      limb.rotation.x -= 0.24 * f.lean * live
+      limb.scaling.y = 1 - 0.22 * f.drop * live
+    }
   }
   return { parts: [body, ...groups], move, dispose: () => body.dispose(false, false), far: true }
 }

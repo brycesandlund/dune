@@ -158,8 +158,28 @@ export function disturbance(surface: Surface, speed: number, landing: number, dt
 // sprinter can cross the mouth. Diving strikes retain their own warning.
 const lockRange = ({ below, speed, radius }: Pick<Charge, 'below' | 'speed' | 'radius'>) =>
   below
-    ? speed * Math.min(14, 6.1 + radius * 0.05)
+    ? // Allow the approaching mound to subside (1.5 s) before the full
+      // upstroke, even on a giant. The target time stays the same.
+      speed * Math.max(Math.min(14, 6.1 + radius * 0.05), 1.5 + 2.22 * biteScale(radius))
     : 78 + radius * 3.05 + Math.max(0, radius - 100) * 1.6
+// Scale the surface stroke like a pendulum. Contact stays at t=0, so
+// the travel clock, fixed target and existing checkpoints keep their meaning.
+export function biteScale(r: number) {
+  const swing = 1.33 + 0.29 * Math.sqrt(Math.max(0, r - 8))
+  // The widest rims fold more slowly. Keep the jaw, the sinking bed and
+  // anything trapped inside on one clock, with no pause at the crest.
+  return swing * (1 + 0.1 * smooth(clamp((r - 48) / 74)))
+}
+export const bitePhase = (elapsed: number, r: number) => elapsed / biteScale(r)
+const endOfStroke = 4.35
+const lastBite = 0.93
+// A late arrival can step onto the inside of an already closing rim.
+// Fit the pull, muffling and blackout into the part of the stroke left.
+export function swallowDuration(w: Charge) {
+  const scale = biteScale(w.radius)
+  const entry = clamp(-w.remaining / (w.speed * scale), 0, lastBite)
+  return scale * (1.27 - entry)
+}
 const wakeLength = (r: number) => Math.max(110, 5 * r)
 
 // Stalking time and final charge speed are separate. Keep long sightlines
@@ -513,8 +533,10 @@ function advanceCharge(
   ) {
     w.remaining += clamp(forward - w.remaining, -travel * 0.5, travel * 0.5)
   }
+  // Once a vertical strike reaches the target, its path folds down
+  // into the bed. Never sample a rock wall on the far side of the pit.
   const probe =
-    w.below || (w.thumper && w.remaining > 0) ? clamp(w.remaining, 0, r + travel) : r + travel
+    w.below || (w.thumper && w.remaining > 0) ? Math.min(w.remaining, r + travel) : r + travel
   const ahead = ground.conditions(w.x + w.dx * probe, w.z + w.dz * probe)
   if (
     w.dive ||
@@ -539,16 +561,18 @@ function advanceCharge(
   // On a vertical strike x + dx*remaining is fixed once committed.
   // A player cannot drag the sinkhole along while escaping its radius.
   const elapsed = -w.remaining / w.speed
+  const stroke = w.below ? bitePhase(elapsed, r) : 0
   const hit = w.below
     ? elapsed >= 0 &&
-      elapsed < 1.25 &&
+      stroke < lastBite &&
       Math.hypot(p.x - w.x - w.dx * w.remaining, p.z - w.z - w.dz * w.remaining) < r * 0.96
     : w.remaining > -2 * r &&
       forward >= -0.35 * r &&
       forward <= travel + 0.08 * r &&
       Math.abs(across) < r * 0.96
   if (w.locked && !w.dive && bed && !bed.rock && bed.worm >= 0.22 && hit) return 'caught'
-  if (w.dive >= 2 || (w.below ? elapsed > 7 : w.remaining < -wakeLength(r)) || w.age > 335) return 'done'
+  if (w.dive >= 2 || (w.below ? stroke > endOfStroke : w.remaining < -wakeLength(r)) || w.age > 335)
+    return 'done'
 }
 
 const ramp = (x: number) => smooth(clamp(x))
@@ -564,17 +588,21 @@ export function breach(w: Charge, engulfed = 0) {
   const visible = (1 - ramp(w.dive / 2)) * ramp(w.age / 1.8)
   if (radial) {
     const warning = ramp((committed - 1.5) / 1.5)
-    const fade = visible * warning * (1 - ramp((elapsed - 3.2) / 3.8))
-    // One continuous arc. Cross the bed at contact, turn at +0.45 s
-    // and sink straight back down with no hold on the exposed jaw.
-    const opening = Math.sin(Math.PI * clamp((elapsed + 2.55) / 6)) ** 2
+    const stroke = bitePhase(elapsed, w.radius)
+    const fade = visible * warning * (1 - ramp((stroke - 2.15) / (endOfStroke - 2.15)))
+    // One continuous arc through the surface. The lip pulls in while
+    // the crown is still rising and stays shut through the downstroke.
+    const lift = Math.sin(Math.PI * clamp((stroke + 2.22) / 5.64)) ** 2
+    const closure = ramp((stroke - 0.08) / 1.04)
     return {
       radial,
       near,
-      lift: opening,
+      lift,
+      closure,
+      stroke,
       fade,
       elapsed,
-      impact: Math.exp(-(((elapsed + 0.65) / 0.66) ** 2)) * fade,
+      impact: Math.exp(-(((stroke + 0.11) / 0.226) ** 2)) * fade,
     }
   }
   // The head clears the crest, then slams down through the surface.
@@ -585,11 +613,11 @@ export function breach(w: Charge, engulfed = 0) {
   const fade =
     visible * (w.below ? 1 - ramp(committed / 1.5) : 1 - ramp(-w.remaining / wakeLength(w.radius)))
   const impact = w.below ? 0 : Math.exp(-(((near - 0.51) / 0.118) ** 2)) * fade * (1 - ramp(w.dive))
-  return { radial, near, lift, fade, elapsed, impact }
+  return { radial, near, lift, fade, elapsed, impact, closure: 0, stroke: elapsed }
 }
 
 export function wormView(w: Charge, ground: Ground, p: Traveller, engulfed = 0) {
-  const { lift, fade, near, impact, radial, elapsed } = breach(w, engulfed)
+  const { lift, fade, near, impact, radial, elapsed, closure, stroke } = breach(w, engulfed)
   const { dx, dz, radius: r } = w
   const x = w.x + (radial ? dx * w.remaining : 0)
   const z = w.z + (radial ? dz * w.remaining : 0)
@@ -623,10 +651,13 @@ export function wormView(w: Charge, ground: Ground, p: Traveller, engulfed = 0) 
     lift,
     fade,
     range,
+    closure,
+    stroke,
+    swallowed: radial && engulfed > 0 ? clamp(engulfed / swallowDuration(w)) : 0,
     bites:
       w.locked &&
       !w.dive &&
-      (radial ? elapsed >= -0.23 && elapsed < 1.25 : !w.below && w.remaining > -2 * r && lift > 0.65),
+      (radial ? stroke >= 0 && stroke < lastBite : !w.below && w.remaining > -2 * r && lift > 0.65),
     shake,
     speed: w.dive ? 0 : chargeSpeed(w, 1 / 60),
     height,

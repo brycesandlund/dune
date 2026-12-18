@@ -2,6 +2,8 @@ import { clamp, type Basin } from '../geography.ts'
 import { atBasin } from '../works/operation.ts'
 import type { Direction } from '../cycle.ts'
 import type { Terrain } from '../terrain.ts'
+import { Footing } from '../footing.ts'
+import type { WormView } from '../worm.ts'
 import type { Weapon } from '../arms.ts'
 
 export type Role = 'keeper' | 'artisan' | 'guide' | 'adept' | 'rider' | 'marshal' | 'scout' | 'guard'
@@ -87,6 +89,7 @@ export class Person implements Direction {
   get stepLength() {
     return (0.694 + this.running * 0.782) * this.scale
   }
+  readonly footing = new Footing()
   speed = 0
   gaze = 0
   aiming = 0
@@ -117,6 +120,29 @@ export class Person implements Direction {
   get label() {
     return this.post.id === 'watch/0' ? 'Saira' : names[this.post.role]
   }
+  // The head and chest turn forward around the hips. Shots clear a
+  // crouched survivor where the standing collider used to be.
+  target(h: number) {
+    const f = this.footing
+    const spine = Math.max(0, h - 0.946)
+    const vertical = h - f.sink * Math.min(1, h / 0.946) + spine * (Math.cos(f.pitch) - 1)
+    const forward = spine * Math.sin(f.pitch) + (h < 0.8 ? f.drop * (h < 0.4 ? -0.19 : 0.17) : 0)
+    return {
+      x: this.x + Math.sin(this.yaw) * forward * this.scale,
+      y: this.y + vertical * this.scale,
+      z: this.z + Math.cos(this.yaw) * forward * this.scale,
+    }
+  }
+  rideSand(dt: number, ground: Terrain, before: WormView[], waves: WormView[]) {
+    if (this.fall === 1 && this.footing.down) this.footing.reset()
+    this.footing.sample(ground, this, waves)
+    this.y = ground.sample(this.x, this.z) + this.footing.height - 0.031
+    if (this.hp <= 0) return
+    const stability = this.scale - 0.17 * this.running
+    const reaction = this.footing.react(dt, ground, this, before, waves, stability)
+    if (reaction === 'slip') this.speed = this.aiming = 0
+    return reaction
+  }
   update(
     dt: number,
     player: Direction,
@@ -128,7 +154,8 @@ export class Person implements Direction {
     const { post } = this
     this.orderTime = Math.max(0, this.orderTime - dt)
     if (this.orderTime <= 0) this.order = undefined
-    this.y = ground.sample(this.x, this.z) - 0.031
+    const bed = ground.sample(this.x, this.z)
+    this.y = bed + this.footing.height - 0.031
     this.hurt = Math.max(0, this.hurt - dt)
     if (this.hp <= 0) {
       this.fall = clamp(this.fall + dt * 1.45)
@@ -136,6 +163,7 @@ export class Person implements Direction {
     }
     this.stunned = Math.max(0, this.stunned - dt)
     this.cooldown = Math.max(0, this.cooldown - dt)
+    if (this.footing.down) return
     const dx = player.x - this.x,
       dz = player.z - this.z
     const distance = Math.hypot(dx, dz)
@@ -213,7 +241,7 @@ export class Person implements Direction {
       this.z += length * Math.cos(this.yaw)
       obstacles.collide(this, 0.288)
       if (
-        ground.sample(this.x, this.z) - this.y > length * 1.28 + 0.05 ||
+        ground.sample(this.x, this.z) - bed > length * 1.28 + 0.019 ||
         Math.hypot(this.x - oldX, this.z - oldZ) < length * 0.25
       ) {
         this.x = oldX

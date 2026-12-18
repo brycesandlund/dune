@@ -614,7 +614,7 @@ export class Soundscape {
 
   // The engine block transmits through the crawler. The rotors live
   // above the listener, with their own bearing, beat and approach.
-  private footfalls = new WeakMap<Person, number>()
+  private footfalls = new WeakMap<Person, { beat: number; landed: boolean }>()
   private chatter?: ReturnType<Recordings['loop']>
   settlement(people: Iterable<Person>, listener: Listener, indoor: number, night: number) {
     if (!this.ctx) return
@@ -630,21 +630,31 @@ export class Soundscape {
           dz = person.z - p.z
         const distance = Math.hypot(dx, dz, (person.y + 1.5 - p.y) * 2)
         const beat = Math.floor(person.stride)
-        const moved = beat !== (this.footfalls.get(person) ?? beat)
-        this.footfalls.set(person, beat)
-        if (moved && distance < 17 && this.stepLevel) {
+        const { landed } = person.footing
+        let previous = this.footfalls.get(person)
+        if (!previous) {
+          previous = { beat, landed }
+          this.footfalls.set(person, previous)
+        }
+        const struck = landed && !previous.landed
+        const moved = beat !== previous.beat
+        previous.beat = beat
+        previous.landed = landed
+        if ((moved || struck) && distance < 17 && this.stepLevel) {
           const role = person.post.role
           const hard = indoor > 0.5 || role === 'artisan' || role === 'marshal'
           const pan = (dx * Math.cos(r.y) - dz * Math.sin(r.y)) / Math.max(1.5, distance)
           const decay = (1 - smooth(clamp(distance / 17))) / (1 + distance * 0.32)
           const power = (person.local ? 0.31 : 0.56) + person.running * 0.24
-          this.shoe(
-            this.ctx,
-            pan * 0.91,
-            this.stepLevel * power * decay,
-            hard,
-            person.local && !hard && person.running < 0.25,
-          )
+          if (struck) this.tumble(person.footing.side, pan * 0.91, decay * 0.85)
+          else
+            this.shoe(
+              this.ctx,
+              pan * 0.91,
+              this.stepLevel * power * decay,
+              hard,
+              person.local && !hard && person.running < 0.25,
+            )
         }
         if (!person.local || distance > 77) continue
         const contribution = smooth(clamp((77 - distance) / 68))
@@ -980,8 +990,14 @@ export class Soundscape {
     } else if (k === 'order') {
       for (let n = 0; n < 2; n++) band(657, 487, 1, 0.066, 0.34, true, 0.21 * n)
     } else if (k === 'shield') {
-      band(840, 72, 3.7, 1.73, 0.875)
-      band(504, 108, 1, 0.118, 0.46, true)
+      const large = f.field && 'hull' in f.field
+      band(840, 72, 3.7, large ? 3.1 : 1.73, 0.875)
+      band(504, 108, 1, large ? 0.24 : 0.118, 0.46, true)
+      if (large) {
+        // A second, lower ring travels out through the foils.
+        band(176, 51, 1, 0.39, 1.17, true)
+        band(519, 2270, 3, 1.45, 0.62, false, 0.145)
+      }
     } else if (k === 'impact') {
       band(2760, 431, 0.72, 0.49, 0.245)
     } else if (blade) {
@@ -1024,6 +1040,15 @@ export class Soundscape {
       tone.stop(t + duration)
     }
   }
+  // Knees first, then the palms skid to a stop. Keep the impact on the
+  // foley bus without registering a stride or leaving false boot prints.
+  tumble(side: number, pan = 0, gain = 1) {
+    if (!this.ctx || !this.playing || !this.volume || !this.stepLevel) return
+    const spread = gain * (1 - Math.abs(pan)) * side
+    const level = this.stepLevel * gain
+    this.shoe(this.ctx, pan + 0.13 * spread, level * 1.28, false, false)
+    this.shoe(this.ctx, pan - 0.42 * spread, level * 1.56, false, true, 0.077)
+  }
   // Different transients for heel, breaking crust, grit and fabric.
   step(side: number, speed: number, worm: number, drum: number, stone = false, sandwalk = false) {
     if (!this.ctx || !this.playing || !this.volume || !this.stepLevel) return
@@ -1052,7 +1077,14 @@ export class Soundscape {
     }
     this.shoe(ctx, side * 0.22, gain, stone, sandwalk)
   }
-  private shoe(ctx: AudioContext, bearing: number, gain: number, stone: boolean, sandwalk: boolean) {
+  private shoe(
+    ctx: AudioContext,
+    bearing: number,
+    gain: number,
+    stone: boolean,
+    sandwalk: boolean,
+    wait = 0,
+  ) {
     if (gain < 0.0001) return
     for (const [frequency, level, delay, tail, q] of stone
       ? [
@@ -1076,7 +1108,7 @@ export class Soundscape {
             [1450, 0.115, 0.095, 0.26, 1.08],
             [235, 0.21, 0.13, 0.23, 0.88],
           ]) {
-      const t = ctx.currentTime + delay
+      const t = ctx.currentTime + delay + wait
       const s = ctx.createBufferSource(),
         b = ctx.createBiquadFilter(),
         a = ctx.createGain(),

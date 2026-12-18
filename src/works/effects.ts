@@ -4,7 +4,7 @@ import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Works } from './scene.ts'
 import { steel, rubber, Model, brass, type Paint, type V } from './model.ts'
 import { weapon } from './arms.ts'
-import { blade, weapons, type Weapon } from '../arms.ts'
+import { barrel, blade, sightAngles, weapons, type Weapon } from '../arms.ts'
 import type { Battle, Flash, Missile } from '../combat.ts'
 import type { Player } from '../player.ts'
 import { distance } from '../combat.ts'
@@ -102,11 +102,8 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
     aim.hidden = !scope
     dot.hidden = !w || blade(w)
     dot.classList.toggle('hit', battle.hitMarker > 0)
-    vignette.hidden = battle.injury === 0 && battle.fieldHit === 0
-    if (!vignette.hidden) {
-      vignette.classList.toggle('blocked', battle.fieldHit > 0)
-      vignette.style.opacity = String(clamp(Math.max(battle.injury * 1.12, battle.fieldHit * 1.58)))
-    }
+    vignette.hidden = battle.injury === 0
+    if (!vignette.hidden) vignette.style.opacity = String(clamp(battle.injury * 1.12))
     let muzzle: Vector3 | undefined
     if (w) {
       let item = hands.get(key)
@@ -134,18 +131,24 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
       const scale = Math.min(1, Math.max(0.52, camera.getEngine().getAspectRatio(camera)))
       item.position.set(
         hand * scale + shift - (cb ? 0.24 * thrust : 0),
-        -lift - lower + (cb ? 0.11 * thrust : 0),
+        -lift - lower + (cb ? 0.11 * thrust : 0.018 * kick),
         reach - kick * 0.058 + (cb ? 0.23 * thrust : 0),
       )
       item.scaling.setAll(big ? 0.82 : 1)
-      const tilt = cb ? (w === 'sword' ? 1.022 : 0.61) + thrust * 0.855 : 0.048 - kick * 0.09
-      item.rotation.set(
-        tilt + lower * 0.5,
-        -0.123 - (cb ? 0.72 * thrust : 0),
-        -0.056 + shift + (cb ? 0.114 + thrust * 0.86 : 0),
-      )
-      if (!cb) {
-        const point = new Vector3(0, big ? 0.217 : 0.092, far ? 0.28 : big ? 1 : 0.9)
+      if (cb) {
+        item.rotation.set(
+          (w === 'sword' ? 1.022 : 0.61) + thrust * 0.855 + lower * 0.5,
+          -0.123 - 0.72 * thrust,
+          0.058 + shift + thrust * 0.86,
+        )
+      } else {
+        const bore = barrel(w)
+        const flash = battle.flashes.find((f) => f.mine && f.kind === w)
+        const depth = flash ? distance(flash.from, flash.to) : weapons[w].range
+        const roll = -0.056 + shift
+        const { pitch, yaw } = sightAngles(item.position, bore.height * item.scaling.y, roll, depth)
+        item.rotation.set(pitch, yaw, roll)
+        const point = new Vector3(0, bore.height, bore.muzzle)
         muzzle = Vector3.TransformCoordinates(point, item.computeWorldMatrix(true))
       }
     }
@@ -153,8 +156,24 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
     for (const f of battle.flashes) {
       if (!['lasgun', 'maula', 'cutter'].includes(f.kind)) continue
       let beam = beams.get(f)
-      const from = f.mine && muzzle ? muzzle : f.from
-      const { to } = f
+      let from = f.from
+      if (f.mine) {
+        // When the weapon is below the scope (or mounted outboard),
+        // keep the near end of the tracer out of the optical axis.
+        const start = p.mounted ? new Vector3(1.56, -0.67, 2.6) : new Vector3(0.094, -0.204, 1.14)
+        from = muzzle ?? Vector3.TransformCoordinates(start, camera.getWorldMatrix())
+      }
+      let { to } = f
+      if (!f.mine && distance(to, camera.position) < 1.26) {
+        // The last metre of an incoming beam ends on the personal field.
+        // Otherwise the camera can see straight into its polygonal cap.
+        const f = Math.min(1, 1.32 / Math.max(0.001, distance(from, to)))
+        to = {
+          x: to.x + f * (from.x - to.x),
+          y: to.y + f * (from.y - to.y),
+          z: to.z + f * (from.z - to.z),
+        }
+      }
       const span = distance(from, to)
       if (span < 0.12) continue
       const dart = f.kind === 'maula'
@@ -176,7 +195,8 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
         Math.atan2(to.x - from.x, to.z - from.z),
         0,
       )
-      beam.scaling.set(size, size, dart ? Math.min(0.19, span) : span)
+      const width = scope && f.mine ? 0.64 * size : size
+      beam.scaling.set(width, width, dart ? Math.min(0.19, span) : span)
       needed.add(f)
     }
     for (const r of battle.rockets) {
