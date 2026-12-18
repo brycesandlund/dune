@@ -153,6 +153,28 @@ function course(ground: Ground, p: Traveller, bearing: number, distance: number,
   return ((visible + depth * 0.36) * 64) / samples
 }
 
+// Use the same closing speed for travel and the sound of the moving head.
+function chargeSpeed(w: Charge, dt: number) {
+  let velocity = w.speed
+  if (!w.locked && w.strikeAt !== undefined) {
+    const lock = lockRange(w)
+    const cruising = w.strikeAt - w.age - lock / w.speed
+    const needed = (w.remaining - lock) / Math.max(dt, cruising)
+    const surge = w.below ? 5 : 2.2
+    velocity = clamp(
+      Math.max(needed, (w.remaining - 2650) * 0.17, w.speed * (1 - clamp(cruising / surge))),
+      0.35,
+      Math.max(32, w.speed),
+    )
+  }
+  // Budget the final stretch against five minutes of active pursuit.
+  if (w.locked && w.remaining > 0 && w.age > 240) {
+    const minimum = w.remaining / Math.max(dt, 300 - w.age)
+    velocity = clamp(minimum + (w.below ? 0 : 7.2), velocity, Math.max(32, w.speed))
+  }
+  return velocity
+}
+
 export class Worm {
   readonly state: WormState
   readonly seed: number
@@ -255,25 +277,7 @@ export class Worm {
     const cruising = (w.strikeAt ?? 0) - w.age - lock / w.speed
     if (w.remaining <= lock || (w.strikeAt !== undefined && cruising <= 0)) w.locked = true
 
-    // Close on the last vibration at a variable pace. Keep up with a
-    // retreating sound source, then accelerate over the last few seconds.
-    let velocity = w.speed
-    if (!w.locked && w.strikeAt !== undefined) {
-      const needed = (w.remaining - lock) / Math.max(dt, cruising)
-      const surge = w.below ? 5 : 2.2
-      velocity = clamp(
-        Math.max(needed, (w.remaining - 2650) * 0.17, w.speed * (1 - clamp(cruising / surge))),
-        0.35,
-        Math.max(32, w.speed),
-      )
-    }
-    // A runner going directly away still has to be overtaken. Budget
-    // the final stretch against five minutes of active pursuit.
-    if (w.locked && w.remaining > 0 && w.age > 240) {
-      const minimum = w.remaining / Math.max(dt, 300 - w.age)
-      velocity = clamp(minimum + (w.below ? 0 : 7.2), velocity, Math.max(32, w.speed))
-    }
-    const travel = velocity * dt
+    const travel = chargeSpeed(w, dt) * dt
     if (w.locked && !w.below && w.remaining > 0 && Math.abs(across) < r * 1.5 && !w.dive) {
       w.remaining += clamp(forward - w.remaining, -travel * 0.5, travel * 0.5)
     }
@@ -336,7 +340,7 @@ export function breach(w: Charge, engulfed = 0) {
   }
   // The head clears the crest, then slams down through the surface.
   // A second, lower surge ploughs straight through the falling sand.
-  const rise = ramp((near - 0.022) / 0.25)
+  const rise = ramp((1 - w.remaining / lock) / 0.4)
   const sink = ramp(-w.remaining / (4 * w.radius))
   const lift = w.below ? 0 : (1 - ramp(w.dive / 1.24)) * rise * (1 - sink)
   const fade =
@@ -351,8 +355,9 @@ export function wormView(w: Charge, ground: Ground, p: Traveller, engulfed = 0) 
   const x = w.x + (radial ? dx * w.remaining : 0)
   const z = w.z + (radial ? dz * w.remaining : 0)
   const range = Math.hypot(x - p.x, z - p.z)
-  const surge = lift * (1 - ramp((near - 0.28) / 0.29))
-  const plunge = lift * ramp((near - 0.34) / 0.22) * (1 - ramp((near - 0.56) / 0.4))
+  // Keep the crown advancing above the bow wave while the lower jaw
+  // ploughs into the bed. A deep dip hides the whole head behind the ridge.
+  const surge = lift * (1 - ramp((near - 0.35) / 0.39))
   const height = radial
     ? ground.sample(x, z)
     : (2 * ground.sample(x, z) +
@@ -362,7 +367,7 @@ export function wormView(w: Charge, ground: Ground, p: Traveller, engulfed = 0) 
   const age = w.age + engulfed
   const y = radial
     ? height + r * (-1.17 + 1.37 * lift)
-    : height + r * (-1.37 + lift * 1.52 + surge * 0.83 - plunge * 0.35 + 0.038 * Math.sin(age * 2.4))
+    : height + r * (-1.37 + lift * 1.52 + surge * 0.83 + 0.038 * Math.sin(age * 2.4))
   // Distance to the rim matters more than distance to a giant's centre.
   const clearance = Math.max(0, range - r)
   const proximity = ramp(1 - clearance / 42)
@@ -380,6 +385,7 @@ export function wormView(w: Charge, ground: Ground, p: Traveller, engulfed = 0) 
     fade,
     range,
     shake,
+    speed: w.dive ? 0 : chargeSpeed(w, 1 / 60),
     height,
     impact,
     radial,

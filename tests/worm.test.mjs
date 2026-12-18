@@ -432,3 +432,44 @@ test('pressure alone can stir the ground without projecting a worm call', () => 
   assert.ok(warning.bass.every((gain) => gain === 0))
   assert.ok(warning.noise.some((gain) => gain > 0))
 })
+
+test('a charge keeps gaining weight inside the last radius and closes with a rush of air', () => {
+  const { w, p } = setup(7109, 'overlook')
+  const head = { ...wormView(w, ground, p), y: 0, x: 0, dx: 0, dz: -1, age: 50, lift: 1, fade: 1 }
+  const level = (z) => {
+    const source = wormSource({ ...head, z }, listener(0))
+    const mix = wormSound(head, 0, 0, 0, source.distance)
+    return { bass: source.gain * mix.bass[0], air: source.gain * mix.noise[3] }
+  }
+  const distant = level(1000)
+  const ridge = level(300)
+  const lip = level(head.r)
+  const contact = level(0)
+  assert.ok(ridge.bass > distant.bass * 2)
+  assert.ok(lip.bass > ridge.bass * 2)
+  assert.ok(contact.bass > lip.bass * 1.4)
+  assert.ok(contact.air / contact.bass > 2 * (ridge.air / ridge.bass))
+})
+
+test('a passing head drops in pitch and a swallowed listener stays inside the roar', () => {
+  const { w, p } = setup(7109, 'overlook')
+  const head = { ...wormView(w, ground, p), x: 90, y: 0, dx: 0, dz: -1 }
+  const at = (z, caught = 0) => wormSource({ ...head, z }, listener(0), caught)
+  assert.ok(at(210).doppler > 1)
+  assert.equal(at(0).doppler, 1)
+  assert.ok(at(-210).doppler < 1)
+  const inside = at(-210, 0.5)
+  assert.equal(inside.pan, 0)
+  assert.equal(inside.gain, 1)
+  assert.equal(inside.doppler, 1)
+  assert.equal(inside.distance, 0)
+})
+
+test('a submerged strike builds from depth even when the eye is directly above the pit', () => {
+  const { w, p } = setup(7109, 'sinkhole')
+  const head = { ...wormView(w, ground, p), radial: true, x: 0, z: 0, y: -10 }
+  const at = (elapsed) => wormSource({ ...head, elapsed }, listener(0, 0, 1.7))
+  assert.ok(at(-16).gain < at(-6).gain && at(-6).gain < at(0).gain)
+  assert.ok(at(-16).cutoff < at(0).cutoff)
+  assert.equal(at(-6).doppler, 1)
+})

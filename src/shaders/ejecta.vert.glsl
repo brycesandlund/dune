@@ -44,8 +44,13 @@ void castSand(bool grains){
   // Near the nose the throw is low and forward. Behind it sand
   // climbs the curved side, then shears off in a steeper arc.
   float nose=1.-smoothstep(.02,.42,flank);
+  // A buried head peels sand low across the bow before the full
+  // shoulder spray breaks through. Use each packet's own launch time.
+  float bow=(1.-strength)*(1.-smoothstep(.18,.63,flank));
+  strength+=.81*bow;
   float throwOut=speed*force*(2.04-1.11*layer)*(1.-.72*nose);
   float throwUp=speed*force*(.46+1.06*layer+.08*lobe)*(1.-.55*nose);
+  throwUp*=1.-.46*bow;
   float carry=speed*(1.55-2.06*flank+.11*lobe+.83*nose+.17*hit);
   if(grains){
     throwUp*=.68+.76*color.z;
@@ -53,11 +58,11 @@ void castSand(bool grains){
     carry+=speed*.67*(color.z-.5);
   }
   float x=.54+.62*flank+.08*layer+.019*broken-.59*nose;
-  float z=.64-1.95*flank+.13*layer-.13*nose;
+  float z=.64-1.95*flank+.13*layer-.13*nose+.53*bow;
   vec2 drift=across*throwOut+axis*carry;
   vec2 xz=maw.xz+r*(vent.xy+across*x+axis*z)+drift*age;
   xz.x+=wind*.44*age*age;
-  float y=eruption.x+r*(vent.z+.057+.24*flank+.039*lobe)
+  float y=eruption.x+r*(vent.z+.057+.24*flank+.039*lobe+.18*bow)
            +age*(throwUp-4.905*age);
   point=vec3(xz.x,y,xz.y);
   float d=length(point-eye);

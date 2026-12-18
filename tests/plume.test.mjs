@@ -36,6 +36,7 @@ const flat = { sample: () => 0 }
 const view = {
   age: 30,
   near: 0.72,
+  elapsed: -3,
   x: 0,
   z: 600,
   r: 75,
@@ -119,4 +120,24 @@ test('a flyover keeps the same physical charge and shadow as a view from the san
   high.update(head, trail, flat, sun, { x: 0, y: 205, z: 315 }, 1, 0.8)
   assert.deepEqual(locations(low), locations(high))
   assert.deepEqual(low.light.volume, high.light.volume)
+})
+
+test('the wake grows from a narrow distant trail into a wide wall of airborne sand', () => {
+  const plume = new Plume()
+  const sizeAt = (elapsed) => {
+    plume.update({ ...view, elapsed }, trail, flat, sun, eye, 0, 1)
+    let mass = 0,
+      spread = 0
+    for (let i = 0; i < plume.positions.length / 12; i++) {
+      const weight = plume.colors[16 * i + 3] * plume.normals[12 * i] ** 2
+      mass += weight
+      spread += weight * Math.abs(plume.positions[12 * i])
+    }
+    return { mass, width: spread / mass }
+  }
+  const far = sizeAt(-45)
+  const approaching = sizeAt(-12)
+  const close = sizeAt(-3)
+  assert.ok(far.mass > 0 && far.mass < approaching.mass && approaching.mass < close.mass)
+  assert.ok(close.width > 1.35 * far.width)
 })

@@ -22,7 +22,7 @@ float heave(vec2 q, float t){
   float bow=length(q*vec2(.61,.86))+.035*pulse;
   float crest=bow-.85-.048*sin(q.x*8.+t*1.7);
   float lip=mound(crest*(crest>0.?5.6:2.75))*smoothstep(-.67,.34,q.y);
-  surge+=lip*(.047+.029*surf+.014*sin(q.x*17.-t*4.));
+  surge+=lip*(.13-.054*surf+.025*sin(q.x*17.-t*4.));
   surge+=.043*mound((bow-1.04)*2.16)*(.5+.5*sin(22.*bow-t*4.8));
   // The lower skirt sweeps sideways behind the nose. Overlapping
   // crests break up the wake before it settles back into the dune.

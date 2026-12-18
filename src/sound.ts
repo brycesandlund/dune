@@ -205,7 +205,8 @@ export class Soundscape {
     const ctx = this.ctx!
     const weight = Math.sqrt(view.r / 75)
     const pitch = (1.28 - 0.4 * weight) * (slam ? 0.88 : 1.03)
-    const impact = view.fade * (slam ? 1 : 0.79) * (0.55 + 0.45 * weight)
+    // Cracking the surface is still hundreds of metres short of a hit.
+    const impact = view.fade * (slam ? 1 : 0.79) * (0.55 + 0.45 * weight) * (view.radial ? 1 : 0.24)
     if (impact <= 0) return
     for (const [delay, gain, bearing] of [
       [0, 1, 0],
@@ -291,7 +292,8 @@ export class Soundscape {
       // partials keep the breach audible on small speakers.
       this.bellow = ctx.createOscillator()
       const partials = new Float32Array([
-        0, 0.32, 0.55, 0.56, 0.31, 0.42, 0.17, 0.06, 0.25, 0.07, 0.04, 0.02,
+        0, 0.32, 0.55, 0.56, 0.31, 0.42, 0.17, 0.06, 0.36, 0.28, 0.15, 0.03, 0.26, 0.11, 0.04, 0.08,
+        0.13,
       ])
       this.bellow.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(partials.length), partials))
       this.throat = ctx.createBiquadFilter()
@@ -311,7 +313,8 @@ export class Soundscape {
         this.rumble.push({ osc, amp })
       }
     }
-    const source = view && wormSource(view, listener)
+    const source = view && wormSource(view, listener, engulfed)
+    const doppler = source?.doppler ?? 1
     this.wormBus.gain.setTargetAtTime(source?.gain ?? (active ? 1 : 0), t, 0.033)
     this.wormPan.pan.setTargetAtTime(source?.pan ?? 0, t, 0.025)
     this.wormFilter.frequency.setTargetAtTime(source?.cutoff ?? 1600, t, 0.04)
@@ -337,17 +340,21 @@ export class Soundscape {
       moan,
     } = wormSound(view, warning, engulfed, t, source?.distance)
     this.windBus.gain.setTargetAtTime(windGain, t, active ? 0.16 : 0.55)
-    this.bellow.frequency.setTargetAtTime(call, t, 0.03)
-    this.throat.frequency.setTargetAtTime((170 + 140 * crack + 86 * lift + 40 * pulse) * pitch, t, 0.04)
+    this.bellow.frequency.setTargetAtTime(call * doppler, t, 0.03)
+    this.throat.frequency.setTargetAtTime(
+      (170 + 140 * crack + 86 * lift + 40 * pulse + 123 * moan) * pitch,
+      t,
+      0.04,
+    )
     this.voice.gain.setTargetAtTime(voice, t, 0.035)
     const frequencies = [
       65,
       148,
-      415 + 166 * pulse,
-      1870,
+      (415 + 166 * pulse) * doppler,
+      1870 * doppler,
       39,
       225 + 95 * pulse,
-      3280,
+      3280 * doppler,
       91 - 26 * moan,
       117,
       137 + 56 * pulse,

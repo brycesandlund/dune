@@ -168,6 +168,11 @@ export class Plume {
       const u = ((burst ? burst.phase + 0.041 * a : phase) + age / life) % 1
       const seconds = u * life
       const emitted = (age - seconds) / scale
+      // A deep runner vents a narrow seam of sand above its back. As
+      // it drives up to breach, the shoulders throw a much wider load.
+      // Evaluate at launch so suspended dust never grows with the head.
+      const lead = Math.max(0, seconds - view.elapsed)
+      const thrust = 1 / (1 + (lead / (5 + 3 * scale)) ** 2)
       const sample = seconds / wakeInterval,
         k = 4 * Math.floor(sample),
         f = sample - Math.floor(sample)
@@ -194,10 +199,10 @@ export class Plume {
         const roll =
           (0.55 + 0.45 * Math.sin(span * 14 + side * 2.1 + emitted * 4)) * (0.66 + 0.34 * power)
         lateral = side * (span * 1.14 + u * (0.06 + 0.33 * b))
-        forward = 0.2 + 0.86 * d - 0.21 * span + u * (0.14 + 0.54 * b)
-        alt = 0.018 + lift * (0.026 + 0.15 * b * roll)
+        forward = 0.2 + 0.86 * d - 0.21 * span + u * (0.14 + 0.54 * b + 0.25 * advance)
+        alt = 0.018 + lift * (0.026 + (0.15 + 0.095 * advance) * b * roll)
         p.size = (0.045 + 0.094 * c) * (0.58 + 0.72 * u)
-        p.opacity = view.lift * (0.25 + 0.93 * roll) * (1 - ramp((view.near - 0.89) / 0.08))
+        p.opacity = view.lift * (0.25 + 0.93 * roll) * (1 - ramp((view.near - 0.96) / 0.04))
         p.stretch = 0.62 + 0.52 * b
       } else if (burst) {
         // Clusters of heavier sand break through the advancing crust.
@@ -248,8 +253,19 @@ export class Plume {
         p.opacity = 0.11 + 0.65 * power
         p.stretch = 0.91 + 0.69 * c
       }
+      const spread = 0.52 + 0.64 * thrust
+      if (!spray) {
+        lateral *= spread
+        alt *= (high ? 0.49 : 0.42) + 0.72 * thrust
+        p.size *= 0.62 + 0.46 * thrust
+        p.opacity *= 0.59 + 0.57 * thrust
+      }
       const carried = spray ? 0.35 : burst ? 0.73 : low ? 0.48 : 1
-      p.x = sx * carried - dz * lateral + dx * forward + drift * u * u * (high ? 4.4 : low ? 0.17 : 0.51)
+      p.x =
+        sx * carried -
+        dz * lateral +
+        dx * forward +
+        drift * u * u * (high ? 4.4 * spread : low ? 0.17 : 0.51)
       p.z = sz * carried + dx * lateral + dz * forward
       const floor = ground.sample(x + r * p.x, z + r * p.z)
       const local = (floor - height) / r
@@ -265,6 +281,10 @@ export class Plume {
         p.y += 0.068 * clamp(1 - ((bow - 0.85) * 3.1) ** 2) ** 2 + 0.08 * span ** 3
       } else if (!high) {
         p.y += (0.57 * (1 - view.lift) * swell * swell + 0.052) * (1 - u * u)
+        // While buried, vent over the shoulders and expose the rising
+        // dune at the nose. Keep the heavier spray close to the bed.
+        const nose = ramp((along + 0.23) / 0.84) * ramp((1.22 - Math.abs(cross)) / 0.73)
+        p.opacity *= 1 - (1 - view.lift) * nose * (low ? 0.7 : 0.93)
         const center = ramp((1.31 - Math.abs(cross)) / 0.87)
         p.opacity *= 1 - view.lift * (low ? 0.71 - 0.19 * advance : 0.78) * center
         p.opacity *= 1 + breach * (low ? 0.59 : 0.16)
