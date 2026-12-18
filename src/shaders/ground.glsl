@@ -1,5 +1,6 @@
 varying vec3 slope;
 varying vec3 upheaval;
+varying float horizonMargin;
 uniform sampler2D lightMap;
 uniform vec3 stationPoint;
 // The crest cuts the directional beam, and occludes diffuse sky at its base.
@@ -192,16 +193,12 @@ void main(){
   col=mix(haze,surfaceLight(col),exp(-optical));
   // Fade to the same sky gradient and cloud layer as the background.
   // A constant horizon colour leaves bright cutouts above the skyline.
-  // The streamed square has extra reach on the diagonals. Use the
-  // intersection of the two limits used by coverage() in stream.ts.
-  vec2 offset=abs(point.xz-eye.xz);
-  float margin=min(HORIZON-max(offset.x,offset.y),CORNER_HORIZON-length(offset));
-  float edge=1.-smoothstep(0.,135.,margin);
+  float edge=1.-smoothstep(0.,135.,horizonMargin);
   if(edge>0.){
     float y=max(0.,rd.y);
     float d=distance(rd,solar);
     vec3 sky=skyGradient(haze,y,day,horizonWeight(y,day),d);
-    col=mix(col,sky+skyVeil(rd,y,d),edge);
+    col=mix(col,(sky+skyVeil(rd,y,d))*distantDustShade(rd),edge);
   }
   // Light falls off sharply down the throat, including any displaced
   // sand still falling across the back wall.

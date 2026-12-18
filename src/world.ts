@@ -154,7 +154,7 @@ export async function createWorld(
     ]
     const fragment = land
       ? visibility + walkerSrc + waves + sandSrc + dustLight + groundSrc
-      : moons + skySrc
+      : moons + dustLight + skySrc
     const vertexSource = land
       ? surface
       : `
@@ -182,8 +182,9 @@ export async function createWorld(
           'worldViewProjection',
           'eye',
           ...daylight,
+          ...wormUniforms,
           ...(land
-            ? ['heat', 'stationPoint', ...wormUniforms]
+            ? ['heat', 'stationPoint']
             : ['moonA', 'moonB', 'pole', 'west', 'sidereal', 'skyTime']),
           'screenSize',
           'wind',
@@ -191,7 +192,9 @@ export async function createWorld(
           ...(print ? ['trailTime'] : []),
           ...(land ? shadowUniforms : []),
         ],
-        samplers: land ? ['grain', 'lightMap', 'shadows', 'oldShadows', 'dustField'] : ['grain'],
+        samplers: land
+          ? ['grain', 'lightMap', 'shadows', 'oldShadows', 'dustField']
+          : ['grain', 'dustField'],
       },
     )
     mat.backFaceCulling = false
@@ -251,7 +254,7 @@ export async function createWorld(
   const sand = shader('sand', 'terrain')
   const ripples = shader('wind ripples', 'detail')
   const prints = shader('boot tracks', 'prints')
-  const worms = wormRenderer(scene, grain, [sand, ripples, prints], dust, terrain)
+  const worms = wormRenderer(scene, grain, [sand, ripples, prints, air], dust, terrain)
   const tracks = new Tracks(scene, terrain, prints, ripples)
   const post = new ShaderMaterial(
     'survey kit',

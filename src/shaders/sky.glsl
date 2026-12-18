@@ -69,6 +69,7 @@ void main(){
   col=satellite(col,rd,moonA,.099,false,pixel,e);
   col=satellite(col,rd,moonB,.052,true,pixel,e);
   col+=skyVeil(rd,y,d);
+  col*=distantDustShade(rd);
   float disc=(1.-smoothstep(.031,.033,d))*smoothstep(-pixel,pixel,rd.y);
   col=mix(col,vec3(2.,1.9,1.6),disc);
   gl_FragColor=vec4(finish(col),1.);

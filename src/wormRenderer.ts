@@ -29,7 +29,7 @@ export const wormUniforms = ['maw', 'course', 'eruption']
 export function wormRenderer(
   scene: Scene,
   grain: RawTexture,
-  land: ShaderMaterial[],
+  scenery: ShaderMaterial[],
   drift: ShaderMaterial,
   terrain: Terrain,
 ) {
@@ -109,7 +109,7 @@ export function wormRenderer(
     Texture.BILINEAR_SAMPLINGMODE,
   )
   field.wrapU = field.wrapV = field.wrapR = Texture.CLAMP_ADDRESSMODE
-  const all = [...materials, ...land]
+  const all = [...materials, ...scenery]
   for (const mat of all) mat.setTexture('dustField', field)
   all.push(drift)
   let active: boolean | undefined

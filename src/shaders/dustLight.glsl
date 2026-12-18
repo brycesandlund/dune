@@ -24,6 +24,23 @@ float dustShade(vec3 pos){
   return (1.-exp(-.84*dustDepth(v)))*fade;
 }
 
+// From a high ridge the plume can be seen kilometres beyond the last
+// detailed dune. Continue its shadow onto the hazy bed at the launch
+// elevation. Both passes must agree where the last tiles meet the sky.
+float distantDustShade(vec3 rd){
+  if(eruption.y<=0. || eruption.z>.5 || rd.y>=-.001)return 1.;
+  float d=(eye.y-eruption.x)/(-rd.y);
+  if(d<720.)return 1.;
+  vec3 bed=eye+rd*d;
+  float radius=length(bed.xz-maw.xz)/maw.w;
+  if(radius>=4.)return 1.;
+  float edge=1.-smoothstep(1.5,4.,radius);
+  float contact=1.-smoothstep(.1,1.65,radius);
+  float shadow=.38*dustShade(bed)+.24*contact*eruption.y;
+  float visibility=smoothstep(.005,.06,-rd.y)*smoothstep(720.,1020.,d)*exp(-.00056*d);
+  return 1.-shadow*visibility*edge;
+}
+
 // Match the bend of the body in leviathan.vert. Keep displaced sand and
 // airborne dust out of the throat without cutting a hole through the wake.
 float throatMask(vec3 pos){

@@ -49,6 +49,9 @@ void disturb(inout vec3 p,inout vec3 n){
   if(vertical ? length(q)>2. : (abs(q.x)>3.6||q.y>1.8||q.y< -5.3))return;
   float rock=texture2D(lightMap,(p.xz-center)/grid.x+.5).b;
   float strength=eruption.y*(1.-smoothstep(.0,.12,rock));
+  // Don't raise a sky-coloured wall through the distant dust. Bring
+  // back the whole wave, including its normals, inside the visible bed.
+  strength*=smoothstep(40.,230.,horizonMargin);
   float t=course.z*sqrt(19./maw.w);
   // Break the crest apart with world-anchored patches. The disturbance
   // travels through the sand, leaving the large dune profile in place.

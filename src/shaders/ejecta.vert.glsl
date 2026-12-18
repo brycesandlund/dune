@@ -67,6 +67,9 @@ void castSand(bool grains){
   point=vec3(xz.x,y,xz.y);
   float d=length(point-eye);
   float opacity=eruption.y*strength*smoothstep(.01,.095,u)*(1.-smoothstep(.53,1.,u));
+  // The low bow has sand in flight before the jaw rises. Reveal the
+  // base first and let the airborne end of each sheet follow it up.
+  opacity*=smoothstep(.12*u,.26+.24*u,course.w);
   opacity*=smoothstep(.0,.068,flank)*(1.-smoothstep(.68,1.,flank));
   if(veil){
     // Fine material is arrested by the air and hangs over the heavier
@@ -128,7 +131,7 @@ void placeSand(){
   float seed=position.z;
   float side=color.x<.5?-1.:1.;
   if(color.w>3.5){
-    if(surf<.01){
+    if(surf<=0.){
       gl_Position=vec4(2.,2.,2.,1.);
       return;
     }

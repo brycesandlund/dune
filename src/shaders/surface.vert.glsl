@@ -6,6 +6,7 @@ uniform float clockTime;
 uniform float heat;
 varying vec3 point;
 varying vec3 slope;
+varying float horizonMargin;
 #ifdef INSTANCES
 attribute vec4 world0;
 attribute vec4 world1;
@@ -71,6 +72,10 @@ void main(){
     point.y+=amplitude*profile(crests(r))*r.density*coverage*detail;
   }
 #endif
+  // Use the same rounded streaming boundary for relief and shading.
+  // Points outside it still write depth, even when shaded as sky.
+  vec2 offset=abs(point.xz-eye.xz);
+  horizonMargin=min(HORIZON-max(offset.x,offset.y),CORNER_HORIZON-length(offset));
   disturb(point,slope);
 #ifdef INSTANCES
   // A subdivided ripple edge borders a single straight edge on the
