@@ -6,6 +6,7 @@ uniform vec3 solar;
 uniform vec3 skyLight; // night adaptation, moonlight, directional visibility
 uniform float clockTime;
 uniform float wind;
+uniform vec4 sandstorm; // front z, width, simulation seconds, height
 uniform vec2 screenSize;
 uniform sampler2D grain;
 varying vec3 point;
@@ -70,6 +71,9 @@ float nightSkyFill(vec3 n){
   return dark*sat(.45+.46*n.y+.51*dot(n.xz,solar.xz));
 }
 vec3 surfaceLight(vec3 col){
+  float depth=point.z-sandstorm.x;
+  float shade=smoothstep(-2150.,-92.,depth)*(1.-smoothstep(sandstorm.y-120.,sandstorm.y+460.,depth));
+  col*=mix(vec3(1.),vec3(.55,.58,.656),shade*(1.-skyLight.x));
   float lum=dot(col,vec3(.3,.56,.14));
   vec3 dusk=mix(vec3(.55,.50,.66),vec3(1.),smoothstep(-.12,.06,solar.y));
   vec3 silver=vec3(.73,.811,.957)*(.052+lum*(.26+.31*min(1.,skyLight.y)));
@@ -87,78 +91,150 @@ vec3 desertGrade(vec3 col){
   vec3 high=max(tone-.82,vec3(0.));
   return tone-high*high/(.24+high);
 }
-// World-space depth along a travelling bank of airborne sand. Keep the
-// entry point fixed in the world so near objects can cut through the veil.
-uniform vec4 sandstorm; // front z, width, seconds, strength
-float billow(vec2 p){
-  vec2 cell=floor(p), f=fract(p);
-  return skyNoise(cell+f*f*(3.-2.*f));
+// A turbulent front spans X. Flow, density and illumination use world
+// metres relative to the advancing edge. Only optical path depends on eye.
+float stormWind(float z){
+  float depth=z-sandstorm.x;
+  return smoothstep(-260.,0.,min(depth,sandstorm.y-depth));
+}
+vec3 eddies(vec2 q){
+  vec2 f=fract(q);
+  vec2 uv=floor(q)+f*f*(3.-2.*f);
+  return textureLod(grain,(uv+.5)/512.,0.).rgb;
+}
+// A broad, high deck of suspended fines shades the lit side of the
+// advancing wall. Altitude of this layer stays fixed as the camera flies.
+vec3 dustCanopy(vec3 col,vec3 rd,float farT){
+  if(rd.y<=.04)return col;
+  float t=(1100.-eye.y)/rd.y;
+  if(t<0.||t>farT)return col;
+  vec2 p=eye.xz+t*rd.xz;
+  p.y-=sandstorm.x;
+  float cover=smoothstep(-1050.,360.,p.y)*(1.-smoothstep(sandstorm.y,sandstorm.y+780.,p.y));
+  if(cover<=0.)return col;
+  vec2 uv=p*vec2(.0017,.0021)-sandstorm.z*vec2(.005,.019);
+  vec3 a=eddies(uv);
+  vec2 shift=uv+.72*a.gb;
+  float rain=.54*a.r+.27*skyNoise(shift*3.4)+.13*skyNoise(shift*9.2)+.06*skyNoise(shift*22.6);
+  float grey=.22+.38*rain;
+  vec3 ceiling=mix(vec3(.98,.98,1.04)*grey,vec3(.03,.042,.065)*(.54+rain),skyLight.x);
+  return mix(col,ceiling,cover*.95*(1.-smoothstep(2830.,3400.,t)));
 }
 vec3 stormLight(vec3 col, vec3 rd, float farT){
+  col=dustCanopy(col,rd,farT);
   float depth=eye.z-sandstorm.x;
   float width=sandstorm.y;
   float clock=sandstorm.z;
-  float slope=abs(rd.z)<.0001?.0001:rd.z;
-  vec2 limits=(vec2(-105.,width+110.)-depth)/slope;
+  float slope=abs(rd.z)<.00001?.00001:rd.z;
+  vec2 limits=(vec2(-230.,width+138.)-depth)/slope;
   float start=max(0.,min(limits.x,limits.y));
   float end=min(farT,max(limits.x,limits.y));
   if(start>=end)return col;
-
-  // March from the near boundary with short steps by the viewer. The
-  // folded leading edge rolls up, then sheds smaller curls into the wake.
   float through=1.;
   vec3 light=vec3(0.);
-  float toward=sat(dot(rd,sun));
-  float glow=pow(toward,6.)*skyLight.z;
+  float glow=pow(sat(dot(rd,sun)),6.)*skyLight.z;
   vec3 haze=air(rd);
   float t=start;
-  float stride=1.6+min(24.,start*.05);
-  for(int i=0;i<16;i++){
+  // Spend the shortest steps where the extinction distance is only
+  // a few metres. The mist at either edge is orders of magnitude thinner.
+  float edge=min(depth,width-depth);
+  float thin=1.-smoothstep(-152.,2.,edge);
+  float stride=min(1.31+start*.28+thin*17.,26.);
+  float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  for(int i=0;i<24;i++){
     float stepLen=min(stride,end-t);
-    float d=t+stepLen*.5;
+    float d=t+stepLen*(.5+mix(.13,.56,smoothstep(1.,19.,stepLen))*(jitter-.5));
     vec3 p=eye+rd*d;
-    if(rd.y>0. && p.y>440.)break;
+    if(rd.y>0. && p.y>sandstorm.w+232.)break;
     float deep=depth+rd.z*d;
-    vec2 field=vec2(p.x-.19*deep,p.y-.12*deep);
-    vec2 uv=field*vec2(.008,.009)-clock*vec2(.012,.028);
-    float mass=billow(uv);
-    uv+=vec2(.56,-.47)*(mass-.5);
-    float roll=billow(uv*2.32+clock*vec2(.035,-.052));
-    float curl=billow(uv*5.78+roll*.86-clock*vec2(.063,.039));
-    float fleck=skyNoise(uv*16.7+curl*1.6-clock*.12);
-    float billows=.49*mass+.28*roll+.15*curl+.08*fleck;
-    float height=p.y-226.-(billows-.5)*257.-102.*(billow(vec2(p.x*.005,clock*.035))-.5);
-    float lead=deep-.0022*max(0.,p.y-30.)*max(0.,p.y-30.)+158.*(billows-.5);
-    float tail=width-deep+112.*(roll-.5);
-    float layer=smoothstep(-37.,65.,lead)*smoothstep(-65.,260.,tail)*(1.-smoothstep(-122.,42.,height));
-    // Fine dust shreds across the sightline faster than the rolling wall.
-    float close=1.-smoothstep(12.,55.,d);
-    vec2 stream=p.xy+vec2(.38,-.16)*deep;
-    float wisp=skyNoise(stream*vec2(.21,.95)+vec2(.45,-.21)*clock+roll);
-    float grit=skyNoise(stream*vec2(.75,4.1)-clock*vec2(-1.,2.)+wisp);
-    float sigma=layer*layer*(.16+.22*billows)*(.66+.68*wisp);
-    float scatter=1.-exp(-sigma*stepLen);
-    float rim=smoothstep(-152.,10.,height);
-    float lightSide=smoothstep(-38.,18.,lead-37.*(curl-.5));
-    float bright=.115+.41*billows+.2*roll+.102*curl+.26*rim+.05*fleck;
-    bright+=.15*(.5-lightSide)+close*(.125*(wisp-.5)+.05*(grit-.5));
-    bright+=.21*glow+.055*sat(rd.y+.35);
-    bright*=.8+.2*skyLight.z;
-    vec3 dust=vec3(1.,.666,.379)*bright;
-    dust=mix(dust,haze,.13+.12*rim+.12*glow);
-    dust=mix(dust,haze*(.45+.76*bright),skyLight.x);
-    dust=mix(dust,haze,1.-exp(-.00045*d)*(1.-smoothstep(1500.,3100.,d)));
-    light+=dust*through*scatter;
-    through*=1.-scatter;
+    // Flow and breakup remain visible in the opaque interior, where
+    // neither the leading edge nor the cloud roof can affect the ray.
+    float inside=smoothstep(220.,310.,deep)*smoothstep(445.,525.,width-deep)
+                *(1.-smoothstep(.47,.55,p.y/sandstorm.w));
+    float layer=1., core=1., fold=0., brightness=.27, tint=.5;
+    if(inside<1.){
+      // Slow rolling lip over the denser, faster outflow. Keep a single
+      // connected crest, independent of the eddies colouring its face.
+      float h=max(0.,p.y)/sandstorm.w;
+      vec2 belt=vec2(p.x-.21*deep,deep+clock*2.);
+      vec3 cell=eddies(belt*vec2(.00195,.0013)-vec2(.005*clock,0.));
+      vec2 uv=vec2(p.x-.31*deep,p.y-.11*deep)*vec2(.0048,.00325)-clock*vec2(.011,.024);
+      vec3 roll=eddies(uv+cell.rg*.64);
+      vec2 curl=uv+1.16*(roll.gb-.5);
+      vec3 wave=eddies(curl*vec2(2.8,2.)-vec2(.045,.04)*clock+deep*.0016);
+      vec2 strand=curl*vec2(8.7,6.3)+wave.rg*.97-clock*vec2(.17,.086);
+      vec3 filament=eddies(strand);
+      fold=.51*(roll.r-.5)+.32*(wave.b-.5)+.17*(filament.x-.5);
+      float roof=sandstorm.w+161.*(cell.g-.5)+99.*(roll.g-.5)+84.*fold+18.*(wave.g-.5);
+      float top=p.y-roof;
+      // The nose curls out over the flanks. Finer sand fans out near the bed.
+      float rim=smoothstep(.71,1.09,h);
+      float base=1.-smoothstep(.035,.26,h);
+      float lead=deep-49.*h-98.*rim+28.*base+73.*(cell.r-.5)+116.*fold;
+      vec2 curtain=vec2(p.x-.25*deep+.08*p.y, p.y-clock*7.);
+      vec2 front=curtain*vec2(.012,.007)+wave.gb*.69-clock*vec2(.037,.012);
+      float scud=skyNoise(front);
+      // Nested folds are lifted off the rolling shelf, thinning to dust.
+      vec3 fray=eddies(front*3.4+filament.yz*.61-.013*deep-clock*vec2(.16,.091));
+      float breakup=skyNoise(strand*4.7+fray.yz+clock*vec2(.247,-.67));
+      float tufts=.67*(fray.b-.5)+.33*(breakup-.5);
+      // The outflow undercuts the wall. Protruding lobes roll over the
+      // ground well before the faster grains reach the observer.
+      float toe=smoothstep(-129.,54.,deep+89.*(wave.g-.5)+77.*fold+34.*tufts);
+      toe*=1.-smoothstep(.035,.282+.143*(scud-.5)+.074*tufts,h);
+      float overrun=smoothstep(-222.,-28.,deep+45.*(scud-.5)+45.*fold);
+      overrun*=1.-smoothstep(.013,.134+.1*(wave.g-.5),h);
+      overrun*=smoothstep(-230.,-177.,deep)*(1.-smoothstep(-35.,69.,deep));
+      float tail=width-deep+98.*(wave.r-.5);
+      layer=smoothstep(-46.,72.,lead+32.*tufts)*smoothstep(-85.,315.,tail)*(1.-smoothstep(-112.,51.,top));
+      layer=max(layer,(toe*.31+overrun*.138)*smoothstep(0.,305.,tail));
+      core=smoothstep(-2.,100.,lead)*smoothstep(12.,420.,tail);
+      // Most light reaches the curled upper shelf. The opaque base and
+      // downwind side sit in the shadow of the entire column.
+      float high=smoothstep(.08,1.,h);
+      float occlusion=smoothstep(-38.,90.,lead);
+      float side=mix(cell.b,1.-cell.b,sun.x*.5+.5);
+      brightness=.25+.21*high+.031*rim-.035*base+.105*(side-.5);
+      brightness+= .245*fold+.085*(roll.g-.5)+.059*(wave.g-.5)-.09*occlusion+.034*glow;
+      brightness+=(.172-.112*high)*(scud-.5)+.072*toe+.065*overrun;
+      brightness+=.059*tufts+.047*(filament.g-.5)+.025*(fray.r-.5);
+      tint=mix(roll.g,.5,inside);
+      fold*=1.-inside;
+      brightness=mix(brightness,.27,inside);
+    }
+    if(layer>0.){
+      // Dense gusts cross the main body at an angle to the outflow.
+      // Resolve the fine streamers only over their visible range.
+      vec2 flow=vec2(p.x+.26*deep-7.2*clock,p.y+.047*deep);
+      vec3 gust=eddies(flow*vec2(.053,.141)+vec2(.031*deep,-.15*clock));
+      float stream=0.;
+      if(d<96.){
+        vec2 sheet=flow*vec2(.33,2.15)+1.46*gust.rg+vec2(.19*deep,-clock*.41);
+        float streak=skyNoise(sheet);
+        float grit=skyNoise(sheet*vec2(3.75,5.3)+.17*deep+.59*streak);
+        stream=(1.-smoothstep(9.,96.,d))*(streak-.5+.63*(grit-.5));
+      }
+      float pulse=gust.b-.5;
+      float sigma=layer*layer*(.255+.095*fold)*max(.15,1.+1.36*pulse+.66*stream);
+      float scatter=1.-exp(-sigma*stepLen*(1.-smoothstep(2610.,3380.,d)));
+      vec3 dust=vec3(1.34,.833,.612)*max(.06,brightness);
+      dust=mix(dust,vec3(.56,.247,.094)*(.84+.29*tint),core);
+      dust*=max(.21,1.+(.115+.59*core)*pulse+(.65+.26*core)*stream);
+      dust=mix(dust,haze*(.30+.92*brightness+.165*stream+.093*pulse),skyLight.x);
+      float aerial=exp(-.00018*d)*(1.-smoothstep(2080.,3340.,d));
+      light+=mix(haze,dust,aerial)*through*scatter;
+      through*=1.-scatter;
+    }
     t+=stepLen;
-    if(through<.005 || t>=end)break;
-    stride=min(stride*1.63,44.+d*.028);
+    if(through<.009 || t>=end)break;
+    float stepDepth=24.+16.*smoothstep(width-600.,width,deep);
+    stride=min(stride*2.18,stepDepth/max(.6,abs(slope))+.009*d);
   }
   return light+col*through;
 }
-
 vec3 finishAt(vec3 col,float d){
-  if(sandstorm.w>0.)col=mix(col,stormLight(col,normalize(point-eye),d),sandstorm.w);
+  float depth=eye.z-sandstorm.x;
+  if(depth+d> -230. && depth-d<sandstorm.y+140.)col=stormLight(col,normalize(point-eye),d);
   vec2 uv=gl_FragCoord.xy/screenSize-.5;
   col *= 1.035-.42*dot(uv,uv);
   return mix(desertGrade(col),col,skyLight.x)+(randomPixel(gl_FragCoord.xy)-.5)*mix(.023,.009,skyLight.x);

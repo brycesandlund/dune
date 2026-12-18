@@ -91,22 +91,8 @@
     </div>
     <button id="collect" hidden></button>
     <div id="scope" aria-label="Field scope" hidden>
-      <div id="glass">
-        <svg viewBox="0 0 600 600" fill="none" stroke="currentColor" aria-hidden="true">
-          <circle cx="300" cy="300" r="290" opacity=".55" />
-          <circle cx="300" cy="300" r="284" stroke-width="5" stroke-dasharray="1 11.39" opacity=".72" />
-          <g id="scaleHalf">
-            <path d="M40 300H276M100 295v10M140 295v10M180 290v20M220 295v10M260 295v10" />
-            <path d="M65 300h31" stroke-width="3" />
-          </g>
-          <use href="#scaleHalf" transform="rotate(180 300 300)" />
-          <path d="M300 320v60m-8-38h16m-19 19h22m-25 19h28M300 257v22" />
-          <circle cx="300" cy="300" r="2" fill="currentColor" stroke="none" />
-          <path d="M276 100h48M300 95v10M275 470h50" opacity=".7" />
-        </svg>
-        <span id="scopeHeading"></span>
-        <span id="magnification"></span>
-      </div>
+      <div id="glass" aria-hidden="true"></div>
+      <span id="magnification" class="mono"></span>
     </div>
     <div id="tuning" hidden>
       <div class="mono">Thumper</div>
@@ -279,6 +265,8 @@
           <dd>E</dd>
           <dt>Raise / lower scope</dt>
           <dd>Q</dd>
+          <dt>Zoom (2×, 4×, 8×)</dt>
+          <dd>Scroll / PgUp / PgDn</dd>
           <dt>Set / cancel thumper</dt>
           <dd>T</dd>
           <dt>Plant on deep sand</dt>

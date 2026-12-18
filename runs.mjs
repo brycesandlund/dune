@@ -52,8 +52,7 @@ export function runStore(path) {
           seq <= run.seq ||
           run.water === 0 ||
           run.swallowed ||
-          (change.worm !== undefined && !validWorm(change.worm)) ||
-          (change.worm?.charge?.thumper && !equipment(run.found).thumper) ||
+          (change.worm !== undefined && !validWorm(change.worm, equipment(run.found).thumper)) ||
           (change.swallowed !== undefined && typeof change.swallowed !== 'boolean') ||
           ![x, z, yaw, pitch, time, water].every(Number.isFinite) ||
           Math.abs(x) > 1e6 ||

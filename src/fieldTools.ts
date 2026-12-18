@@ -3,6 +3,7 @@ import { northRotation } from './paracompass.ts'
 import type { Equipment } from './sites.ts'
 
 const diameters = [24, 40, 60, 80, 100, 125, 150, 180, 220, 260, 300, 350, 400, 450]
+export const powers = [2, 4, 8] as const
 const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
 export function bearingLabel(yaw: number) {
   const angle = ((Math.round(((yaw + northRotation) * 180) / Math.PI) % 360) + 360) % 360
@@ -20,18 +21,22 @@ export function fieldTools(
   const el = (id: string) => document.getElementById(id)!
   const scope = el('scope'),
     tuning = el('tuning')
-  const heading = el('scopeHeading'),
-    zoomLabel = el('magnification'),
+  const zoomLabel = el('magnification'),
     bearing = el('bearing')
-  let power = 4,
+  let power = 0,
     size = 4,
     wheel = 0
   let mode: 'scope' | 'thumper' | undefined
   if (touch) el('tuneGuide').textContent = 'Look to aim · Adjust size with − / +'
+  function showPower() {
+    zoomLabel.textContent = powers[power] + '×'
+    zoomLabel.animate([{ opacity: 1 }, { opacity: 1, offset: 0.62 }, { opacity: 0 }], { duration: 1650 })
+  }
   function select(next?: typeof mode) {
     mode = next === mode ? undefined : next
     wheel = 0
     scope.hidden = mode !== 'scope'
+    if (!scope.hidden) showPower()
     tuning.hidden = mode !== 'thumper'
     el('less').hidden = el('more').hidden = !mode
     el('plant').hidden = tuning.hidden
@@ -40,7 +45,10 @@ export function fieldTools(
   }
   function adjust(step: number) {
     if (mode === 'thumper') size = clamp(size + step, 0, diameters.length - 1)
-    else power = clamp(power + step, 2, 12)
+    else if (mode === 'scope') {
+      power = clamp(power + step, 0, powers.length - 1)
+      showPower()
+    }
   }
   function key(code: string) {
     if (code === 'KeyQ' && equipment().scope) select('scope')
@@ -61,7 +69,7 @@ export function fieldTools(
     close: () => select(),
     key,
     get zoom() {
-      return mode === 'scope' ? power : 1
+      return mode === 'scope' ? powers[power] : 1
     },
     scroll(delta: number, unit: number) {
       if (!mode) return false
@@ -83,12 +91,8 @@ export function fieldTools(
         select()
         return
       }
-      const label = bearingLabel(yaw)
-      if (mode === 'scope') {
-        if (heading.textContent !== label) heading.textContent = label
-        const zoom = power + '×'
-        if (zoomLabel.textContent !== zoom) zoomLabel.textContent = zoom
-      } else {
+      if (mode === 'thumper') {
+        const label = bearingLabel(yaw)
         if (bearing.textContent !== label) bearing.textContent = label
         const diameter = 'Ø ' + diameters[size] + ' m'
         if (el('diameter').textContent !== diameter) el('diameter').textContent = diameter

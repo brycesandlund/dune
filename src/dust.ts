@@ -47,7 +47,10 @@ export function drift(scene: Scene) {
     normals: number[] = [],
     uvs: number[] = [],
     ix: number[] = []
-  for (let i = 0; i < 1750; i++) {
+  // A second population is carried by the passing storm.
+  const ambient = 1750,
+    driven = 13800
+  for (let i = 0; i < ambient + driven; i++) {
     const k = i * 4,
       x = random(),
       y = random(),
@@ -56,7 +59,7 @@ export function drift(scene: Scene) {
       phase = random()
     for (let j = 0; j < 4; j++) {
       positions.push(x, y, z)
-      normals.push(-1, size, phase)
+      normals.push(i < ambient ? -1 : -2, size, phase)
     }
     uvs.push(-1, -1, 1, -1, -1, 1, 1, 1)
     ix.push(k, k + 1, k + 2, k + 2, k + 1, k + 3)

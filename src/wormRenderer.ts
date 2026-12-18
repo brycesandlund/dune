@@ -6,7 +6,8 @@ import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
 import { clamp, mix } from './geography.ts'
 import type { Scene } from '@babylonjs/core/scene'
 import type { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
-import type { WormView } from './worm.ts'
+import { maxWorms, type Charge, type WormView } from './worm.ts'
+import encounters from './shaders/encounters.glsl?raw'
 import { Wake, wakeSamples, wakeInterval } from './wake.ts'
 import { carapace, ejecta } from './leviathan.ts'
 import { Constants } from '@babylonjs/core/Engines/constants'
@@ -23,8 +24,32 @@ import bodyPixel from './shaders/leviathan.glsl?raw'
 import sprayVertex from './shaders/ejecta.vert.glsl?raw'
 import sprayPixel from './shaders/ejecta.glsl?raw'
 
-export const dustLight = lighting.replace('DUST_SCALE', dustScale.toFixed(2))
 export const wormUniforms = ['maw', 'course', 'eruption']
+export const terrainWorms = encounters.replace('WORM_VECTORS', String(3 * maxWorms))
+export const dustFields = Array.from({ length: maxWorms }, (_, i) => 'dustField' + i)
+function dustLight(channels: string) {
+  return lighting
+    .replace('DUST_SCALE', dustScale.toFixed(2))
+    .replace('DUST_RESOLUTION', dustResolution.toFixed(1))
+    .replace('#include<dustChannels>', channels)
+}
+const singleLight = dustLight(`
+uniform vec4 maw;
+uniform vec4 course;
+uniform vec4 eruption;
+uniform sampler3D dustField;
+float densityAt(vec3 uvw){return textureLod(dustField,uvw,0.).r;}
+`)
+// WebGL 2 only permits constant indices for arrays of samplers. Keep the
+// call sites static while the six sets of per-head uniforms remain indexed.
+export const terrainLight = dustLight(`
+${terrainWorms}
+${dustFields.map((name) => 'uniform sampler3D ' + name + ';').join('\n')}
+float densityAt(vec3 uvw){
+  ${dustFields.map((name, i) => 'if(wormSlot==' + i + ')return textureLod(' + name + ',uvw,0.).r;').join('\n')}
+  return 0.;
+}
+`)
 
 export function wormRenderer(
   scene: Scene,
@@ -43,7 +68,7 @@ export function wormRenderer(
     const mat = new ShaderMaterial(
       name,
       scene,
-      { vertexSource, fragmentSource: shared + dustLight + source },
+      { vertexSource, fragmentSource: shared + singleLight + source },
       {
         attributes,
         uniforms: [
@@ -68,109 +93,162 @@ export function wormRenderer(
     mat.setTexture('grain', grain)
     return mat
   }
-  const body = material('sandworm', bodyVertex, bodyPixel)
-  const wake = new Wake()
-  const dust = material(
-    'sand spray',
-    sprayVertex
-      .replace('WAKE_SAMPLES', String(wakeSamples))
-      .replace('WAKE_INTERVAL', String(wakeInterval)),
-    sprayPixel,
-    true,
-  )
-  function model(mat: ShaderMaterial, geometry: ReturnType<typeof carapace>) {
+  // Bodies and spray particles are animated entirely in vertex shaders.
+  // Instances can share their immutable geometry, with separate materials
+  // so each draws a different path, its own history and its own shadow.
+  let bodySource: Mesh | undefined, spraySource: Mesh | undefined
+  function model(mat: ShaderMaterial, source: Mesh | undefined, build: typeof carapace) {
     const mesh = new Mesh(mat.name, scene)
-    const data = new VertexData()
-    Object.assign(data, geometry)
-    data.applyToMesh(mesh)
+    if (source?.geometry) source.geometry.applyToMesh(mesh)
+    else {
+      const data = new VertexData()
+      Object.assign(data, build())
+      data.applyToMesh(mesh)
+    }
     mesh.material = mat
     mesh.isPickable = false
     mesh.alwaysSelectAsActiveMesh = true
     return mesh
   }
-  const maw = new Vector4(),
-    course = new Vector4(),
-    eruption = new Vector4()
-  const cloud = material('suspended sand', cloudVertex, cloudPixel, true, [
-    'position',
-    'color',
-    'normal',
-    'uv',
-  ])
-  const materials = [body, dust, cloud]
-  const field = new RawTexture3D(
-    new Uint8Array(dustResolution ** 3),
-    dustResolution,
-    dustResolution,
-    dustResolution,
-    Constants.TEXTUREFORMAT_RED,
-    scene,
-    false,
-    false,
-    Texture.BILINEAR_SAMPLINGMODE,
-  )
-  field.wrapU = field.wrapV = field.wrapR = Texture.CLAMP_ADDRESSMODE
-  const all = [...materials, ...scenery]
-  for (const mat of all) mat.setTexture('dustField', field)
-  all.push(drift)
-  let active: boolean | undefined
-  let creature: Mesh | undefined, spray: Mesh | undefined
-  let plume: Plume | undefined, suspended: Mesh | undefined
-  let charge: WormView | undefined
-  let trail: number[]
-  function update(view?: WormView) {
-    charge = view
-    if (!view && active === false) return
-    active = !!view
-    if (view) {
-      const { x, y, z, dx, dz, age, lift, r, height, fade } = view
-      maw.set(x, y, z, r)
-      course.set(dx, dz, age, lift)
-      eruption.set(height, fade, Number(view.radial), view.elapsed)
-      trail = wake.sample(view)
-      dust.setArray4('wakeTrail', trail)
-      spray ??= model(dust, ejecta())
-      // Upload once during distant wormsign, well before the first breach.
-      creature ??= model(body, carapace())
-    } else {
-      wake.clear()
-      maw.set(0, 0, 0, 0)
-      eruption.set(0, 0, 0, 0)
-    }
-    creature?.setEnabled(!!view && view.lift > 0.015)
-    // Once it dives, only the deforming surface betrays the ambush.
-    spray?.setEnabled(!!view && !view.radial)
-    for (const mat of all) {
+  function createField() {
+    const field = new RawTexture3D(
+      new Uint8Array(dustResolution ** 3),
+      dustResolution,
+      dustResolution,
+      dustResolution,
+      Constants.TEXTUREFORMAT_RED,
+      scene,
+      false,
+      false,
+      Texture.BILINEAR_SAMPLINGMODE,
+    )
+    field.wrapU = field.wrapV = field.wrapR = Texture.CLAMP_ADDRESSMODE
+    return field
+  }
+  function createSlot() {
+    const body = material('sandworm', bodyVertex, bodyPixel)
+    const dust = material(
+      'sand spray',
+      sprayVertex
+        .replace('WAKE_SAMPLES', String(wakeSamples))
+        .replace('WAKE_INTERVAL', String(wakeInterval)),
+      sprayPixel,
+      true,
+    )
+    const cloud = material('suspended sand', cloudVertex, cloudPixel, true, [
+      'position',
+      'color',
+      'normal',
+      'uv',
+    ])
+    const materials = [body, dust, cloud]
+    const maw = new Vector4(),
+      course = new Vector4(),
+      eruption = new Vector4()
+    const field = createField()
+    for (const mat of materials) mat.setTexture('dustField', field)
+    const creature = model(body, bodySource, carapace),
+      spray = model(dust, spraySource, ejecta)
+    bodySource ??= creature
+    spraySource ??= spray
+    const wake = new Wake()
+    const plume = new Plume()
+    const suspended = new Mesh(cloud.name, scene)
+    const { positions, colors, normals, uvs, indices } = plume
+    const data = new VertexData()
+    Object.assign(data, { positions, colors, normals, uvs, indices })
+    data.applyToMesh(suspended, true)
+    suspended.isPickable = false
+    suspended.alwaysSelectAsActiveMesh = true
+    suspended.material = cloud
+    let trail: number[]
+    let view: WormView
+    function bind(mat: ShaderMaterial) {
       mat.setVector4('maw', maw)
       mat.setVector4('course', course)
       mat.setVector4('eruption', eruption)
     }
-  }
-  function illuminate(sun: Vector3, eye: Vector3, wind: number, gust: number) {
-    if (!charge || charge.radial) {
-      suspended?.setEnabled(false)
-      return
+    function update(next: WormView, offset: number) {
+      view = next
+      const { x, y, z, dx, dz, age, lift, r, height, fade } = view
+      maw.set(x, y, z, r).toArray(approaches, offset)
+      course.set(dx, dz, age, lift).toArray(approaches, offset + 4)
+      eruption.set(height, fade, Number(view.radial), view.elapsed).toArray(approaches, offset + 8)
+      trail = wake.sample(view)
+      dust.setArray4('wakeTrail', trail)
+      for (const mat of materials) bind(mat)
+      creature.setEnabled(lift > 0.015)
+      // During an ambush only the deforming surface betrays the approach.
+      spray.setEnabled(!view.radial)
+      suspended.setEnabled(!view.radial)
+      // Keep a distant spray behind nearer dust as two paths cross.
+      const order = -2 * Math.round(view.range)
+      suspended.alphaIndex = order - 1
+      spray.alphaIndex = order
     }
-    if (!plume || !suspended) {
-      plume = new Plume()
-      suspended = new Mesh(cloud.name, scene)
-      const { positions, colors, normals, uvs, indices } = plume
-      const data = new VertexData()
-      Object.assign(data, { positions, colors, normals, uvs, indices })
-      data.applyToMesh(suspended, true)
-      suspended.isPickable = false
-      suspended.alwaysSelectAsActiveMesh = true
-      suspended.material = cloud
-      suspended.alphaIndex = -1
+    function clear() {
+      wake.clear()
+      creature.setEnabled(false)
+      spray.setEnabled(false)
+      suspended.setEnabled(false)
     }
-    plume.update(charge, trail, terrain, sun, eye, wind, gust)
-    field.update(plume.light.volume)
-    suspended.updateVerticesData('position', plume.positions)
-    suspended.updateVerticesData('normal', plume.normals)
-    suspended.updateVerticesData('color', plume.colors)
-    suspended.setEnabled(true)
+    function illuminate(sun: Vector3, eye: Vector3, wind: number, gust: number, groundLevel: number) {
+      if (view.radial) return
+      dust.setFloat('groundLevel', groundLevel)
+      plume.update(view, trail, terrain, sun, eye, wind, gust)
+      field.update(plume.light.volume)
+      suspended.updateVerticesData('position', plume.positions)
+      suspended.updateVerticesData('normal', plume.normals)
+      suspended.updateVerticesData('color', plume.colors)
+    }
+    return { materials, field, bind, update, illuminate, clear }
   }
-  return { materials, sprayMaterial: dust, update, illuminate }
+  // Only allocate a slot when the number of overlapping charges grows.
+  // Camera priority can reorder the inputs without swapping wake histories.
+  type Slot = ReturnType<typeof createSlot>
+  const slots = new Map<Charge, Slot>()
+  const spare: Slot[] = []
+  const materials: ShaderMaterial[] = []
+  const approaches = new Array<number>(12 * maxWorms).fill(0)
+  const empty = createField()
+  const zero = new Vector4()
+  for (const mat of scenery) {
+    for (const name of dustFields) mat.setTexture(name, empty)
+    mat.setInt('wormCount', 0).setArray4('approaches', approaches)
+  }
+  function resetDrift() {
+    for (const name of wormUniforms) drift.setVector4(name, zero)
+  }
+  resetDrift()
+  function update(views: ReadonlyMap<Charge, WormView>) {
+    if (!views.size && !slots.size) return
+    for (const [charge, slot] of slots) {
+      if (views.has(charge)) continue
+      slot.clear()
+      slots.delete(charge)
+      spare.push(slot)
+    }
+    materials.length = 0
+    let i = 0
+    for (const [charge, view] of views) {
+      let slot = slots.get(charge)
+      if (!slot) {
+        slot = spare.pop() ?? createSlot()
+        slots.set(charge, slot)
+      }
+      slot.update(view, i * 12)
+      if (!i) slot.bind(drift)
+      materials.push(...slot.materials)
+      for (const mat of scenery) mat.setTexture(dustFields[i], slot.field)
+      i++
+    }
+    if (!i) resetDrift()
+    for (const mat of scenery) mat.setInt('wormCount', i).setArray4('approaches', approaches)
+  }
+  function illuminate(sun: Vector3, eye: Vector3, wind: number, gust: number, groundLevel: number) {
+    for (const slot of slots.values()) slot.illuminate(sun, eye, wind, gust, groundLevel)
+  }
+  return { materials, update, illuminate }
 }
 
 // Apply after the normal gait so these offsets never feed back into

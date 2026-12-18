@@ -104,15 +104,19 @@ export class Tracks {
   }
   // Babylon sees the undisturbed tile bounds. Keep a tile and its
   // boot patches active if a passing wake could lift them into view.
-  setWake(view: WormView | undefined, eye: { x: number; z: number }) {
-    const active = view && view.fade > 0 ? view : undefined
-    if (!active && !this.disturbed) return
-    this.disturbed = !!active
-    this.ripples.displacement =
-      active && touchesWake(active, eye.x, eye.z, RIPPLE_RADIUS + 4) ? active.r * 6 : 0
+  setWake(views: readonly WormView[], eye: { x: number; z: number }) {
+    if (!views.length && !this.disturbed) return
+    const active = views.filter((view) => view.fade > 0)
+    this.disturbed = active.length > 0
+    this.ripples.displacement = 0
+    for (const view of active) {
+      if (touchesWake(view, eye.x, eye.z, RIPPLE_RADIUS + 4)) this.ripples.displacement += view.r * 6
+    }
     for (const { mesh, patches } of this.tiles.values()) {
       const bounds = mesh.getBoundingInfo().boundingSphere
-      const touched = !!active && touchesWake(active, bounds.center.x, bounds.center.z, bounds.radius)
+      const touched = active.some((view) =>
+        touchesWake(view, bounds.center.x, bounds.center.z, bounds.radius),
+      )
       mesh.alwaysSelectAsActiveMesh = touched
       for (const patch of patches.values()) patch.alwaysSelectAsActiveMesh = touched
     }

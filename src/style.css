@@ -1165,57 +1165,70 @@ body.engulfed :is(#vitals, #paracompass, #collect, #fatigue) {
   display: none;
 }
 
-/* The lens is an aperture over the actual camera projection. */
+/* Soft falloff at the edge of a wide lens. The etched guides stay
+   in the optical plane while the actual projection changes behind them. */
 #scope {
   position: fixed;
   inset: 0;
   display: grid;
   place-items: center;
   pointer-events: none;
-  background: radial-gradient(
-    circle,
-    transparent 31vmin,
-    #2a170b21 40vmin,
-    #0e0e0de6 46vmin,
-    #080909 46.3vmin
-  );
+  background:
+    radial-gradient(
+      ellipse 68% 66% at center,
+      transparent 31%,
+      #311c071a 60%,
+      #140d069e 94%,
+      #060403de 115%
+    ),
+    linear-gradient(to bottom, #1e150854, transparent 22%, transparent 70%, #170c056e), #e0ab3920;
+}
+#scope::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  backdrop-filter: blur(2.4px);
+  mask-image: radial-gradient(ellipse 59% 59%, transparent 42%, #0007 79%, black 100%);
 }
 #glass {
-  width: 92vmin;
+  width: 49vmin;
   aspect-ratio: 1;
   position: relative;
   border-radius: 50%;
+  border: 1px solid #39200742;
   box-shadow:
-    inset 0 0 0 2px #ddc39840,
-    0 0 0 4px #090806,
-    0 0 0 5px #eed1a826,
-    0 0 0 12px #11100e,
-    0 0 0 13px #ffe4aa17;
-  color: #fff0c9;
-  font:
-    clamp(12px, 2.2vmin, 28px) 'IBM Plex Mono',
-    monospace;
-  text-shadow:
-    0 1px 4px #140b06,
-    0 1px 2px #140b06;
+    inset 0 0 1.7vmin #773b090c,
+    0 0 2px #ffcd7838;
+  background: #ffdc8610;
+  filter: blur(0.38px);
 }
-#glass svg {
-  width: 100%;
-  filter: drop-shadow(0 0 1px #170f08) drop-shadow(0 1px 1px #251508);
-  opacity: 0.95;
-}
-#glass span {
+#glass::before,
+#glass::after {
   position: absolute;
+  content: '';
   left: 50%;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  letter-spacing: 0.14em;
+  top: 50%;
+  transform: translate(-50%, -50%);
 }
-#scopeHeading {
-  top: 18%;
+#glass::before {
+  height: 1px;
+  width: 190%;
+  background: linear-gradient(90deg, transparent, #2a1a0f69 36% 64%, transparent);
+  box-shadow: 0 1px #ffe4b21c;
+}
+#glass::after {
+  height: 52%;
+  width: max(3px, 0.72vmin);
+  border-inline: 1px solid #2a160d54;
+  mask-image: linear-gradient(transparent, #000 19% 81%, transparent);
 }
 #magnification {
-  bottom: 17%;
+  position: absolute;
+  bottom: 10%;
+  color: #ffefc7;
+  font-size: clamp(14px, 2.1vmin, 24px);
+  text-shadow: 0 1px 4px #140b06;
+  opacity: 0;
 }
 body:has(#scope:not([hidden])) :is(#vitals, #paracompass, #collect),
 body:has(#tuning:not([hidden])) #collect {

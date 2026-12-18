@@ -37,18 +37,18 @@ export class Player {
   // Carry the player with the bed, preserving the relative jump and gait.
   // Sample from the original terrain each frame so a receding wave can't
   // leave a residual offset, including after a dive or a terrain shift.
-  follow(view?: WormView) {
+  follow(...views: WormView[]) {
     const f = this.footing
     const previous = f.height
-    if (view && !this.free && view.range < 6.5 * view.r) {
+    f.height = f.dx = f.dz = 0
+    for (const view of views) {
+      if (this.free || view.range >= 6.5 * view.r) continue
       const { x, z } = this
       const weight = this.ground.sandWeight(x, z)
       const e = 0.35
-      f.height = weight * sandShift(view, x, z)
-      f.dx = (weight * (sandShift(view, x + e, z) - sandShift(view, x - e, z))) / (2 * e)
-      f.dz = (weight * (sandShift(view, x, z + e) - sandShift(view, x, z - e))) / (2 * e)
-    } else {
-      f.height = f.dx = f.dz = 0
+      f.height += weight * sandShift(view, x, z)
+      f.dx += (weight * (sandShift(view, x + e, z) - sandShift(view, x - e, z))) / (2 * e)
+      f.dz += (weight * (sandShift(view, x, z + e) - sandShift(view, x, z - e))) / (2 * e)
     }
     this.y += f.height - previous
   }

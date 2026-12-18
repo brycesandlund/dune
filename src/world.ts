@@ -1,4 +1,4 @@
-import { wormRenderer, wormUniforms, dustLight } from './wormRenderer.ts'
+import { wormRenderer, terrainWorms, terrainLight, dustFields } from './wormRenderer.ts'
 import wake from './shaders/wake.glsl?raw'
 import { stations } from './stations.ts'
 import type { stormAt } from './storm.ts'
@@ -139,11 +139,14 @@ export async function createWorld(
   const sun = new Vector3(),
     screen = new Vector2()
   const waves = '#define RIPPLE_RADIUS ' + RIPPLE_RADIUS.toFixed(1) + '\n' + rippleSrc
-  const surface = surfaceSrc.replace('#include<windBed>', waves).replace('#include<wormWake>', wake)
+  const surface = surfaceSrc
+    .replace('#include<windBed>', waves)
+    .replace('#include<wormWake>', terrainWorms + wake)
   function shader(name: string, mode: 'sky' | 'terrain' | 'detail' | 'prints') {
     const land = mode !== 'sky'
     const print = mode === 'prints'
     const defines = [
+      '#define TERRAIN_WORMS',
       ...(land
         ? [
             '#define HORIZON ' + HORIZON.toFixed(1),
@@ -155,8 +158,8 @@ export async function createWorld(
       ...(print || mode === 'detail' ? ['#define DETAIL'] : []),
     ]
     const fragment = land
-      ? visibility + walkerSrc + waves + sandSrc + dustLight + groundSrc
-      : moons + dustLight + skySrc
+      ? visibility + walkerSrc + waves + sandSrc + terrainLight + groundSrc
+      : moons + terrainLight + skySrc
     const vertexSource = land
       ? surface
       : `
@@ -184,7 +187,8 @@ export async function createWorld(
           'worldViewProjection',
           'eye',
           ...daylight,
-          ...wormUniforms,
+          'wormCount',
+          'approaches',
           ...(land
             ? ['heat', 'stationPoint', 'footing', 'footPoint', 'beacon']
             : ['moonA', 'moonB', 'pole', 'west', 'sidereal', 'skyTime']),
@@ -195,8 +199,8 @@ export async function createWorld(
           ...(land ? shadowUniforms : []),
         ],
         samplers: land
-          ? ['grain', 'lightMap', 'shadows', 'oldShadows', 'dustField']
-          : ['grain', 'dustField'],
+          ? ['grain', 'lightMap', 'shadows', 'oldShadows', ...dustFields]
+          : ['grain', ...dustFields],
       },
     )
     mat.backFaceCulling = false
@@ -268,7 +272,6 @@ export async function createWorld(
         'world',
         'worldViewProjection',
         'eye',
-        'piston',
         'scopePower',
         'clockTime',
         'wind',
@@ -414,9 +417,8 @@ export async function createWorld(
     const nearFeet = Math.hypot(camera.position.x - footPoint.x, camera.position.z - footPoint.y) < 1
     const groundLevel = terrain.sample(camera.position.x, camera.position.z) + (nearFeet ? footing.x : 0)
     dust.setFloat('altitude', camera.position.y - groundLevel)
-    worms.sprayMaterial.setFloat('groundLevel', groundLevel)
     tracks.updateSurface(camera.position.x, camera.position.z)
-    storm.set(weather.front, weather.width, seconds, weather.strength)
+    storm.set(weather.front, weather.width, seconds, weather.height)
     for (const mat of [air, dust, ...lit, ...worms.materials]) {
       mat.setVector4('sandstorm', storm)
       mat.setVector3('eye', camera.position)
@@ -429,7 +431,7 @@ export async function createWorld(
     }
     const transition = Math.min(1, (performance.now() - changed) / 1000)
     for (const mat of lit) mat.setFloat('transition', transition)
-    worms.illuminate(sun, camera.position, wind, gust)
+    worms.illuminate(sun, camera.position, wind, gust, groundLevel)
     scene.render()
   }
   return {

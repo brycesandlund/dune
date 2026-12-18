@@ -146,11 +146,12 @@ test('paracompass normalizes wheel units, reverses small scrolls and bounds larg
 })
 
 test('the scope preserves the paracompass bearing and magnifies the projection at every power', async () => {
-  const { lensFov, bearingLabel } = await import('../src/fieldTools.ts')
+  const { lensFov, bearingLabel, powers } = await import('../src/fieldTools.ts')
   const { northRotation } = await import('../src/paracompass.ts')
   assert.equal(bearingLabel(-northRotation), '000° N')
   assert.equal(bearingLabel(-northRotation - Math.PI / 2), '270° W')
-  for (const zoom of [1, 2, 4, 8, 12]) {
+  assert.deepEqual(powers, [2, 4, 8])
+  for (const zoom of [1, ...powers]) {
     const projection = lensFov(1.08, zoom)
     assert.ok(Math.abs(Math.tan(1.08 / 2) / Math.tan(projection / 2) - zoom) < 1e-6)
   }
@@ -166,7 +167,7 @@ test('a planted call needs the recovered device and resumes at the same point af
   const worm = new Worm(run.seed)
   const terrain = { sample: () => 0, conditions: () => ({ worm: 1, drum: 0, rock: false }) }
   worm.plant(terrain, run, 80)
-  assert.ok(worm.state.charge?.thumper)
+  assert.ok(worm.state.charges[0]?.thumper)
   assert.equal(save({ ...run, seq: 1, worm: worm.state }), null)
   const acquired = save({ ...run, x: find.x, z: find.z, seq: 1, found: [find.id] })
   assert.ok(acquired)

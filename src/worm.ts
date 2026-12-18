@@ -6,6 +6,9 @@ type Surface = Pick<ReturnType<Terrain['conditions']>, 'worm' | 'drum' | 'rock'>
 type Traveller = { x: number; z: number; yaw: number; airborne: boolean; free: boolean }
 
 export const maxWormRadius = 225
+// Keep one approach available for movement even with every stake planted.
+export const maxWorms = 6
+const maxThumpers = maxWorms - 1
 
 export interface Charge {
   x: number
@@ -26,25 +29,45 @@ export interface Charge {
 export interface WormState {
   pressure: number
   count: number
+  charges: Charge[]
+}
+type LegacyState = {
+  pressure: number
+  count: number
   cooldown: number
   charge: Charge | null
+}
+export type WormCheckpoint = WormState | LegacyState
+
+function activeCharges(state: WormCheckpoint) {
+  if ('charges' in state) return state.charges
+  return state.charge === null ? [] : [state.charge]
 }
 
 // Server checkpoints store metres, not a reference to the current terrain
 // window. The same moving front survives streaming and page reloads.
-export function validWorm(s: WormState) {
+export function validWorm(s: WormCheckpoint, hasThumper = true) {
   if (
     !s ||
-    !(s.pressure >= 0 && s.pressure <= 1 && Number.isFinite(s.pressure)) ||
+    !Number.isFinite(s.pressure) ||
+    s.pressure < 0 ||
+    s.pressure > 1 ||
     !Number.isSafeInteger(s.count) ||
-    s.count < 0 ||
-    !Number.isFinite(s.cooldown) ||
-    s.cooldown < 0 ||
-    s.cooldown > 30
+    s.count < 0
   )
     return false
-  const w = s.charge
-  if (w === null) return true
+  if ('charges' in s) {
+    if ('charge' in s || !Array.isArray(s.charges)) return false
+  } else if (!Number.isFinite(s.cooldown) || s.cooldown < 0 || s.cooldown > 30) return false
+  const charges = activeCharges(s)
+  return (
+    charges.length <= Math.min(s.count, maxWorms) &&
+    charges.every(validCharge) &&
+    charges.filter((w) => w.thumper).length <= (hasThumper ? maxThumpers : 0)
+  )
+}
+
+function validCharge(w: Charge) {
   return (
     !!w &&
     [w.x, w.z, w.dx, w.dz, w.age, w.radius, w.speed, w.remaining].every(Number.isFinite) &&
@@ -88,8 +111,9 @@ const lockRange = ({ below, speed, radius }: Pick<Charge, 'below' | 'speed' | 'r
     : 78 + radius * 3.05 + Math.max(0, radius - 100) * 1.6
 const wakeLength = (r: number) => Math.max(110, 5 * r)
 
-// Stalking time and final charge speed are separate. A long warning
-// can end with a very fast breach. Only the giants can take five minutes.
+// Stalking time and final charge speed are separate. Keep long sightlines
+// for the largest worms and cover the open desert at a faster cruise.
+const sizeFactor = (radius: number) => clamp((radius - 9) / 66)
 const approachDistance = (size: number, variation: number) =>
   555 + 1730 * size ** 1.32 + variation * (136 + 200 * size)
 
@@ -111,13 +135,11 @@ function profile(random: () => number, diameter?: number) {
     diameter === undefined
       ? radiusRoll(random)
       : mix(Math.max(9, diameter * 0.42), Math.min(maxWormRadius, diameter * 0.58), random())
-  // The rare largest mouths share the long pursuit distances and
-  // deadlines of the previous giants. Only their physical size grows.
-  const size = clamp((r - 9) / 66)
+  const size = sizeFactor(r)
   const below = random() < 0.27 + 0.13 * size
   const speed = 19 + random() * 3 - 3 * size
   const distance = approachDistance(size, random())
-  const seconds = Math.min(300, 25 + random() * 12 + (112 + random() * 165) * size ** 1.64)
+  const seconds = 25 + random() * 12 + (40 + random() * 27) * size ** 1.4
   return {
     radius: r,
     below,
@@ -179,11 +201,15 @@ function chargeSpeed(w: Charge, dt: number) {
     const surge = w.below ? 5 : 2.2
     velocity = clamp(
       Math.max(needed, (w.remaining - 2650) * 0.17, w.speed * (1 - clamp(cruising / surge))),
-      0.35,
-      Math.max(32, w.speed),
+      // A blocked bearing can leave only a few metres of stalking room.
+      // Don't spread that short approach across a giant's full deadline.
+      6 + 12 * sizeFactor(w.radius),
+      // A diving worm has a slower final approach. Leave it enough
+      // cruising speed to reach its dive point before it commits.
+      Math.max(50, w.speed),
     )
   }
-  // Budget the final stretch against five minutes of active pursuit.
+  // Legacy checkpoints can still have a five-minute pursuit in progress.
   if (w.locked && w.remaining > 0 && w.age > 240) {
     const minimum = w.remaining / Math.max(dt, 300 - w.age)
     velocity = clamp(minimum + (w.below ? 0 : 7.2), velocity, Math.max(32, w.speed))
@@ -195,24 +221,28 @@ export class Worm {
   readonly state: WormState
   readonly seed: number
   caught = false
-  constructor(seed: number, state?: WormState) {
+  constructor(seed: number, state?: WormCheckpoint) {
     this.seed = seed
-    this.state = state ?? { pressure: 0, count: 0, cooldown: 0, charge: null }
+    this.state = state
+      ? { pressure: state.pressure, count: state.count, charges: activeCharges(state) }
+      : { pressure: 0, count: 0, charges: [] }
   }
   plant(ground: Ground, p: Traveller, diameter: number) {
-    if (this.caught || this.state.charge) return 'Worm already approaching'
-    if (this.state.cooldown > 0) return 'Wait for the sand to settle'
+    const { charges } = this.state
+    if (this.caught || charges.length >= maxWorms) return 'All worm approaches active'
+    if (charges.filter((w) => w.thumper).length >= maxThumpers) return 'All thumpers active'
     if (p.free || p.airborne) return 'Plant the thumper on foot'
     if (!Number.isFinite(diameter) || diameter < 20 || diameter > 2 * maxWormRadius)
       return 'Invalid diameter'
     const target = { ...p, x: p.x + Math.sin(p.yaw) * 1.5, z: p.z + Math.cos(p.yaw) * 1.5 }
     const bed = ground.conditions(target.x, target.z)
     if (bed.rock || bed.worm < 0.55) return 'Move onto deep sand'
-    this.start(ground, target, undefined, diameter)
-    if (!this.state.charge) return 'No clear path through the sand · Try another bearing'
+    if (!this.start(ground, target, undefined, diameter))
+      return 'No clear path through the sand · Try another bearing'
   }
   summon(ground: Ground, p: Traveller, preview?: Encounter) {
-    this.start(ground, p, preview)
+    if (this.caught || this.state.charges.length >= maxWorms) return false
+    return this.start(ground, p, preview)
   }
   private start(ground: Ground, p: Traveller, preview?: Encounter, diameter?: number) {
     const state = this.state
@@ -248,10 +278,22 @@ export class Worm {
           const offset = bait
             ? ((rng() - 0.5) * Math.PI) / 6
             : (i % 2 ? 1 : -1) * (0.06 + i * 0.128 + rng() * 0.09)
-          const value = course(ground, p, p.yaw + offset, length, radius) - 15 * Math.abs(offset)
+          const heading = p.yaw + offset
+          let value = course(ground, p, heading, length, radius) - 15 * Math.abs(offset)
+          // Spread natural approaches across the open sand. A narrow pass
+          // can still admit a second worm along the same route.
+          if (!bait && value > best) {
+            const sx = Math.sin(heading),
+              sz = Math.cos(heading)
+            for (const other of state.charges) {
+              if (other.dive || other.remaining <= 0) continue
+              const alignment = -sx * other.dx - sz * other.dz
+              value -= 90 * Math.max(0, alignment - 0.5)
+            }
+          }
           if (value > best) {
             best = value
-            bearing = p.yaw + offset
+            bearing = heading
             distance = length
             if (bait) break
           }
@@ -259,17 +301,11 @@ export class Worm {
         if (distance) break
       }
     }
-    if (!distance) {
-      if (bait) return
-      state.pressure = 0
-      state.cooldown = 6
-      return
-    }
-    state.pressure = 0
+    if (!distance) return false
     const dx = -Math.sin(bearing),
       dz = -Math.cos(bearing)
     state.count++
-    state.charge = {
+    state.charges.push({
       x: p.x - distance * dx,
       z: p.z - distance * dz,
       dx,
@@ -283,89 +319,122 @@ export class Worm {
       remaining: distance,
       locked: false,
       dive: 0,
-    }
+    })
+    return true
   }
   advance(dt: number, ground: Ground, p: Traveller, speed: number, landing = 0) {
-    if (p.free || this.caught || dt <= 0) return
+    if (this.caught || dt <= 0) return
     const state = this.state
-    const bed = ground.conditions(p.x, p.z)
-    const w = state.charge
-    if (!w) {
-      state.cooldown = Math.max(0, state.cooldown - dt)
-      if (state.cooldown > 0) return
-      const delta = p.airborne ? 0 : disturbance(bed, speed, landing, dt)
-      state.pressure = clamp(state.pressure + delta)
-      if (state.pressure >= 1) this.summon(ground, p)
-      return
+    // In free flight each worm keeps its last target. A jump, in
+    // contrast, quiets footfalls but can still end inside a mouth.
+    const bed = p.free ? undefined : ground.conditions(p.x, p.z)
+    const { charges } = state
+    for (let i = 0; i < charges.length;) {
+      const w = charges[i]
+      const result = advanceCharge(w, dt, ground, p, bed, speed, landing)
+      if (result === 'caught') {
+        // The consuming mouth owns the final camera move and death save.
+        if (i > 0) {
+          charges.splice(i, 1)
+          charges.unshift(w)
+        }
+        this.caught = true
+        return
+      }
+      if (result === 'done') charges.splice(i, 1)
+      else i++
     }
-    const r = w.radius
-    const vx = p.x - w.x,
-      vz = p.z - w.z
-    const range = Math.hypot(vx, vz)
-    // Only fresh vibrations redirect the charge. The last few seconds
-    // are ballistic, so flanking and slipping quietly away both work.
-    if (
-      !w.locked &&
-      !w.thumper &&
-      !p.airborne &&
-      !bed.rock &&
-      bed.worm >= 0.55 &&
-      (landing > 0 || speed > 1.9 || (bed.drum > 0.35 && speed > 0.35))
-    ) {
-      const turn = Math.atan2(vx * w.dz - vz * w.dx, vx * w.dx + vz * w.dz)
-      const angle = Math.atan2(w.dx, w.dz) + clamp(turn, -0.42 * dt, 0.42 * dt)
-      w.dx = Math.sin(angle)
-      w.dz = Math.cos(angle)
-      w.remaining = range
-    }
-    const forward = vx * w.dx + vz * w.dz
-    const across = vx * w.dz - vz * w.dx
-    const lock = lockRange(w)
-    const cruising = (w.strikeAt ?? 0) - w.age - lock / w.speed
-    if (w.remaining <= lock || (w.strikeAt !== undefined && cruising <= 0)) w.locked = true
-
-    const travel = chargeSpeed(w, dt) * dt
-    if (!w.thumper && w.locked && !w.below && w.remaining > 0 && Math.abs(across) < r * 1.5 && !w.dive) {
-      w.remaining += clamp(forward - w.remaining, -travel * 0.5, travel * 0.5)
-    }
-    const probe =
-      w.below || (w.thumper && w.remaining > 0) ? clamp(w.remaining, 0, r + travel) : r + travel
-    const ahead = ground.conditions(w.x + w.dx * probe, w.z + w.dz * probe)
-    if (
-      w.dive ||
-      ahead.rock ||
-      ahead.worm < 0.15 ||
-      (!w.thumper && range > 3000) ||
-      (w.age >= 300 && w.remaining > 0)
-    ) {
-      w.dive += dt
-      w.locked = true
-    }
-    w.age += dt
-    const stride = travel * (1 - smooth(clamp((w.dive * w.speed) / (r * 1.5))))
-    w.remaining -= stride
-    w.x += stride * w.dx
-    w.z += stride * w.dz
-    // On a vertical strike x + dx*remaining is fixed once committed.
-    // A player cannot drag the sinkhole along while escaping its radius.
-    const elapsed = -w.remaining / w.speed
-    const hit = w.below
-      ? elapsed >= 0 &&
-        elapsed < 1.25 &&
-        Math.hypot(p.x - w.x - w.dx * w.remaining, p.z - w.z - w.dz * w.remaining) < r * 0.96
-      : w.remaining > -2 * r &&
-        forward >= -0.35 * r &&
-        forward <= travel + 0.08 * r &&
-        Math.abs(across) < r * 0.96
-    if (w.locked && !w.dive && !bed.rock && bed.worm >= 0.22 && hit) this.caught = true
-    if (
-      !this.caught &&
-      (w.dive >= 2 || (w.below ? elapsed > 7 : w.remaining < -wakeLength(r)) || w.age > 335)
-    ) {
-      state.charge = null
-      state.cooldown = 24
+    if (!bed || p.airborne) return
+    const delta = disturbance(bed, speed, landing, dt)
+    state.pressure = clamp(state.pressure + delta)
+    // Only spending a full charge of movement resets the pressure.
+    // At capacity the next footfall can draw a worm as soon as one leaves.
+    if (state.pressure >= 1 && delta > 0 && charges.length < maxWorms) {
+      state.pressure = 0
+      this.summon(ground, p)
     }
   }
+}
+
+function advanceCharge(
+  w: Charge,
+  dt: number,
+  ground: Ground,
+  p: Traveller,
+  bed: Surface | undefined,
+  speed: number,
+  landing: number,
+) {
+  const r = w.radius
+  const vx = p.x - w.x,
+    vz = p.z - w.z
+  const range = Math.hypot(vx, vz)
+  // Only fresh vibrations redirect the charge. The last few seconds
+  // are ballistic, so flanking and slipping quietly away both work.
+  if (
+    !w.locked &&
+    !w.thumper &&
+    !p.airborne &&
+    bed &&
+    !bed.rock &&
+    bed.worm >= 0.55 &&
+    (landing > 0 || speed > 1.9 || (bed.drum > 0.35 && speed > 0.35))
+  ) {
+    const turn = Math.atan2(vx * w.dz - vz * w.dx, vx * w.dx + vz * w.dz)
+    const angle = Math.atan2(w.dx, w.dz) + clamp(turn, -0.42 * dt, 0.42 * dt)
+    w.dx = Math.sin(angle)
+    w.dz = Math.cos(angle)
+    w.remaining = range
+  }
+  const forward = vx * w.dx + vz * w.dz
+  const across = vx * w.dz - vz * w.dx
+  const lock = lockRange(w)
+  const cruising = (w.strikeAt ?? 0) - w.age - lock / w.speed
+  if (w.remaining <= lock || (w.strikeAt !== undefined && cruising <= 0)) w.locked = true
+
+  const travel = chargeSpeed(w, dt) * dt
+  if (
+    bed &&
+    !w.thumper &&
+    w.locked &&
+    !w.below &&
+    w.remaining > 0 &&
+    Math.abs(across) < r * 1.5 &&
+    !w.dive
+  ) {
+    w.remaining += clamp(forward - w.remaining, -travel * 0.5, travel * 0.5)
+  }
+  const probe =
+    w.below || (w.thumper && w.remaining > 0) ? clamp(w.remaining, 0, r + travel) : r + travel
+  const ahead = ground.conditions(w.x + w.dx * probe, w.z + w.dz * probe)
+  if (
+    w.dive ||
+    ahead.rock ||
+    ahead.worm < 0.15 ||
+    (bed && !w.thumper && range > 3000) ||
+    (w.age >= 300 && w.remaining > 0)
+  ) {
+    w.dive += dt
+    w.locked = true
+  }
+  w.age += dt
+  const stride = travel * (1 - smooth(clamp((w.dive * w.speed) / (r * 1.5))))
+  w.remaining -= stride
+  w.x += stride * w.dx
+  w.z += stride * w.dz
+  // On a vertical strike x + dx*remaining is fixed once committed.
+  // A player cannot drag the sinkhole along while escaping its radius.
+  const elapsed = -w.remaining / w.speed
+  const hit = w.below
+    ? elapsed >= 0 &&
+      elapsed < 1.25 &&
+      Math.hypot(p.x - w.x - w.dx * w.remaining, p.z - w.z - w.dz * w.remaining) < r * 0.96
+    : w.remaining > -2 * r &&
+      forward >= -0.35 * r &&
+      forward <= travel + 0.08 * r &&
+      Math.abs(across) < r * 0.96
+  if (w.locked && !w.dive && bed && !bed.rock && bed.worm >= 0.22 && hit) return 'caught'
+  if (w.dive >= 2 || (w.below ? elapsed > 7 : w.remaining < -wakeLength(r)) || w.age > 335) return 'done'
 }
 
 const ramp = (x: number) => smooth(clamp(x))

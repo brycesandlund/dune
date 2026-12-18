@@ -4,6 +4,7 @@ import { cellSeed, clamp, smooth } from './geography.ts'
 // the wind and elapsed play time select the same storm after a reload or
 // a terrain shift. Keep adjacent fronts well outside the same horizon.
 export const stormSpeed = 22
+export const stormLead = 64
 const interval = 2400
 const spacing = interval * stormSpeed
 
@@ -16,10 +17,16 @@ export function frontAt(seed: number, time: number, z: number) {
 
 export function stormAt(seed: number, time: number, z: number, preview?: number) {
   const front = preview === undefined ? frontAt(seed, time, z) : preview - stormSpeed * time
+  return { front, width: 1320, height: 720 }
+}
+
+// Only the listener and their clothing use local conditions. Shaders get
+// the same front over the whole landscape, even as the listener crosses it.
+export function stormExposure({ front, width }: ReturnType<typeof stormAt>, z: number) {
   const depth = z - front
-  const width = 990
   const distance = Math.max(-depth, depth - width, 0)
   const wind = smooth(clamp(1 - distance / 260))
-  const strength = 1 - smooth(clamp((distance - 1250) / 1100))
-  return { front, width, wind, strength, depth }
+  const rumble =
+    smooth(clamp(1 - distance / (depth < 0 ? 2500 : 540))) * (1 - 0.54 * smooth(clamp(depth / width)))
+  return { wind, rumble }
 }

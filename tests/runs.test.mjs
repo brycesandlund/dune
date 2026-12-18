@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { runStore } from '../runs.mjs'
-import { station, reserve } from '../src/sites.ts'
+import { station, reserve, district } from '../src/sites.ts'
+import { Worm, maxWorms } from '../src/worm.ts'
 test('one anonymous session cannot rewind, duplicate supplies or revive a retired run', (t) => {
   const store = runStore(':memory:')
   t.after(() => store.close())
@@ -27,4 +28,39 @@ test('one anonymous session cannot rewind, duplicate supplies or revive a retire
   assert.deepEqual(next.found, [])
   assert.equal(save({ ...progress, seq: 5 }), null)
   assert.deepEqual(save(), next)
+})
+
+test('checkpoints validate gear and motion for every active worm before accepting the group', (t) => {
+  const store = runStore(':memory:')
+  t.after(() => store.close())
+  const save = (change) => store.update('concurrent', change)
+  const run = save()
+  const terrain = { sample: () => 0, conditions: () => ({ worm: 1, drum: 0, rock: false }) }
+  const worm = new Worm(run.seed)
+  worm.summon(terrain, run)
+  assert.equal(worm.plant(terrain, run, 250), undefined)
+  const [natural, bait] = worm.state.charges
+  assert.equal(save({ ...run, seq: 1, worm: worm.state }), null)
+  const find = district(run.seed, 0, 0).find((site) => site.item === 'thumper')
+  const equipped = save({ ...run, x: find.x, z: find.z, found: [find.id], seq: 1 })
+  const progress = { ...equipped, seq: 2, worm: worm.state }
+  for (const charges of [
+    null,
+    [natural, null],
+    [natural, { ...bait, speed: NaN }],
+    [natural, { ...bait, thumper: 1 }],
+    Array(maxWorms + 1).fill(natural),
+    Array(maxWorms).fill(bait),
+  ]) {
+    assert.equal(save({ ...progress, worm: { ...worm.state, count: 10, charges } }), null)
+    assert.deepEqual(save(), equipped)
+  }
+  assert.ok(save(progress))
+  const loaded = new Worm(run.seed, save().worm)
+  assert.equal(loaded.state.charges.length, 2)
+  for (let i = 0; i < 20 * 30; i++) {
+    worm.advance(1 / 30, terrain, run, 0)
+    loaded.advance(1 / 30, terrain, run, 0)
+  }
+  assert.deepEqual(loaded.state, worm.state)
 })

@@ -76,14 +76,13 @@ void main(){
   // Points outside it still write depth, even when shaded as sky.
   vec2 offset=abs(point.xz-eye.xz);
   horizonMargin=min(HORIZON-max(offset.x,offset.y),CORNER_HORIZON-length(offset));
-  disturb(point,slope);
+  bool nearWave=disturb(point,slope);
 #ifdef INSTANCES
   // A subdivided ripple edge borders a single straight edge on the
   // coarse mesh. The nonlinear bow wave would pull the two apart.
   // At that boundary interpolate the displaced endpoints instead.
-  if(eruption.y>0. && min(min(position.x,position.y),position.z)<.00001 &&
-      distance(eye.xz,point.xz)>RIPPLE_RADIUS &&
-      distance(maw.xz,point.xz)<6.5*maw.w){
+  if(nearWave && min(min(position.x,position.y),position.z)<.00001 &&
+      distance(eye.xz,point.xz)>RIPPLE_RADIUS){
     vec3 state=upheaval;
     float edgeHeight=0.;
     for(int i=0;i<3;i++){

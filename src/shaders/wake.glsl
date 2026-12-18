@@ -1,8 +1,5 @@
 // The same deformation runs on terrain tiles, close ripples and tracks.
 // Local coordinates are in mouth radii, with +Y along the charge.
-uniform vec4 maw;
-uniform vec4 course;
-uniform vec4 eruption; // surface level, envelope, vertical strike, seconds from impact
 uniform vec2 footPoint;
 uniform vec4 footing; // controller's bed offset, slope in X/Z, contact
 varying vec3 upheaval;
@@ -43,8 +40,9 @@ float collapse(vec2 q, float t){
   return lip*(.043+.056*fall+.025*sin(flow))+
       (.005+.009*fall)*sin(flow)*mound(d*.57)-(.072*fall+.11*course.w)*mound(d*1.03);
 }
-void disturb(inout vec3 p,inout vec3 n){
-  upheaval=vec3(0.);
+// Add the independent bow waves, but excavate an overlapping section
+// once, to the deepest cut. Restore a single tangent beneath both boots.
+void addWave(vec3 p,inout vec3 n,inout float span,inout float heaves,inout vec3 grit){
   if(eruption.y<=0.)return;
   vec2 axis=course.xy, across=vec2(-axis.y,axis.x);
   vec2 delta=(p.xz-maw.xz)/maw.w;
@@ -66,25 +64,20 @@ void disturb(inout vec3 p,inout vec3 n){
   vec2 gradient=vertical?vec2(collapse(warped+e,t),collapse(warped+e.yx,t))-h:
                          vec2(heave(warped+e,t),heave(warped+e.yx,t))-h;
   float loose=vertical ? 1.-smoothstep(1.18,1.93,length(q)) : smoothstep(.001,.094,abs(h));
-  upheaval.xy=vec2(loose*strength,h);
-  // Use the controller's moving tangent under both boots. Blend back
-  // into the breaking surface beyond a stride, independent of eye lean.
-  vec2 offset=p.xz-footPoint;
-  float contact=footing.w*(1.-smoothstep(1.1,max(4.,.22*maw.w),length(offset)));
-  float shift=footing.x+dot(offset,footing.yz);
+  if(loose*strength>upheaval.x)upheaval.xy=vec2(loose*strength,h);
+  span=max(span,maw.w);
   vec2 slope=(across*gradient.x+axis*gradient.y)*strength/e.x;
-  n.xz-=n.y*mix(slope,footing.yz,contact);
+  n.xz-=n.y*slope;
   float relief=maw.w*h+min(1.2,maw.w*.035)*loose*clods.b;
-  p.y+=mix(strength*relief,shift,contact);
+  heaves+=strength*relief;
 #ifdef DETAIL
   // Air escaping from the bed lifts grain clusters at the player's feet.
   vec2 flow=vertical ? normalize(delta+vec2(.0001)) : -axis;
   vec3 boil=texture2D(grain,(p.xz*10.+flow*t*4.)/512.).rgb-.5;
-  float bump=upheaval.x*(1.-smoothstep(4.,8.,distance(p.xz,eye.xz)));
-  p.y+=bump*boil.b*.058;
-  n.xz+=bump*boil.rg*.43;
+  float bump=loose*strength*(1.-smoothstep(4.,8.,distance(p.xz,eye.xz)));
+  grit+=bump*boil;
 #endif
-  float bed=p.y;
+  float bed=p.y+strength*relief;
   if(vertical){
     // Open the surface from the centre out. The lip conceals the edge
     // of the funnel while its floor drops below the inside of the throat.
@@ -93,12 +86,33 @@ void disturb(inout vec3 p,inout vec3 n){
     float edge=length(q)+.064*clods.r+.047*sin(q.x*8.+q.y*5.+t)*sin(9.*q.y);
     float hole=1.-smoothstep(.46*rim,1.13*rim,edge);
     float floorY=maw.y-maw.w*mix(.95,2.8,1.-smoothstep(.23,.92,length(q)));
-    p.y=mix(p.y,min(p.y,floorY),hole*opened*strength*(1.-contact));
+    upheaval.z=max(upheaval.z,(bed-floorY)*hole*opened*strength);
   }else{
     // Keep the deep cut behind the leading edge and within the bite.
     float trench=(1.-smoothstep(.65,.96,abs(q.x)))*(1.-smoothstep(-.38,.08,q.y))*smoothstep(-3.12,-1.72,q.y);
     float floorY=maw.y-maw.w*(.96+max(-q.y,0.)*.43);
-    p.y=mix(p.y,min(p.y,floorY),trench*smoothstep(.24,.82,course.w)*strength*(1.-contact));
+    upheaval.z=max(upheaval.z,(bed-floorY)*trench*smoothstep(.24,.82,course.w)*strength);
   }
-  upheaval.z=bed-p.y;
+}
+bool disturb(inout vec3 p,inout vec3 n){
+  upheaval=vec3(0.);
+  vec3 warped=n, grit=vec3(0.);
+  float span=0., heaves=0.;
+  bool nearby=false;
+  for(int i=0;i<wormCount;i++){
+    loadWorm(i);
+    vec2 delta=p.xz-maw.xz;
+    if(dot(delta,delta)>42.25*maw.w*maw.w)continue;
+    nearby=true;
+    addWave(p,warped,span,heaves,grit);
+  }
+  if(span>0.){
+    vec2 offset=p.xz-footPoint;
+    float contact=footing.w*(1.-smoothstep(1.1,max(4.,.22*span),length(offset)));
+    float shift=footing.x+dot(offset,footing.yz);
+    upheaval.z*=1.-contact;
+    n.xz=mix(warped.xz,n.xz-n.y*footing.yz,contact)+grit.rg*.43;
+    p.y+=mix(heaves,shift,contact)+grit.b*.058-upheaval.z;
+  }
+  return nearby;
 }

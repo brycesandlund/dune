@@ -4,7 +4,15 @@ import { runStore } from '../runs.mjs'
 import { Terrain } from '../src/terrain.ts'
 import { Player } from '../src/player.ts'
 import { nextCenter } from '../src/stream.ts'
-import { Worm, validWorm, disturbance, wormView, encounters, maxWormRadius } from '../src/worm.ts'
+import {
+  Worm,
+  validWorm,
+  disturbance,
+  wormView,
+  encounters,
+  maxWormRadius,
+  maxWorms,
+} from '../src/worm.ts'
 import { Wake, wakeInterval } from '../src/wake.ts'
 import { wormSound, wormSource } from '../src/wormSound.ts'
 import { carapace, ejecta } from '../src/leviathan.ts'
@@ -18,7 +26,7 @@ function setup(seed = 7109, preview) {
   const p = person(),
     worm = new Worm(seed)
   worm.summon(ground, p, preview)
-  return { p, worm, w: worm.state.charge }
+  return { p, worm, w: worm.state.charges[0] }
 }
 
 test('a grazing giant carries the player over the shoulder and settles back onto the dune', () => {
@@ -28,11 +36,11 @@ test('a grazing giant carries the player over the shoulder and settles back onto
   p.z = -w.dx * (w.radius + 1)
   const idle = new Set()
   let peak = 0
-  while (worm.state.charge && !worm.caught) {
+  while (worm.state.charges.length && !worm.caught) {
     const before = p.y
     p.move(1 / 30, idle, () => assert.fail('a passing wave is not a step'), 1)
     worm.advance(1 / 30, ground, p, 0)
-    p.follow(worm.state.charge ? wormView(w, ground, p) : undefined)
+    p.follow(...worm.state.charges.map((charge) => wormView(charge, ground, p)))
     assert.ok(Math.abs(p.y - before) < 2)
     assert.ok(Math.abs(p.surfaceAt(p.x, p.z) - p.y) < 1e-6)
     peak = Math.max(peak, p.y)
@@ -63,6 +71,33 @@ test('moving sand carries jumps, leaves rock still and releases the flight camer
   assert.equal(p.y, 0)
 })
 
+test('crossing wakes carry the observer by their combined displacement and leave no residual height', () => {
+  const p = new Player({ ...ground, sandWeight: () => 1 })
+  const views = [0, Math.PI / 2].map((yaw) => {
+    const { w } = setup(7109, 'overlook')
+    const dx = Math.sin(yaw),
+      dz = Math.cos(yaw)
+    Object.assign(w, {
+      age: 78,
+      locked: true,
+      remaining: 90,
+      x: p.x - dx * 90,
+      z: p.z - dz * 90,
+      dx,
+      dz,
+    })
+    return wormView(w, ground, p)
+  })
+  p.follow(views[0])
+  const first = p.y
+  p.follow(views[1])
+  const second = p.y
+  p.follow(...views)
+  assert.ok(first < 0 && second < 0 && Math.abs(p.y - first - second) < 1e-6)
+  p.follow()
+  assert.ok(Math.abs(p.y) < 1e-6)
+})
+
 test('the same movement builds pressure according to substrate, pace and impacts', () => {
   const walk = disturbance(sand, 3, 0, 1)
   assert.ok(Math.abs(44 * walk - 1) < 1e-6)
@@ -89,12 +124,12 @@ test('standing still breaks the rhythm, flight and airtime do not count, landing
   p.airborne = true
   move(1, 6.6)
   assert.equal(worm.state.pressure, 0)
-  assert.equal(worm.state.charge, null)
+  assert.equal(worm.state.charges.length, 0)
   p.airborne = false
   const crust = { ...ground, conditions: () => drum }
   worm.advance(1 / 60, crust, p, 0, 3.65)
   for (let i = 0; i < 25; i++) worm.advance(1 / 60, crust, p, 3)
-  assert.ok(worm.state.charge)
+  assert.ok(worm.state.charges.length)
 })
 test('distant, buried wormsign precedes the breach, shake and fatal contact at different frame rates', () => {
   const sizes = new Set()
@@ -118,7 +153,7 @@ test('distant, buried wormsign precedes the breach, shake and fatal contact at d
   }
   assert.ok(sizes.size >= 3)
 })
-test('giants over 400 m can spawn, reload and strike from either direction within five minutes', () => {
+test('giants over 400 m can spawn, reload and strike from either direction in under two minutes', () => {
   for (const [seed, below] of [
     [206, false],
     [395, true],
@@ -131,7 +166,7 @@ test('giants over 400 m can spawn, reload and strike from either direction withi
     assert.ok(w.locked && validWorm(worm.state))
     const resumed = new Worm(seed, structuredClone(worm.state))
     for (let i = 0; i < 40 * 30 && !resumed.caught; i++) resumed.advance(1 / 30, ground, p, 0)
-    assert.ok(resumed.caught && resumed.state.charge.age <= 300.1)
+    assert.ok(resumed.caught && resumed.state.charges[0].age <= 110)
     assert.ok(validWorm(resumed.state))
   }
 })
@@ -142,8 +177,8 @@ test('sprinting on commitment clears smaller heads but can be too late for a gia
   for (let seed = 1; seed <= 128; seed++) {
     const { worm, w, p } = setup(seed)
     diameter += 2 * w.radius
-    for (let n = 0; n < 335 * 30 && worm.state.charge && !worm.caught; n++) {
-      const speed = w.locked ? 6.6 : 0
+    for (let n = 0; n < 335 * 30 && worm.state.charges.length && !worm.caught; n++) {
+      const speed = w.locked && w.remaining > 0 ? 6.6 : 0
       p.x += (w.dz * speed) / 30
       p.z -= (w.dx * speed) / 30
       worm.advance(1 / 30, ground, p, speed)
@@ -155,10 +190,9 @@ test('sprinting on commitment clears smaller heads but can be too late for a gia
       continue
     }
     misses++
-    assert.equal(worm.state.charge, null)
-    assert.equal(worm.state.cooldown, 24)
-    for (let n = 0; n < 90; n++) worm.advance(1 / 30, { ...ground, conditions: () => drum }, p, 5)
-    assert.equal(worm.state.pressure, 0)
+    assert.equal(worm.state.charges.length, 0)
+    assert.equal(worm.plant(ground, p, 80), undefined)
+    assert.ok(worm.state.charges[0].thumper)
   }
   assert.ok(diameter / 128 > 70)
   assert.ok(misses > 32 && late > 24)
@@ -184,9 +218,9 @@ test('a shelf across the course turns the worm away and bedrock prevents attacks
   const sheltered = { ...ground, conditions: (x, z) => (Math.hypot(x, z) < 56 ? rock : sand) }
   for (let i = 0; i < 75 * 30; i++) worm.advance(1 / 30, sheltered, p, 6.6)
   assert.ok(w.dive > 0 && !worm.caught)
-  assert.equal(worm.state.charge, null)
+  assert.equal(worm.state.charges.length, 0)
   worm.summon(sheltered, p)
-  assert.equal(worm.state.charge, null)
+  assert.equal(worm.state.charges.length, 0)
 })
 test('anonymous saves preserve the same attack, reject broken state and retire even a full reservoir', (t) => {
   const store = runStore(':memory:')
@@ -201,7 +235,7 @@ test('anonymous saves preserve the same attack, reject broken state and retire e
   for (const bad of [
     null,
     { ...worm.state, pressure: 2 },
-    { ...worm.state, charge: { ...worm.state.charge, dx: 70 } },
+    { ...worm.state, charges: [{ ...worm.state.charges[0], dx: 70 }] },
   ]) {
     assert.equal(save({ ...progress, worm: bad }), null)
   }
@@ -241,7 +275,7 @@ test('steady sprinting triggers sooner than walking regardless of the frame rate
       const p = person()
       const worm = new Worm(7109)
       let frames = 0
-      while (!worm.state.charge && frames < 46 * fps) {
+      while (!worm.state.charges.length && frames < 46 * fps) {
         p.z += speed / fps
         worm.advance(1 / fps, ground, p, speed)
         frames++
@@ -265,23 +299,23 @@ test('quiet lateral movement on loose sand leaves the worm headed for the last i
   assert.notEqual(w.dx, dx)
 })
 
-test('large worms stalk for minutes with a variable deadline and remain saveable', () => {
+test('large worms preserve their long sightlines with shorter, varied approaches', () => {
   const sizes = []
   const arrivals = []
   for (const seed of [1, 71]) {
     const { worm, w, p } = setup(seed)
-    assert.ok(w.radius > 70 && w.remaining > 700)
+    assert.ok(w.radius > 70 && w.remaining > 2200)
     sizes.push(w.radius)
     for (let i = 0; i < 300 * 30 && !worm.caught; i++) {
       worm.advance(1 / 30, ground, p, 0)
       const v = wormView(w, ground, p)
       if (v.range >= v.r + 42 || (v.radial && v.elapsed < -2.5)) assert.equal(v.shake, 0)
-      if (i === 180 * 30) assert.ok(validWorm(structuredClone(worm.state)))
+      if (i === 60 * 30) assert.ok(validWorm(structuredClone(worm.state)))
     }
-    assert.ok(worm.caught && w.age > 240 && w.age <= 300)
+    assert.ok(worm.caught && w.age > 60 && w.age <= 110)
     arrivals.push(w.age)
   }
-  assert.ok(Math.abs(sizes[0] - sizes[1]) < 1 && Math.abs(arrivals[0] - arrivals[1]) > 20)
+  assert.ok(Math.abs(sizes[0] - sizes[1]) < 1 && Math.abs(arrivals[0] - arrivals[1]) > 5)
 })
 test('a sinkhole holds its centre through a reload and swallows only the area inside the rim', () => {
   const { worm, w, p } = setup(1, 'sinkhole')
@@ -294,13 +328,13 @@ test('a sinkhole holds its centre through a reload and swallows only the area in
   ]) {
     const copy = new Worm(1, structuredClone(worm.state))
     const player = { ...p, x: distance * w.radius, airborne: true }
-    for (let i = 0; i < 15 * 30 && copy.state.charge && !copy.caught; i++) {
-      const view = wormView(copy.state.charge, ground, player)
+    for (let i = 0; i < 15 * 30 && copy.state.charges.length && !copy.caught; i++) {
+      const view = wormView(copy.state.charges[0], ground, player)
       assert.ok(view.radial && Math.hypot(view.x - start.x, view.z - start.z) < 0.001)
       copy.advance(1 / 30, ground, player, 6.6)
     }
     assert.equal(copy.caught, swallowed)
-    if (!swallowed) assert.equal(copy.state.charge, null)
+    if (!swallowed) assert.equal(copy.state.charges.length, 0)
   }
 })
 test('old straight charges load, invalid sizes, timing and attack types do not', () => {
@@ -315,7 +349,7 @@ test('old straight charges load, invalid sizes, timing and attack types do not',
     { strikeAt: 301 },
     { strikeAt: NaN },
   ]) {
-    assert.equal(validWorm({ ...worm.state, charge: { ...w, ...fields } }), false)
+    assert.equal(validWorm({ ...worm.state, charges: [{ ...w, ...fields }] }), false)
   }
 })
 test('the rumble drops in pitch with size and falls silent when the encounter ends', () => {
@@ -348,7 +382,7 @@ test('a giant beyond the terrain window survives a checkpoint and accelerates in
   assert.ok(first.range > 2000 && first.fade === 1 && first.shake === 0 && !w.locked)
   assert.ok(validWorm(worm.state))
   const loaded = new Worm(7109, structuredClone(worm.state))
-  const charge = loaded.state.charge
+  const charge = loaded.state.charges[0]
   let high = 0,
     impact = 0,
     crestTime = 0,
@@ -368,17 +402,17 @@ test('a giant beyond the terrain window survives a checkpoint and accelerates in
   assert.ok(high > w.radius * 0.9 && impact > 0.95 && impactTime > crestTime)
   assert.ok(loaded.caught && charge.age > 66 && charge.age < 70)
   for (const fields of [{ speed: 65 }, { remaining: 4000 }]) {
-    assert.equal(validWorm({ ...worm.state, charge: { ...w, ...fields } }), false)
+    assert.equal(validWorm({ ...worm.state, charges: [{ ...w, ...fields }] }), false)
   }
 })
 
 test('leaving quietly before the final charge avoids even the fastest preview', () => {
   const { worm, p } = setup(7109, 'colossus')
-  for (let i = 0; i < 80 * 30 && worm.state.charge; i++) {
+  for (let i = 0; i < 80 * 30 && worm.state.charges.length; i++) {
     p.z += 1.55 / 30
     worm.advance(1 / 30, ground, p, 1.55)
   }
-  assert.ok(!worm.caught && !worm.state.charge)
+  assert.ok(!worm.caught && !worm.state.charges.length)
 })
 
 test('spray follows the previous vents around a turn and resets for another encounter', () => {
@@ -399,7 +433,7 @@ test('overlook frames a maximum-range charge from the ridge all the way to conta
   const ground = new Terrain(7109, undefined, nextCenter(p.x, 0), nextCenter(p.z, 0))
   const worm = new Worm(ground.seed)
   worm.summon(ground, p, 'overlook')
-  const w = worm.state.charge
+  const w = worm.state.charges[0]
   const eye = ground.sample(p.x, p.z) + 1.7
   assert.equal(w.radius, maxWormRadius)
   assert.equal(w.radius * 2, 450)
@@ -416,7 +450,7 @@ test('overlook frames a maximum-range charge from the ridge all the way to conta
     horizon = Math.max(horizon, (y - eye) / d)
   }
   assert.ok(eye - low > 60)
-  for (let i = 0; i < 85 * 30 && !worm.caught && worm.state.charge; i++)
+  for (let i = 0; i < 85 * 30 && !worm.caught && worm.state.charges.length; i++)
     worm.advance(1 / 30, ground, p, 0)
   assert.ok(worm.caught && w.dive === 0 && w.age > 79 && w.age < 81)
 })
@@ -625,7 +659,7 @@ test('a submerged strike builds from depth even when the eye is directly above t
   assert.equal(at(-6).doppler, 1)
 })
 
-test('a thumper needs deep sand, a clear approach, and a free encounter slot', () => {
+test('a thumper needs deep sand and a clear approach even during another call', () => {
   const worm = new Worm(7109)
   const p = person()
   worm.state.pressure = 0.37
@@ -635,12 +669,103 @@ test('a thumper needs deep sand, a clear approach, and a free encounter slot', (
   assert.match(worm.plant(ground, { ...p, airborne: true }, 100), /on foot/)
   const blocked = { ...ground, conditions: (_x, z) => (z > 35 ? rock : sand) }
   assert.match(worm.plant(blocked, p, 100), /bearing/)
-  assert.deepEqual(worm.state, { pressure: 0.37, cooldown: 0, count: 0, charge: null })
+  assert.deepEqual(worm.state, { pressure: 0.37, count: 0, charges: [] })
   assert.equal(worm.plant(ground, p, 100), undefined)
+  assert.equal(worm.state.pressure, 0.37)
   const before = structuredClone(worm.state)
-  assert.match(worm.plant(ground, p, 100), /already/)
+  assert.match(worm.plant(blocked, p, 100), /bearing/)
   assert.deepEqual(worm.state, before)
-  assert.ok(!validWorm({ ...before, charge: { ...before.charge, thumper: 3 } }))
+  assert.ok(!validWorm({ ...before, charges: [{ ...before.charges[0], thumper: 3 }] }))
+})
+
+test('continuous movement attracts additional worms on separate bearings while others close in', () => {
+  const crust = { ...ground, conditions: () => drum }
+  const p = person()
+  const worm = new Worm(7109)
+  for (let i = 0; i < 11 * 30; i++) {
+    p.z += 0.1
+    worm.advance(1 / 30, crust, p, 3)
+  }
+  const { charges } = worm.state
+  assert.equal(charges.length, 3)
+  assert.ok(
+    worm.state.pressure > 0 && charges[0].age > charges[1].age && charges[1].age > charges[2].age,
+  )
+  for (const a of charges)
+    for (const b of charges) {
+      if (a !== b) assert.ok(a.dx * b.dx + a.dz * b.dz < 0.8)
+    }
+  const positions = charges.map((w) => [w.x, w.z])
+  for (let i = 0; i < 60; i++) worm.advance(1 / 30, crust, p, 0)
+  assert.equal(charges.length, 3)
+  charges.forEach((w, i) => assert.ok(Math.hypot(w.x - positions[i][0], w.z - positions[i][1]) > 8))
+})
+
+test('back-to-back stakes leave room for footfalls, and a spent slot can be reused on the same tick', () => {
+  const p = person()
+  const worm = new Worm(7109)
+  const { charges } = worm.state
+  worm.state.pressure = 0.99
+  for (let i = 0; i < maxWorms - 1; i++) {
+    p.yaw = i
+    assert.equal(worm.plant(ground, p, 240), undefined)
+  }
+  assert.match(worm.plant(ground, p, 100), /active/)
+  assert.equal(charges.length, maxWorms - 1)
+  assert.equal(worm.state.pressure, 0.99)
+  for (let i = 0; i < 30; i++) worm.advance(1 / 30, ground, p, 3)
+  assert.equal(charges.length, maxWorms)
+  assert.ok(charges.slice(0, -1).every((w) => w.thumper))
+  assert.equal(charges.at(-1).thumper, false)
+  assert.equal(worm.summon(ground, p), false)
+  assert.match(worm.plant(ground, p, 100), /active/)
+  assert.ok(validWorm(worm.state))
+  const next = charges[1],
+    before = next.age
+  charges[0].dive = 1.99
+  worm.advance(1 / 30, ground, p, 3)
+  assert.equal(charges[0], next)
+  assert.ok(next.age > before)
+  assert.equal(worm.plant(ground, p, 80), undefined)
+  assert.equal(charges.length, maxWorms)
+  assert.ok(validWorm(worm.state))
+  const crust = { ...ground, conditions: () => drum }
+  for (let i = 0; i < 90; i++) worm.advance(1 / 30, crust, p, 6)
+  assert.equal(worm.state.pressure, 1)
+  const spent = charges.find((w) => !w.thumper)
+  spent.dive = 1.99
+  worm.advance(1 / 30, crust, p, 6)
+  assert.equal(charges.length, maxWorms)
+  assert.ok(!charges.includes(spent) && !charges.at(-1).thumper)
+  assert.equal(worm.state.pressure, 0)
+})
+
+test('the worm that reaches the player first owns the death camera, even if planted last', () => {
+  const p = person()
+  const worm = new Worm(7109)
+  assert.equal(worm.plant(ground, p, 450), undefined)
+  p.yaw = Math.PI / 2
+  assert.equal(worm.plant(ground, p, 24), undefined)
+  const [giant, small] = worm.state.charges
+  for (let i = 0; i < 46 * 60 && !worm.caught; i++) worm.advance(1 / 60, ground, p, 0)
+  assert.ok(worm.caught && giant.remaining > 0)
+  assert.equal(worm.state.charges[0], small)
+  assert.ok(validWorm(worm.state))
+})
+
+test('legacy checkpoints carry the current approach forward without restoring old cooldowns', () => {
+  const { w, p } = setup()
+  const old = { count: 1, pressure: 0.42, cooldown: 24, charge: null }
+  assert.ok(validWorm(old))
+  const calm = new Worm(7109, old)
+  assert.equal(calm.plant(ground, p, 90), undefined)
+  const pursuing = { ...old, charge: structuredClone(w), cooldown: 0 }
+  assert.ok(validWorm(pursuing))
+  const restored = new Worm(7109, pursuing)
+  assert.deepEqual(restored.state, { count: 1, pressure: 0.42, charges: [w] })
+  assert.equal(restored.plant(ground, p, 450), undefined)
+  assert.ok(validWorm(restored.state))
+  assert.equal(restored.state.charges.length, 2)
 })
 
 test('thumper calls vary around the requested size and bearing without following the player', () => {
@@ -652,7 +777,7 @@ test('thumper calls vary around the requested size and bearing without following
   for (let seed = 1; seed <= 60; seed++) {
     const worm = new Worm(seed)
     worm.plant(ground, p, 100)
-    const w = worm.state.charge
+    const w = worm.state.charges[0]
     assert.ok(w.thumper && w.radius >= 42 && w.radius <= 58)
     const offset = Math.atan2(-w.dx, -w.dz) - p.yaw
     assert.ok(Math.cos(offset) >= Math.cos(Math.PI / 12))
@@ -660,16 +785,16 @@ test('thumper calls vary around the requested size and bearing without following
     if (w.radius < 50) small++
     if (w.below) radial++
     const resumed = new Worm(seed, structuredClone(worm.state))
-    const approach = resumed.state.charge
+    const approach = resumed.state.charges[0]
     const walker = { ...p }
-    for (let i = 0; i < 340 * 20 && resumed.state.charge && !resumed.caught; i++) {
+    for (let i = 0; i < 340 * 20 && resumed.state.charges.length && !resumed.caught; i++) {
       if (i < 360) {
         walker.x += w.dz * 0.31
         walker.z -= w.dx * 0.31
       }
-      resumed.advance(0.05, ground, walker, 6.2, 0.4)
+      resumed.advance(0.05, ground, walker, i < 360 ? 6.2 : 0, i === 100 ? 0.4 : 0)
     }
-    assert.ok(!resumed.caught && !resumed.state.charge && resumed.state.cooldown > 0)
+    assert.ok(!resumed.caught && !resumed.state.charges.length)
     assert.ok(Math.abs(approach.x + approach.dx * approach.remaining - anchor.x) < 0.0001)
     assert.ok(Math.abs(approach.z + approach.dz * approach.remaining - anchor.z) < 0.0001)
   }
@@ -687,4 +812,68 @@ test('a rising mouth reverses smoothly with no dwell at its highest point', () =
     assert.ok(Math.abs(at(0.45 + t) - at(0.45 - t)) < 0.00001)
   }
   assert.ok(at(3.45) < -w.radius)
+})
+
+test('every thumper size reaches the beacon across a save and an observer taking flight', () => {
+  const sizes = [24, 40, 60, 80, 100, 125, 150, 180, 220, 260, 300, 350, 400, 450]
+  const attacks = new Set()
+  for (const d of sizes)
+    for (const fps of [20, 60, 120]) {
+      const dt = 1 / fps
+      const seed = d * fps + 1
+      const p = person()
+      let worm = new Worm(seed)
+      assert.equal(worm.plant(ground, p, d), undefined)
+      for (let i = 0; i < fps; i++) worm.advance(dt, ground, p, 0)
+      // Fly away from the original course, then watch from above the beacon.
+      worm = new Worm(seed, structuredClone(worm.state))
+      const w = worm.state.charges[0]
+      attacks.add(w.below)
+      p.free = true
+      p.x = 4400
+      let arrived = false
+      for (let i = 0; i < 336 * fps && worm.state.charges.length; i++) {
+        if (w.locked) p.x = 0
+        const before = w.remaining
+        worm.advance(dt, ground, p, 42, 4)
+        if (!arrived) {
+          assert.ok(w.remaining < before && !w.dive)
+          if (w.remaining <= 0) {
+            arrived = true
+            assert.ok(w.age <= 110 + dt)
+            assert.ok(Math.hypot(w.x + w.dx * w.remaining, w.z + w.dz * w.remaining - 1.5) < 0.0001)
+          }
+        }
+      }
+      assert.ok(arrived && !worm.caught && !worm.state.charges.length)
+    }
+  assert.equal(attacks.size, 2)
+})
+
+test('a constrained approach cannot spend minutes crawling the last few metres before a charge', () => {
+  const canyon = { ...ground, conditions: (_x, z) => (z > 1000 ? rock : sand) }
+  const worm = new Worm(7109)
+  const p = person()
+  assert.equal(worm.plant(canyon, p, 450), undefined)
+  const w = worm.state.charges[0]
+  assert.ok(w.remaining < 1100 && w.strikeAt > 65)
+  const start = w.remaining
+  for (let i = 0; i < 100; i++) worm.advance(0.05, canyon, p, 0)
+  assert.ok(start - w.remaining >= 89.99)
+  for (let i = 0; i < 300 * 20 && worm.state.charges.length && !worm.caught; i++)
+    worm.advance(0.05, canyon, p, 0)
+  assert.ok(worm.caught)
+})
+
+test('returning to the ground before the thumper strike restores the risk of being swallowed', () => {
+  const p = person(),
+    worm = new Worm(7109)
+  worm.plant(ground, p, 100)
+  p.free = true
+  const w = worm.state.charges[0]
+  for (let i = 0; i < 300 * 20 && !w.locked; i++) worm.advance(0.05, ground, p, 6)
+  assert.ok(w.locked && !worm.caught)
+  p.free = false
+  for (let i = 0; i < 30 * 20 && !worm.caught; i++) worm.advance(0.05, ground, p, 0)
+  assert.ok(worm.caught)
 })

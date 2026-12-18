@@ -23,7 +23,7 @@ function post(
   material: ShaderMaterial,
   spent: boolean,
   item?: Instrument,
-  planted = false,
+  planted?: 'stake' | 'hammer',
 ) {
   const positions: number[] = [],
     colors: number[] = [],
@@ -66,10 +66,15 @@ function post(
     return mesh
   }
   if (planted) {
-    // The weighted head slides down the spindle. Keep it in one draw
-    // with the planted shaft by tagging moving vertices with negative alpha.
+    // Each stake has its own beat, shared by the falling weight and audio.
     function ring(y: number, height: number, diameter: number, tint: number[], kind = 0) {
       part(CreateCylinderVertexData({ height, diameter, tessellation: 24 }), 0, y, 0, tint, kind)
+    }
+    if (planted === 'hammer') {
+      ring(0.645, 0.11, 0.208, iron)
+      ring(0.6, 0.025, 0.212, dark)
+      ring(0.681, 0.022, 0.212, bronze)
+      return build('thumper piston')
     }
     ring(0.06, 0.82, 0.113, iron)
     ring(0.145, 0.18, 0.18, dark)
@@ -78,9 +83,6 @@ function post(
     ring(0.39, 0.05, 0.17, flag)
     ring(0.453, 0.043, 0.19, bronze)
     ring(0.637, 0.39, 0.052, bronze)
-    ring(0.645, 0.11, 0.208, iron, -1)
-    ring(0.6, 0.025, 0.212, dark, -1)
-    ring(0.681, 0.022, 0.212, bronze, -1)
     ring(0.82, 0.046, 0.09, dark)
     ring(0.848, 0.016, 0.054, lamp, 1)
     return build('thumper')
@@ -234,25 +236,42 @@ function post(
   return build('survey post')
 }
 export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrain) {
-  let device: Mesh | undefined
-  function thumper(w: Charge | null, view?: WormView) {
-    if (!w?.thumper || w.dive || w.remaining <= 0 || !view) {
-      device?.setEnabled(false)
-      return
+  const devices: { stake: Mesh; hammer: Mesh }[] = []
+  const strikes = new Map<Charge, { x: number; z: number; beat: number }>()
+  let closestStake: Mesh | undefined
+  function thumpers(views: ReadonlyMap<Charge, WormView>, eye: { x: number; z: number }) {
+    strikes.clear()
+    closestStake = undefined
+    let distance = Infinity
+    for (const w of views.keys()) {
+      if (!w.thumper || w.dive || w.remaining <= 0) continue
+      const slot = strikes.size
+      if (!devices[slot]) {
+        const stake = post(scene, material, false, 'thumper', 'stake')
+        const hammer = post(scene, material, false, 'thumper', 'hammer')
+        hammer.parent = stake
+        devices.push({ stake, hammer })
+      }
+      const { stake, hammer } = devices[slot]
+      const x = w.x + w.dx * w.remaining,
+        z = w.z + w.dz * w.remaining
+      let y = terrain.sample(x, z)
+      for (const wake of views.values()) y += sandShift(wake, x, z)
+      stake.position.set(x, y, z)
+      stake.setEnabled(true)
+      const beat = w.age / 1.36
+      const phase = beat - Math.floor(beat)
+      hammer.position.y =
+        -0.112 * (Math.max(0, 1 - phase * 1.55) ** 2 + Math.max(0, 1 - (1 - phase) * 11) ** 2)
+      strikes.set(w, { x, z, beat: Math.floor(beat) })
+      const d = (x - eye.x) ** 2 + (z - eye.z) ** 2
+      if (d < distance) {
+        distance = d
+        closestStake = stake
+      }
     }
-    device ??= post(scene, material, false, 'thumper', true)
-    device.setEnabled(true)
-    const x = w.x + w.dx * w.remaining,
-      z = w.z + w.dz * w.remaining
-    const y = terrain.sample(x, z) + sandShift(view, x, z)
-    device.position.set(x, y, z)
-    const beat = w.age / 1.36
-    const phase = beat - Math.floor(beat)
-    material.setFloat(
-      'piston',
-      Math.max(0, 1 - phase * 1.55) ** 2 + Math.max(0, 1 - (1 - phase) * 11) ** 2,
-    )
-    return { x, z, beat: Math.floor(beat) }
+    for (let i = strikes.size; i < devices.length; i++) devices[i].stake.setEnabled(false)
+    return strikes
   }
   const models = new Map<Instrument | undefined, Mesh>()
   const empty = post(scene, material, true)
@@ -329,9 +348,9 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
     return nearest?.position
   }
   return {
-    thumper,
+    thumpers,
     get beacon() {
-      return device?.isEnabled() ? device.position : undefined
+      return closestStake?.position
     },
     refresh,
     nearby,

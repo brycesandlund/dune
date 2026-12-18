@@ -1,4 +1,4 @@
-import type { Worm, WormState } from './worm.ts'
+import type { Worm, WormCheckpoint } from './worm.ts'
 import type { Survival } from './cycle.ts'
 import type { Player } from './player.ts'
 
@@ -15,7 +15,7 @@ interface Run {
   pitch: number
   found: string[]
   explored: number[]
-  worm?: WormState
+  worm?: WormCheckpoint
   swallowed?: boolean
 }
 

@@ -25,6 +25,30 @@ vec2 wormShade(vec3 p){
   float amount=course.w*eruption.y;
   return vec2((1.-shadeFactor*amount)*(1.-.69*penumbra),(1.-occlusion*amount*.69)*(1.-.13*penumbra));
 }
+// Each plume intercepts the light independently. Use the closest active
+// head in units of its radius for the fine flow texture on the shared bed.
+vec2 combinedShade(vec3 p){
+  maw=vec4(0.,0.,0.,1.);
+  course=eruption=vec4(0.);
+  wormSlot=0;
+  vec2 light=vec2(1.);
+  float best=1.e20;
+  int closest=0;
+  for(int i=0;i<wormCount;i++){
+    loadWorm(i);
+    vec2 q=(p.xz-maw.xz)/maw.w;
+    float d2=dot(q,q);
+    if(d2>100. && course.w<=0.)continue;
+    float score=d2/max(.001,eruption.y);
+    if(score<best){
+      closest=i;
+      best=score;
+    }
+    light*=wormShade(p);
+  }
+  if(wormCount>1)loadWorm(closest);
+  return light;
+}
 // Project the pole and survey case in the dominant light's tangent plane.
 float postShade(vec3 p){
   if(dot(p,p)>900.)return 0.;
@@ -94,7 +118,7 @@ void main(){
   float shadow=visibility(p), rock=field.b;
   // Steep cliff edges can cross the interpolated sand/stone mask.
   rock=max(rock,(1.-smoothstep(.38,.64,n.y))*(1.-upheaval.x));
-  vec2 shade=wormShade(point);
+  vec2 shade=combinedShade(point);
   shadow*=shade.x*skyLight.z*(1.-silhouette(point))*(1.-postShade(point-stationPoint));
   vec3 localBeacon=point-beacon;
   if(dot(localBeacon,localBeacon)<100.){
@@ -107,7 +131,7 @@ void main(){
   }
   // The wall cuts off the direct beam as it overtakes each ridge.
   float inside=point.z-sandstorm.x;
-  shadow*=1.-.9*sandstorm.w*smoothstep(-95.,50.,min(inside,sandstorm.y-inside));
+  shadow*=1.-.9*smoothstep(-135.,50.,min(inside,sandstorm.y-inside));
   float day=smoothstep(.06,.58,solar.y);
   float a=noise(p*.22), b=noise(p*.67);
   vec2 track=vec2(0.);
@@ -125,7 +149,8 @@ void main(){
   track=vec2(sat(dent*46.),sat(rim*178.));
 #endif
   // Loose sand can blow across the bed, but cannot climb exposed walls.
-  float sandWind=wind*(1.-smoothstep(.02,.38,rock))*smoothstep(.45,.76,normalize(slope).y);
+  float squall=stormWind(point.z);
+  float sandWind=mix(wind,1.65,squall)*(1.-smoothstep(.02,.38,rock))*smoothstep(.45,.76,normalize(slope).y);
   vec3 sand=duneMaterial(p,n,rd,shadow,day,dist,track,sandWind,field.ra);
   if(upheaval.x>.001){
     // Rolling sand loses its ordered wind comb. Uneven bands of loose
@@ -199,7 +224,17 @@ void main(){
   // Low wind-driven sheets of airborne sand.
   vec2 drift=p*vec2(.041,.29)-clockTime*vec2(.45,.18);
   float dust=smoothstep(.57,.86,clouds(drift+vec2(b*.23,a*.7)));
-  col=mix(col,vec3(1.,.72,.43),dust*sandWind*.12*smoothstep(1.,28.,dist));
+  if(squall>0.){
+    // Sheets race downwind above the saltating grains. They reach
+    // the foreground before the dense wall hides the next ridge.
+    vec2 path=vec2(p.y-sandstorm.x,p.x-5.5*sandstorm.z);
+    vec3 gust=eddies(path*vec2(.056,.226));
+    vec2 lines=path*vec2(.27,2.7)+gust.rg+vec2(-.8,.21)*sandstorm.z;
+    float scouring=.56*gust.b+.3*skyNoise(lines)+.14*skyNoise(lines*vec2(1.9,4.4));
+    dust=mix(dust,smoothstep(.27,.78,scouring),squall);
+  }
+  float driftAmount=mix(.12*smoothstep(1.,28.,dist),.38*smoothstep(.65,4.,dist),squall);
+  col=mix(col,vec3(1.,.72,.43),dust*sandWind*driftAmount);
   // Thinner dust above the basin keeps the lit and shadowed sides of
   // distant cliffs distinct. Keep the stronger haze in low, grazing light.
   float optical=dist*(.00132+.00041*wind)*exp(-max(0.,point.y)*.005);

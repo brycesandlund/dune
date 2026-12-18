@@ -1,5 +1,5 @@
 import { type Listener, wormSound, wormSource } from './wormSound.ts'
-import type { WormView } from './worm.ts'
+import type { Charge, WormView } from './worm.ts'
 import type { Player } from './player.ts'
 import { clamp, smooth } from './terrain.ts'
 
@@ -56,6 +56,8 @@ export class Soundscape {
   private windBus!: GainNode
   private stepBus!: GainNode
   private winds: { amp: GainNode; filter: BiquadFilterNode; pan: StereoPannerNode }[] = []
+  private storm?: ReturnType<Soundscape['stormBank']>
+  private impacts?: AudioBuffer
   private pulse!: GainNode
   private breath!: GainNode
   private rasp!: BiquadFilterNode
@@ -70,19 +72,10 @@ export class Soundscape {
   private sand!: ReturnType<Soundscape['layer']>
   private cloth!: ReturnType<Soundscape['layer']>
   private resonance!: GainNode
-  private rumbling = false
-  private lastView?: WormView
-  private tremors: ReturnType<Soundscape['layer']>[] = []
-  private grinding!: ReturnType<Soundscape['layer']>
-  private grains!: ReturnType<Soundscape['layer']>
-  private wormBus!: GainNode
-  private wormPan!: StereoPannerNode
-  private wormFilter!: BiquadFilterNode
-  private wormPresence!: BiquadFilterNode
-  private bellow!: OscillatorNode
-  private throat!: BiquadFilterNode
-  private voice!: GainNode
-  private rumble: { osc: OscillatorNode; amp: GainNode }[] = []
+  private wormMix!: GainNode
+  private voices = new Map<Charge, ReturnType<Soundscape['wormVoice']>>()
+  private warning?: ReturnType<Soundscape['layer']>[]
+  private lastBeat = new WeakMap<Charge, number>()
   private song = new DuneSong()
   private traveller?: Player
 
@@ -126,6 +119,8 @@ export class Soundscape {
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
     this.windBus = ctx.createGain()
     this.windBus.connect(this.bus)
+    this.wormMix = ctx.createGain()
+    this.wormMix.connect(this.bus)
     this.stepBus = ctx.createGain()
     this.stepBus.connect(this.bus)
     for (const [freq, q] of [
@@ -208,6 +203,7 @@ export class Soundscape {
   // Short, uneven clusters of impacts. Generate them on the sample
   // clock once, so individual grains remain distinct at low frame rates.
   private grainBed() {
+    if (this.impacts) return this.impacts
     const ctx = this.ctx!
     const rate = ctx.sampleRate
     const buffer = ctx.createBuffer(1, rate * 5, rate)
@@ -231,11 +227,91 @@ export class Soundscape {
         }
       }
     }
+    this.impacts = buffer
     return buffer
   }
+
+  // The far wall is a broad, rolling source. Uncorrelated layers carry its
+  // weight up into the low mids on speakers that roll off below 100 Hz.
+  private stormBank() {
+    const bands = [
+      // Hz, Q, playback rate, stereo spread, level
+      [32, 1.25, 0.42, 0, 5.2],
+      [43, 6.1, 0.36, -0.08, 8.4],
+      [83, 5.3, 0.48, 0.12, 5.1],
+      [127, 4.6, 0.67, -0.21, 3.6],
+      [55, 1.48, 0.52, -0.15, 3.6],
+      [93, 1.26, 0.69, 0.23, 2.8],
+      [158, 1.38, 0.81, -0.37, 1.95],
+      [242, 1.1, 0.59, 0.46, 1.04],
+      [405, 1.6, 0.77, -0.29, 0.56],
+      [765, 1.42, 0.86, 0.35, 0.22],
+    ].map(([hz, q, rate, spread, level]) => {
+      const layer = this.layer(hz, q, this.windBus)
+      layer.source.playbackRate.value = rate
+      return { ...layer, hz, spread, level, resonant: q > 4 }
+    })
+    const grit = this.layer(1920, 0.84, this.windBus, this.grainBed())
+    return { bands, grit }
+  }
+
+  private stormRoar(t: number, yaw: number, rumble: number, wind: number) {
+    // Release the looping sources between storms, including diagnostic jumps.
+    if (!rumble && !wind) {
+      if (this.storm) {
+        for (const layer of [...this.storm.bands, this.storm.grit]) {
+          layer.amp.gain.setTargetAtTime(0, t, 0.09)
+          layer.source.stop(t + 0.65)
+        }
+        this.storm = undefined
+      }
+      return
+    }
+    const { bands, grit } = (this.storm ??= this.stormBank())
+    // Slow surges in the wall, faster pressure drops and sand strikes as
+    // it passes. Their clocks overlap without a common rhythmic downbeat.
+    const roll = Math.sin(0.71 * t + 1.23 * Math.cos(0.41 * t))
+    const gust = clamp(
+      0.43 +
+        0.31 * Math.sin(2.23 * t + 3 * Math.sin(0.62 * t)) +
+        0.2 * Math.cos(4.17 * t) +
+        0.15 * Math.sin(7.61 * t),
+    )
+    const buffet = gust * gust
+    const pressure = rumble * (0.87 + 0.13 * roll) + wind * (0.22 + 0.42 * buffet)
+    // A slower rolling resonance moves through the bottom octaves
+    // before the wind arrives. Drift the peaks together, keeping a
+    // broad, uneven pitch contour without a repeated musical note.
+    const swell = clamp(0.43 + 0.35 * roll + 0.27 * Math.sin(1.43 * t + 2.2 * roll))
+    const surge = 0.46 + 1.25 * swell * swell
+    const sweep = 0.5 * Math.sin(1.61 * t) + 0.27 * Math.cos(0.95 * t)
+    const bearing = -Math.sin(yaw)
+    for (const { hz, level, spread, resonant, amp, filter, pan } of bands) {
+      // The nearer the front, the more upper harmonics cut through.
+      const highs = clamp((hz - 55) / 325)
+      const lift = 1 - highs * (1 - clamp(0.13 + rumble * 0.78 + wind * 0.51))
+      const curl = Math.sin(t * (0.43 + hz * 0.003) + spread * 8 + 0.93 * roll)
+      const pulse = 1 + 0.17 * curl + wind * highs * 0.42 * buffet
+      const body = resonant ? surge * (1 - 0.25 * wind) : 1
+      const drift = resonant ? 0.055 * curl + 0.09 - 0.19 * swell : 0.12 * curl + 0.13 * buffet * wind
+      amp.gain.setTargetAtTime(level * pressure * lift * pulse * body, t, 0.16 - 0.09 * wind)
+      filter.frequency.setTargetAtTime(hz * (1 + drift), t, 0.14)
+      pan.pan.setTargetAtTime(
+        spread + (0.09 + 0.31 * highs) * bearing * (1 - wind) + wind * 0.27 * sweep,
+        t,
+        0.12,
+      )
+    }
+    const spray = wind * (0.12 + 0.63 * buffet)
+    grit.amp.gain.setTargetAtTime(spray, t, 0.025)
+    grit.source.playbackRate.setTargetAtTime(0.83 + 0.38 * gust, t, 0.1)
+    grit.filter.frequency.setTargetAtTime(1550 + 1600 * gust, t, 0.1)
+    grit.pan.pan.setTargetAtTime(sweep, t, 0.06)
+  }
+
   // A quick initial fracture, then a lower pressure front and stereo
   // reflections. Schedule on the audio clock so low FPS cannot smear the hit.
-  private rupture(view: WormView, slam: boolean) {
+  private rupture(view: WormView, slam: boolean, output: GainNode) {
     const ctx = this.ctx!
     const weight = Math.sqrt(Math.min(view.r, 75) / 75)
     const pitch = (1.28 - 0.4 * weight) * (slam ? 0.88 : 1.03)
@@ -250,7 +326,7 @@ export class Soundscape {
       const env = ctx.createGain()
       const pan = ctx.createStereoPanner()
       pan.pan.value = bearing
-      env.connect(pan).connect(this.wormBus)
+      env.connect(pan).connect(output)
       const duration = 1.07 + 1.78 * weight
       env.gain.setValueAtTime(0, t)
       env.gain.linearRampToValueAtTime(impact * gain, t + (delay ? 0.106 : 0.025))
@@ -284,177 +360,239 @@ export class Soundscape {
     }
   }
 
-  // The ground conducts the low pulses long before the higher, directional
-  // sound of air and gravel escapes. Build this bank only on first use.
-  quake(view: WormView | undefined, pressure: number, engulfed: number, listener: Listener) {
-    if (!this.ctx || !this.playing || !this.volume) return
-    const ctx = this.ctx,
-      t = ctx.currentTime
-    const warning = smooth(clamp((pressure - 0.55) / 0.45))
-    // Send the final fade to silence once, then stop scheduling automation.
-    const active = !!view || warning > 0
-    if (!active && !this.rumbling) return
-    this.rumbling = active
-    const prev = this.lastView
-    this.lastView = view
-    if (!this.tremors.length) {
-      // Move the entire mix together, including the tails of sounds
-      // already playing when the listener turns or the head passes by.
-      this.wormBus = ctx.createGain()
-      this.wormBus.gain.value = 0
-      this.wormPan = ctx.createStereoPanner()
-      this.wormFilter = ctx.createBiquadFilter()
-      this.wormFilter.type = 'lowpass'
-      this.wormFilter.Q.value = -3
-      // Bring the existing grit and upper harmonics through on small
-      // speakers without driving the sub-bass harder into the limiter.
-      this.wormPresence = ctx.createBiquadFilter()
-      this.wormPresence.type = 'highshelf'
-      this.wormPresence.frequency.value = 180
-      this.wormBus
-        .connect(this.wormPresence)
-        .connect(this.wormFilter)
-        .connect(this.wormPan)
-        .connect(this.bus)
-      for (const [hz, q] of [
-        [64, 0.85],
-        [148, 1.3],
-        [480, 1.7],
-        [1900, 0.52],
-        [38, 0.86], // rolling subsoil
-        [235, 1.72], // fracturing crust
-        [3280, 0.74], // sand falling back into the throat
-        [83, 6.7], // long resonances in the bed
-        [110, 1.1], // reflected impacts
-        [142, 0.84], // rolling shoulders
-        [162, 0.92],
-      ])
-        this.tremors.push(this.layer(hz, q, this.wormBus))
-      this.grinding = this.layer(275, 1.45, this.wormBus)
-      this.grains = this.layer(1500, 0.85, this.wormBus, this.grainBed())
-      // A falling, rough-edged call rides above the sub-bass. Its upper
-      // partials keep the breach audible on small speakers.
-      this.bellow = ctx.createOscillator()
-      const partials = new Float32Array([
-        0, 0.32, 0.55, 0.56, 0.31, 0.42, 0.17, 0.06, 0.25, 0.07, 0.04, 0.02,
-      ])
-      this.bellow.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(partials.length), partials))
-      this.throat = ctx.createBiquadFilter()
-      this.throat.type = 'lowpass'
-      this.throat.Q.value = 3.5
-      this.voice = ctx.createGain()
-      this.voice.gain.value = 0
-      this.bellow.connect(this.throat).connect(this.voice).connect(this.wormBus)
-      this.bellow.start()
-      for (const hz of [31, 32, 62, 93, 124, 186, 43, 86]) {
-        const osc = ctx.createOscillator(),
-          amp = ctx.createGain()
-        osc.frequency.value = hz
-        amp.gain.value = 0
-        osc.connect(amp).connect(this.wormBus)
-        osc.start()
-        this.rumble.push({ osc, amp })
+  // A charge owns its pressure pulses, direction and one-shot history.
+  // The map can be sorted for rendering without changing audible sources.
+  quake(views: ReadonlyMap<Charge, WormView>, pressure: number, engulfed: number, listener: Listener) {
+    if (!this.ctx) return
+    const t = this.ctx.currentTime
+    const listening = this.playing && this.volume > 0
+    const warning = listening && !engulfed ? smooth(clamp((pressure - 0.55) / 0.45)) : 0
+    const active = listening && (views.size > 0 || warning > 0)
+    if (!active && !this.voices.size && !this.warning) return
+    const inside = engulfed > 0 ? views.keys().next().value : undefined
+    for (const [charge, voice] of this.voices) {
+      if (!listening || !views.has(charge) || (inside && inside !== charge)) {
+        voice.stop()
+        this.voices.delete(charge)
       }
     }
-    const source = view && wormSource(view, listener, engulfed)
-    const doppler = source?.doppler ?? 1
-    this.wormPan.pan.setTargetAtTime(source?.pan ?? 0, t, 0.025)
-    this.wormFilter.frequency.setTargetAtTime(source?.cutoff ?? 1600, t, 0.04)
-    if (view && prev && view.age > prev.age) {
-      if (prev.lift < 0.33 && view.lift >= 0.33) this.rupture(view, false)
-      if (prev.impact < 0.72 && view.impact >= 0.72) this.rupture(view, true)
+    // Before a head has a location only the bed conducts the warning.
+    if (warning > 0) {
+      this.warning ??= [this.layer(38, 0.86), this.layer(83, 6.7)]
+      this.warning[0].amp.gain.setTargetAtTime(0.38 * warning, t, 0.1)
+      this.warning[1].amp.gain.setTargetAtTime(0.152 * warning, t, 0.034)
+    } else if (this.warning) {
+      for (const { amp, source } of this.warning) {
+        amp.gain.setTargetAtTime(0, t, 0.08)
+        source.stop(t + 0.6)
+      }
+      this.warning = undefined
     }
-    const {
-      grind,
-      scrape,
-      gravel,
-      rattle,
-      grainRate,
-      windGain,
-      breachGain,
-      presenceDb,
-      stepGain,
-      spread,
-      thump,
-      undertone,
-      pitch,
-      sub,
-      bass,
-      noise,
-      voice,
-      call,
-      treble,
-      crack,
-      pulse,
-      lift,
-      moan,
-    } = wormSound(view, warning, engulfed, t, source?.distance)
-    this.wormBus.gain.setTargetAtTime(source ? source.gain * breachGain : active ? 1 : 0, t, 0.033)
-    this.wormPresence.gain.setTargetAtTime(presenceDb, t, 0.045)
-    this.stepBus.gain.setTargetAtTime(stepGain, t, active ? 0.06 : 0.25)
-    this.windBus.gain.setTargetAtTime(windGain, t, active ? 0.16 : 0.55)
-    this.bellow.frequency.setTargetAtTime(call * doppler, t, 0.03)
-    this.throat.frequency.setTargetAtTime((170 + 140 * crack + 86 * lift + 40 * pulse) * pitch, t, 0.04)
-    this.voice.gain.setTargetAtTime(voice, t, 0.035)
-    this.grinding.amp.gain.setTargetAtTime(grind, t, 0.026)
-    this.grinding.filter.frequency.setTargetAtTime((146 + 167 * scrape) * doppler, t, 0.055)
-    // The same impacts become a much deeper crunch under a moving jaw.
-    const rate = grainRate * doppler
-    this.grains.source.playbackRate.setTargetAtTime(rate, t, 0.05)
-    this.grains.filter.frequency.setTargetAtTime(1580 * rate, t, 0.05)
-    this.grains.amp.gain.setTargetAtTime(0.68 * rattle + 0.84 * gravel, t, 0.019)
-    const frequencies = [
-      65,
-      148,
-      (415 + 166 * pulse) * doppler,
-      1870 * doppler,
-      39,
-      225 + 95 * pulse,
-      3280 * doppler,
-      91 - 26 * moan,
-      117,
-      137 + 56 * pulse,
-      151 + 48 * moan,
-    ]
-    const width = (0.1 + 0.81 * spread) * treble
-    this.tremors.forEach(({ amp, pan, filter }, i) => {
-      amp.gain.setTargetAtTime(noise[i], t, i === 4 ? 0.1 : 0.034)
-      // Only the last two layers belong to the separate shoulders.
-      if (i >= 9) pan.pan.setTargetAtTime(i === 9 ? -width : width, t, 0.08)
-      filter.frequency.setTargetAtTime(frequencies[i] * pitch, t, 0.059)
-    })
-    const tones = [
-      sub,
-      sub + 0.76,
-      sub * 2.01,
-      thump * 3.03,
-      sub * 4.02,
-      thump * 6.03,
-      undertone,
-      undertone * 2.015,
-    ]
-    this.rumble.forEach(({ osc, amp }, i) => {
-      osc.frequency.setTargetAtTime(tones[i], t, i < 2 ? 0.052 : 0.016)
-      amp.gain.setTargetAtTime(bass[i], t, i < 2 ? 0.036 : 0.012)
-    })
+    let steps = 1,
+      wind = 1,
+      power = 0
+    if (listening)
+      for (const [charge, view] of views) {
+        if (inside && charge !== inside) continue
+        let voice = this.voices.get(charge)
+        if (!voice) {
+          voice = this.wormVoice()
+          this.voices.set(charge, voice)
+        }
+        const { stepGain, windGain, weight } = voice.play(view, listener, engulfed)
+        steps = Math.min(steps, stepGain)
+        wind = Math.min(wind, windGain)
+        power += weight * weight
+      }
+    // Two nearby breaches share the headroom. A distant sign contributes
+    // little, so it cannot cut a loud foreground pass in half.
+    this.wormMix.gain.setTargetAtTime(1 / Math.sqrt(1 + 1.6 * Math.max(0, power - 1)), t, 0.045)
+    this.stepBus.gain.setTargetAtTime(steps, t, active ? 0.06 : 0.25)
+    this.windBus.gain.setTargetAtTime(wind, t, active ? 0.16 : 0.55)
   }
-  // Different transients for heel, breaking crust, grit and fabric.
-  private lastBeat = -1
-  thump(target: { x: number; z: number; beat: number } | undefined, player: Player) {
-    const beat = target?.beat ?? -1
-    if (beat === this.lastBeat) return
-    this.lastBeat = beat
-    const ctx = this.ctx
-    if (!target || !ctx || !this.playing || !this.volume) return
-    const x = target.x - player.x,
-      z = target.z - player.z
-    const distance = Math.hypot(x, z)
-    if (distance > 200) return
+
+  private wormVoice() {
+    const ctx = this.ctx!
+    const tremors: ReturnType<Soundscape['layer']>[] = []
+    const rumble: { osc: OscillatorNode; amp: GainNode }[] = []
+    // Move the entire mix together, including the tails of sounds
+    // already playing when the listener turns or the head passes by.
+    const wormBus = ctx.createGain()
+    wormBus.gain.value = 0
+    const wormPan = ctx.createStereoPanner()
+    const wormFilter = ctx.createBiquadFilter()
+    wormFilter.type = 'lowpass'
+    wormFilter.Q.value = -3
+    // Bring the existing grit and upper harmonics through on small
+    // speakers without driving the sub-bass harder into the limiter.
+    const wormPresence = ctx.createBiquadFilter()
+    wormPresence.type = 'highshelf'
+    wormPresence.frequency.value = 180
+    wormBus.connect(wormPresence).connect(wormFilter).connect(wormPan).connect(this.wormMix)
+    for (const [hz, q] of [
+      [64, 0.85],
+      [148, 1.3],
+      [480, 1.7],
+      [1900, 0.52],
+      [38, 0.86], // rolling subsoil
+      [235, 1.72], // fracturing crust
+      [3280, 0.74], // sand falling back into the throat
+      [83, 6.7], // long resonances in the bed
+      [110, 1.1], // reflected impacts
+      [142, 0.84], // rolling shoulders
+      [162, 0.92],
+    ])
+      tremors.push(this.layer(hz, q, wormBus))
+    const grinding = this.layer(275, 1.45, wormBus)
+    const grains = this.layer(1500, 0.85, wormBus, this.grainBed())
+    // A falling, rough-edged call rides above the sub-bass. Its upper
+    // partials keep the breach audible on small speakers.
+    const bellow = ctx.createOscillator()
+    const partials = new Float32Array([
+      0, 0.32, 0.55, 0.56, 0.31, 0.42, 0.17, 0.06, 0.25, 0.07, 0.04, 0.02,
+    ])
+    bellow.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(partials.length), partials))
+    const throat = ctx.createBiquadFilter()
+    throat.type = 'lowpass'
+    throat.Q.value = 3.5
+    const callGain = ctx.createGain()
+    callGain.gain.value = 0
+    bellow.connect(throat).connect(callGain).connect(wormBus)
+    bellow.start()
+    for (const hz of [31, 32, 62, 93, 124, 186, 43, 86]) {
+      const osc = ctx.createOscillator(),
+        amp = ctx.createGain()
+      osc.frequency.value = hz
+      amp.gain.value = 0
+      osc.connect(amp).connect(wormBus)
+      osc.start()
+      rumble.push({ osc, amp })
+    }
+
+    let prev: WormView | undefined
+    const play = (view: WormView, listener: Listener, engulfed: number) => {
+      const t = ctx.currentTime
+      const source = wormSource(view, listener, engulfed)
+      const doppler = source.doppler
+      wormPan.pan.setTargetAtTime(source.pan, t, 0.025)
+      wormFilter.frequency.setTargetAtTime(source.cutoff, t, 0.04)
+      if (prev && view.age > prev.age) {
+        if (prev.lift < 0.33 && view.lift >= 0.33) this.rupture(view, false, wormBus)
+        if (prev.impact < 0.72 && view.impact >= 0.72) this.rupture(view, true, wormBus)
+      }
+      prev = view
+      const {
+        grind,
+        scrape,
+        gravel,
+        rattle,
+        grainRate,
+        windGain,
+        breachGain,
+        presenceDb,
+        stepGain,
+        spread,
+        thump,
+        undertone,
+        pitch,
+        sub,
+        bass,
+        noise,
+        voice,
+        call,
+        treble,
+        crack,
+        pulse,
+        lift,
+        moan,
+      } = wormSound(view, 0, engulfed, t, source.distance)
+      wormBus.gain.setTargetAtTime(source.gain * breachGain, t, 0.033)
+      wormPresence.gain.setTargetAtTime(presenceDb, t, 0.045)
+      bellow.frequency.setTargetAtTime(call * doppler, t, 0.03)
+      throat.frequency.setTargetAtTime((170 + 140 * crack + 86 * lift + 40 * pulse) * pitch, t, 0.04)
+      callGain.gain.setTargetAtTime(voice, t, 0.035)
+      grinding.amp.gain.setTargetAtTime(grind, t, 0.026)
+      grinding.filter.frequency.setTargetAtTime((146 + 167 * scrape) * doppler, t, 0.055)
+      // The same impacts become a much deeper crunch under a moving jaw.
+      const rate = grainRate * doppler
+      grains.source.playbackRate.setTargetAtTime(rate, t, 0.05)
+      grains.filter.frequency.setTargetAtTime(1580 * rate, t, 0.05)
+      grains.amp.gain.setTargetAtTime(0.68 * rattle + 0.84 * gravel, t, 0.019)
+      const frequencies = [
+        65,
+        148,
+        (415 + 166 * pulse) * doppler,
+        1870 * doppler,
+        39,
+        225 + 95 * pulse,
+        3280 * doppler,
+        91 - 26 * moan,
+        117,
+        137 + 56 * pulse,
+        151 + 48 * moan,
+      ]
+      const width = (0.1 + 0.81 * spread) * treble
+      tremors.forEach(({ amp, pan, filter }, i) => {
+        amp.gain.setTargetAtTime(noise[i], t, i === 4 ? 0.1 : 0.034)
+        // Only the last two layers belong to the separate shoulders.
+        if (i >= 9) pan.pan.setTargetAtTime(i === 9 ? -width : width, t, 0.08)
+        filter.frequency.setTargetAtTime(frequencies[i] * pitch, t, 0.059)
+      })
+      const tones = [
+        sub,
+        sub + 0.76,
+        sub * 2.01,
+        thump * 3.03,
+        sub * 4.02,
+        thump * 6.03,
+        undertone,
+        undertone * 2.015,
+      ]
+      rumble.forEach(({ osc, amp }, i) => {
+        osc.frequency.setTargetAtTime(tones[i], t, i < 2 ? 0.052 : 0.016)
+        amp.gain.setTargetAtTime(bass[i], t, i < 2 ? 0.036 : 0.012)
+      })
+
+      const weight = clamp(source.gain * breachGain * view.fade * 2.5)
+      return { windGain, stepGain, weight }
+    }
+    const stop = () => {
+      const t = ctx.currentTime
+      wormBus.gain.setTargetAtTime(0, t, 0.033)
+      for (const { source } of [...tremors, grinding, grains]) source.stop(t + 0.28)
+      for (const { osc } of rumble) osc.stop(t + 0.28)
+      bellow.stop(t + 0.28)
+    }
+    return { play, stop }
+  }
+
+  thump(targets: ReadonlyMap<Charge, { x: number; z: number; beat: number }>, player: Player) {
+    if (!this.ctx || !this.playing || !this.volume || !targets.size) return
+    // Identical pistons firing on the same frame add coherently. Limit their
+    // shared peak without changing the relative bearings or distances.
+    let sum = 0
+    const strikes = []
+    for (const [charge, target] of targets) {
+      if (this.lastBeat.get(charge) === target.beat) continue
+      this.lastBeat.set(charge, target.beat)
+      const x = target.x - player.x,
+        z = target.z - player.z
+      const distance = Math.hypot(x, z)
+      if (distance > 200) continue
+      const gain = 1 / (1 + distance * 0.083)
+      const bearing = (x * Math.cos(player.yaw) - z * Math.sin(player.yaw)) / Math.max(2, distance)
+      strikes.push({ gain, bearing })
+      sum += gain
+    }
+    for (const { gain, bearing } of strikes) this.piston(bearing, (0.56 * gain) / Math.max(1, sum))
+  }
+
+  private piston(bearing: number, power: number) {
+    const ctx = this.ctx!
     const t = ctx.currentTime
     const pan = ctx.createStereoPanner()
-    pan.pan.value = (x * Math.cos(player.yaw) - z * Math.sin(player.yaw)) / Math.max(2, distance)
+    pan.pan.value = bearing
     pan.connect(this.bus)
-    const power = 0.56 / (1 + distance * 0.083)
     // Clack of the piston over a lower, longer resonance in the bed.
     for (const [hz, end, amplitude, duration] of [
       [97, 44, 1, 0.64],
@@ -473,6 +611,7 @@ export class Soundscape {
       tone.stop(t + duration)
     }
   }
+  // Different transients for heel, breaking crust, grit and fabric.
   step(side: number, speed: number, worm: number, drum: number) {
     if (!this.ctx || !this.playing || !this.volume || !this.stepLevel) return
     const ctx = this.ctx,
@@ -533,13 +672,14 @@ export class Soundscape {
     night = 0,
     stress = 0,
     critical = 0,
-    storm = 0,
+    { wind: storm, rumble } = { wind: 0, rumble: 0 },
   ) {
     const { yaw, sprint, exposure } = player
     if (!this.ctx || !this.playing || !this.volume) return
     const time = this.ctx.currentTime
-    const gust = windGust * exposure
+    const gust = (windGust + 0.48 * storm) * exposure
     const intensity = wind * gust * (1 - 0.42 * night) + storm * 0.62
+    this.stormRoar(time, yaw, rumble, storm)
     const pan = Math.cos(yaw + 0.25)
     // Fine grains sweep across the listener only in exposed gusts.
     const spray = clamp((intensity - 0.28) * 1.6)
@@ -557,7 +697,12 @@ export class Soundscape {
     }
     const boom = this.song.update(dt, sandDescent(player))
     this.resonance.gain.setTargetAtTime(0.061 * boom, time, 0.12)
-    const levels = [0.95 + storm * 0.92, 0.32 + storm * 0.3, 0.095 + storm * 0.08, 0.034 + storm * 0.034]
+    const levels = [
+      0.95 + storm * 0.25,
+      0.32 + storm * 0.15,
+      0.095 + storm * 0.08,
+      0.034 + storm * 0.034,
+    ]
     for (let i = 0; i < 4; i++) {
       const layer = this.winds[i]
       layer.amp.gain.setTargetAtTime(levels[i] * Math.min(1.65 + storm * 0.82, intensity), time, 0.18)

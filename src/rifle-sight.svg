@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" color="#fff0c9" viewBox="0 0 600 600" fill="none" stroke="currentColor" aria-hidden="true">
+  <path d="M-9999-9999H9999V9999H-9999Z M300 0a300 300 0 1 0 0 600a300 300 0 1 0 0-600" fill-rule="evenodd" fill="#080909" stroke="none" />
+  <circle cx="300" cy="300" r="290" opacity=".55" />
+  <circle cx="300" cy="300" r="284" stroke-width="5" stroke-dasharray="1 11.39" opacity=".72" />
+  <g id="scaleHalf">
+    <path d="M40 300H276M100 295v10M140 295v10M180 290v20M220 295v10M260 295v10" />
+    <path d="M65 300h31" stroke-width="3" />
+  </g>
+  <use href="#scaleHalf" transform="rotate(180 300 300)" />
+  <path d="M300 320v60m-8-38h16m-19 19h22m-25 19h28M300 257v22" />
+  <circle cx="300" cy="300" r="2" fill="currentColor" stroke="none" />
+  <path d="M276 100h48M300 95v10M275 470h50" opacity=".7" />
+</svg>

@@ -1,10 +1,7 @@
 // The same sun-aligned optical depth lights the suspended dust, the
 // moving sheets of sand and the surfaces below. Units are mouth radii.
-uniform vec4 maw;
-uniform vec4 course;
-uniform vec4 eruption;
 precision highp sampler3D;
-uniform sampler3D dustField;
+#include<dustChannels>
 float dustDepth(vec3 relative){
   vec3 right=length(sun.xz)>.00001?normalize(vec3(sun.z,0.,-sun.x)):vec3(1.,0.,0.);
   vec3 up=cross(sun,right);
@@ -13,8 +10,8 @@ float dustDepth(vec3 relative){
   // keep casting their shadows down-sun, especially at dawn.
   float edge=max(abs(p.x),abs(p.y));
   float fade=(1.-smoothstep(5.1,6.1,edge))*smoothstep(-6.1,-5.1,p.z);
-  vec3 uvw=(p*DUST_SCALE+.5)/float(textureSize(dustField,0).x)+.5;
-  return textureLod(dustField,uvw,0.).r*5.1*fade;
+  vec3 uvw=(p*DUST_SCALE+.5)/DUST_RESOLUTION+.5;
+  return densityAt(uvw)*5.1*fade;
 }
 float dustShade(vec3 pos){
   if(eruption.z>.5 || eruption.y<=0.)return 0.;
@@ -27,8 +24,9 @@ float dustShade(vec3 pos){
 // From a high ridge the plume can be seen kilometres beyond the last
 // detailed dune. Continue its shadow onto the hazy bed at the launch
 // elevation. Both passes must agree where the last tiles meet the sky.
-float distantDustShade(vec3 rd){
-  if(eruption.y<=0. || eruption.z>.5 || rd.y>=-.001)return 1.;
+#ifdef TERRAIN_WORMS
+float distantPlume(vec3 rd){
+  if(eruption.y<=0. || eruption.z>.5)return 1.;
   float d=(eye.y-eruption.x)/(-rd.y);
   if(d<720.)return 1.;
   vec3 bed=eye+rd*d;
@@ -40,6 +38,19 @@ float distantDustShade(vec3 rd){
   float visibility=smoothstep(.005,.06,-rd.y)*smoothstep(720.,1020.,d)*exp(-.00056*d);
   return 1.-shadow*visibility*edge;
 }
+
+float distantDustShade(vec3 rd){
+  if(rd.y>=-.001 || wormCount==0)return 1.;
+  int previous=wormSlot;
+  float light=1.;
+  for(int i=0;i<wormCount;i++){
+    loadWorm(i);
+    light*=distantPlume(rd);
+  }
+  loadWorm(previous);
+  return light;
+}
+#endif
 
 // Match the bend of the body in leviathan.vert. Keep displaced sand and
 // airborne dust out of the throat without cutting a hole through the wake.
