@@ -433,7 +433,7 @@ test('pressure alone can stir the ground without projecting a worm call', () => 
   assert.ok(warning.noise.some((gain) => gain > 0))
 })
 
-test('a charge keeps gaining weight inside the last radius and closes with a rush of air', () => {
+test('a charge keeps building through the last radius with the original sand-to-bass balance', () => {
   const { w, p } = setup(7109, 'overlook')
   const head = { ...wormView(w, ground, p), y: 0, x: 0, dx: 0, dz: -1, age: 50, lift: 1, fade: 1 }
   const level = (z) => {
@@ -448,7 +448,12 @@ test('a charge keeps gaining weight inside the last radius and closes with a rus
   assert.ok(ridge.bass > distant.bass * 2)
   assert.ok(lip.bass > ridge.bass * 2)
   assert.ok(contact.bass > lip.bass * 1.4)
-  assert.ok(contact.air / contact.bass > 2 * (ridge.air / ridge.bass))
+  // Hold the pulse phase fixed to isolate the approach from individual
+  // impacts. The original high sand band gains about 6 dB over the bass.
+  const riseDb = 20 * Math.log10(level(30).bass / level(600).bass)
+  const airDb = 20 * Math.log10(contact.air / contact.bass / (ridge.air / ridge.bass))
+  assert.ok(riseDb > 20 && riseDb < 25)
+  assert.ok(airDb > 5 && airDb < 7)
 })
 
 test('a passing head drops in pitch and a swallowed listener stays inside the roar', () => {
