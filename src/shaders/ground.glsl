@@ -81,7 +81,8 @@ vec3 sandstone(vec3 n,float span,float dist,float shadow){
     normal=normalize(n+close*relief);
   }
   float lit=sat(dot(sun,normal))*shadow;
-  return (vec3(.162,.087,.09)+vec3(.81,.50,.31)*lit)*tone;
+  vec3 sky=vec3(.43,.48,.55)*nightSkyFill(normal);
+  return (vec3(.162,.087,.09)+sky+vec3(.81,.50,.31)*lit)*tone;
 }
 void main(){
   vec3 rd=normalize(point-eye);

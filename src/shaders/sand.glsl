@@ -92,6 +92,7 @@ vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 t
   float bounced=.46+.37*n.y+.21*wash;
   vec3 shade=mix(vec3(.167,.079,.091),vec3(.335,.198,.183),day);
   shade+=vec3(.197,.126,.076)*sat(.62+facing*skyLight.z);
+  shade+=vec3(.33,.38,.47)*nightSkyFill(m)*(1.-.28*trough);
   shade*=bounced;
   vec3 amber=mix(vec3(1.105,.508,.163),vec3(1.055,.748,.387),day);
   vec3 sand=mix(shade,amber,sqrt(lum))+vec3(.13,.21,.135)*lum*lum;

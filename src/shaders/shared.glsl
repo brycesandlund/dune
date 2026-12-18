@@ -62,6 +62,13 @@ vec3 skyVeil(vec3 rd,float y,float d){
   glow+=vec3(1.,.64,.32)*(.027/(d+.095)+.068*exp(-d*5.));
   return vec3(.178,.149,.11)*veil*(1.-skyLight.x*.964)+glow*visible;
 }
+// Broad skylight keeps the terrain legible between moonset and moonrise.
+// Bias it toward the brighter horizon at twilight without casting shadows
+// from the sun below the horizon. It fades as a moon takes over.
+float nightSkyFill(vec3 n){
+  float dark=skyLight.x*(1.-smoothstep(.0,.48,skyLight.z));
+  return dark*sat(.45+.46*n.y+.51*dot(n.xz,solar.xz));
+}
 vec3 surfaceLight(vec3 col){
   float lum=dot(col,vec3(.3,.56,.14));
   vec3 dusk=mix(vec3(.55,.50,.66),vec3(1.),smoothstep(-.12,.06,solar.y));
