@@ -6,11 +6,13 @@ uniform mat4 world;
 uniform mat4 worldViewProjection;
 uniform float clockTime;
 uniform float wind;
+uniform float piston;
 varying vec4 finishType;
 varying vec3 postNormal;
 varying vec3 point;
 void main(){
   vec3 p=position;
+  if(color.a<-.5)p.y-=.112*piston;
   finishType=color;
   postNormal=normal;
   if(color.a>1.5){

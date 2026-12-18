@@ -6,7 +6,14 @@ import { clamp, HALF, N, STEP, type Terrain } from './terrain.ts'
 // Paint a small, world-aligned chart with a margin. Walking translates it
 // under the bezel. Turning only rotates the needle. The terrain itself
 // needs resampling about once per 20 m, independently of frame rate.
-const colors = { water: '#ff8342', chronometer: '#ffda63', paracompass: '#6ce7be', hydration: '#69bdff' }
+const colors = {
+  water: '#ff8342',
+  chronometer: '#ffda63',
+  paracompass: '#6ce7be',
+  hydration: '#69bdff',
+  thumper: '#ff6269',
+  scope: '#fff5e2',
+}
 const REVEAL = 54
 const SIZE = 544
 const MARGIN = 20
@@ -18,7 +25,7 @@ export function zoomRadius(radius: number, deltaY: number, mode: number) {
   return clamp(radius * Math.exp(clamp(pixels * 0.002, -0.55, 0.55)), 45, 270)
 }
 // East points right and north points up, using the same pole as coordinates().
-const northRotation = Math.atan2(-west.z, -west.x)
+export const northRotation = Math.atan2(-west.z, -west.x)
 
 function layer(size: number) {
   const canvas = document.createElement('canvas')

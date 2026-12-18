@@ -24,4 +24,9 @@ void main(){
     gl_FragColor=vec4(haze,.119*veil*smoothstep(0.,1.4,wind)*(.86+.38*forward));
   }else gl_FragColor=vec4(desertGrade(col),.38*amount);
   gl_FragColor.rgb=surfaceLight(gl_FragColor.rgb);
+  if(sandstorm.w>0.){
+    float z=eye.z-sandstorm.x;
+    float depth=min(z,sandstorm.y-z);
+    gl_FragColor.a*=mix(1.,1.-smoothstep(3.,15.,length(eye-point)),smoothstep(-110.,5.,depth));
+  }
 }

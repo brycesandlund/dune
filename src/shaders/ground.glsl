@@ -3,6 +3,7 @@ varying vec3 upheaval;
 varying float horizonMargin;
 uniform sampler2D lightMap;
 uniform vec3 stationPoint;
+uniform vec3 beacon;
 // The crest cuts the directional beam, and occludes diffuse sky at its base.
 vec2 wormShade(vec3 p){
   if(eruption.y<=0.)return vec2(1.);
@@ -95,6 +96,18 @@ void main(){
   rock=max(rock,(1.-smoothstep(.38,.64,n.y))*(1.-upheaval.x));
   vec2 shade=wormShade(point);
   shadow*=shade.x*skyLight.z*(1.-silhouette(point))*(1.-postShade(point-stationPoint));
+  vec3 localBeacon=point-beacon;
+  if(dot(localBeacon,localBeacon)<100.){
+    vec3 up=vec3(0.,.83,0.);
+    vec3 a=localBeacon-sun*dot(localBeacon,sun);
+    vec3 b=up-sun*dot(up,sun);
+    float shaft=length(a-b*clamp(dot(a,b)/max(.0001,dot(b,b)),0.,1.));
+    float cover=1.-smoothstep(.045,.09+.014*length(localBeacon),shaft);
+    shadow*=1.-cover*smoothstep(-.08,.03,-dot(localBeacon,sun));
+  }
+  // The wall cuts off the direct beam as it overtakes each ridge.
+  float inside=point.z-sandstorm.x;
+  shadow*=1.-.9*sandstorm.w*smoothstep(-95.,50.,min(inside,sandstorm.y-inside));
   float day=smoothstep(.06,.58,solar.y);
   float a=noise(p*.22), b=noise(p*.67);
   vec2 track=vec2(0.);
@@ -170,6 +183,7 @@ void main(){
     col=mix(sand,stone,smoothstep(.18,.94,rock));
   }
   col*=mix(shade.y,1.,upheaval.x*.32*(1.-eruption.z))*(1.-.48*field.g);
+  col*=.58+.42*smoothstep(.05,.18,length(localBeacon.xz)+max(0.,abs(localBeacon.y)-.12));
   vec3 gapToCase=abs(point-stationPoint+vec3(0.,0.,.19))-vec3(.426,.32,.21);
   col*=.58+.42*smoothstep(.0,.18,max(max(gapToCase.x,gapToCase.z),gapToCase.y));
   // Local contact persists in open shade and lifts away with each boot.
@@ -215,5 +229,5 @@ void main(){
     float inside=-dot(point.xz-maw.xz,course.xy)/maw.w;
     col*=1.-.998*throatMask(point)*smoothstep(.1,1.08,inside);
   }
-  gl_FragColor=vec4(finish(col),1.);
+  gl_FragColor=vec4(finishAt(col,mix(dist,3400.,edge)),1.);
 }

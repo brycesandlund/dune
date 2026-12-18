@@ -5,6 +5,8 @@ import { session } from './session.ts'
 import { equipment, labels, reserve, type Site } from './sites.ts'
 import { Exploration } from './exploration.ts'
 import { paracompass } from './paracompass.ts'
+import { fieldTools, lensFov } from './fieldTools.ts'
+import { stormAt, stormSpeed } from './storm.ts'
 import {
   applyHud,
   gallery,
@@ -54,7 +56,8 @@ async function main() {
   const hudDemo = params.has('hud')
   const preview = slider('previewInstruments')
   preview.checked = params.has('instruments')
-  const testLink = preview.checked || hudDemo || params.has('seed') || params.has('region')
+  const testLink =
+    preview.checked || hudDemo || params.has('seed') || params.has('region') || params.has('storm')
   let account =
     diagnostics || testLink
       ? undefined
@@ -72,7 +75,15 @@ async function main() {
   const exploration = new Exploration(savedRun?.explored)
   const gear = equipment(found)
   if (hudDemo) gear.thermometer = true
-  const allGear = { thermometer: true, chronometer: true, paracompass: true, hydration: true }
+  const allGear = {
+    thermometer: true,
+    chronometer: true,
+    paracompass: true,
+    hydration: true,
+    scope: true,
+    thumper: true,
+  }
+  const visibleGear = () => (!account && preview.checked ? allGear : gear)
   const life = new Survival()
   if (savedRun) {
     life.calendar = savedRun.calendar
@@ -111,6 +122,8 @@ async function main() {
     player.yaw = -0.4
   }
   let worm = new Worm(terrain.seed, savedRun?.worm)
+  const stormOrigin = () => player.z + stormSpeed * (life.time + 24)
+  let stormPreview = params.has('storm') ? stormOrigin() : undefined
   worm.caught = !!savedRun?.swallowed
   const dead = () => life.dead || worm.caught
   let engulfed = 0
@@ -121,18 +134,27 @@ async function main() {
   let site: Site | undefined
   let map: ReturnType<typeof paracompass> | undefined
   const collect = el('collect')
+  const touch = matchMedia('(pointer:coarse)').matches
+  const tools = fieldTools(touch, visibleGear, (diameter) => {
+    if (!playing || dead() || !visibleGear().thumper) return
+    const error = worm.plant(terrain, player, diameter)
+    if (error) {
+      message(error, 2200)
+      return
+    }
+    tools.close()
+    saveRun()
+    message('Thumper planted  ·  Clear the area')
+  })
   addEventListener(
     'wheel',
     (event) => {
-      if (
-        !playing ||
-        !map ||
-        el('paracompass').hidden ||
-        event.ctrlKey ||
-        event.metaKey ||
-        !event.deltaY
-      )
+      if (!playing || dead() || event.ctrlKey || event.metaKey || !event.deltaY) return
+      if (tools.scroll(event.deltaY, event.deltaMode)) {
+        event.preventDefault()
         return
+      }
+      if (!map || el('paracompass').hidden) return
       event.preventDefault()
       map.zoom(event.deltaY, event.deltaMode)
     },
@@ -159,14 +181,10 @@ async function main() {
     site = undefined
     collect.hidden = true
     saveRun()
-    message(
-      item
-        ? labels[item] + ' recovered'
-        : first
-          ? 'Water recovered  ·  Thermometer found'
-          : 'Water recovered',
-      3000,
-    )
+    if (!item) message(first ? 'Water recovered  ·  Thermometer found' : 'Water recovered')
+    else if (item === 'scope' && !touch) message('Field scope  ·  Q to look  ·  Scroll to zoom')
+    else if (item === 'thumper' && !touch) message('Thumper  ·  T to set on deep sand')
+    else message(labels[item] + ' recovered')
   }
   collect.onclick = recover
   function describeWorm() {
@@ -226,7 +244,6 @@ async function main() {
     el('enter').querySelector('span')!.textContent = 'New run'
   }
   if (dead()) ended()
-  const touch = matchMedia('(pointer:coarse)').matches
   const touchMenu = el('touchPause')
   function resize() {
     const size = renderSize(
@@ -478,6 +495,7 @@ async function main() {
   function pause() {
     if (!playing) return
     playing = false
+    tools.close()
     if (document.pointerLockElement) document.exitPointerLock()
     document.body.classList.remove('play')
     menu.hidden = false
@@ -559,7 +577,7 @@ async function main() {
     audio.pause()
   }
   const look = (dx: number, dy: number) => {
-    if (!worm.caught) player.look(dx, dy, range('look') * 0.000022)
+    if (!worm.caught) player.look(dx, dy, (range('look') * 0.000022) / tools.zoom)
   }
   canvas.onmousedown = () => {
     if (playing && !document.pointerLockElement) {
@@ -640,6 +658,13 @@ async function main() {
       return
     }
     if (worm.caught) return
+    if (tools.key(e.code)) {
+      if (e.code === 'KeyQ' || e.code === 'KeyT') message('')
+      e.preventDefault()
+      return
+    }
+    if (e.code === 'KeyT') message('Find a thumper at a red flag with two stripes')
+    if (e.code === 'KeyQ') message('Find a field scope at a white flag with two stripes')
     if (e.code === 'Space') {
       e.preventDefault()
       if (!player.free && !player.airborne) jumps++
@@ -647,6 +672,10 @@ async function main() {
     }
     if (e.code === 'KeyP') capture = true
     if (e.code === 'KeyE') recover()
+    if (!account && e.code === 'KeyG') {
+      stormPreview = stormOrigin()
+      message('Sandstorm approaching from the west  ·  24 seconds')
+    }
     if (!account && e.code === 'KeyB' && !player.free && !worm.state.charge) {
       if (terrain.conditions(player.x, player.z).wormTerritory) worm.summon(terrain, player)
       message(worm.state.charge ? '' : 'Move onto deep sand to call a worm')
@@ -689,10 +718,11 @@ async function main() {
         },
         range('motion') * 0.01,
         life.pace,
+        tools.zoom,
       )
     }
     if (!waiting) {
-      world.sites.refresh(player.x, player.z, found, gear)
+      world.sites.refresh(player.x, player.z, found, gear, tools.zoom > 1)
       site = player.free || worm.caught ? undefined : world.sites.nearby(player)
       collect.hidden = !site
       if (site && playing)
@@ -715,7 +745,7 @@ async function main() {
           life.advance(activeTime, jumps)
         }
         jumps = 0
-        const visible = !account && preview.checked ? allGear : gear
+        const visible = visibleGear()
         hud(life, player, visible, range('motion') / 100)
         if (visible.paracompass) {
           map ??= paracompass(terrain, exploration)
@@ -768,7 +798,8 @@ async function main() {
         60000,
       )
     }
-    const wind = range('wind') * 0.01
+    const weather = stormAt(terrain.seed, life.time, player.z, stormPreview)
+    const wind = mix(range('wind') * 0.01, 1.65, weather.wind)
     // Keep physics steps bounded while drawing only once per real frame.
     const rate = playing && !account ? Number(gameSpeed.value) : 1
     const steps = Math.ceil(rate)
@@ -777,13 +808,15 @@ async function main() {
       if (i > 0) sky = heavens(life.time, life.calendar)
       simulate((dt * rate) / steps, (activeTime * rate) / steps, waiting, wind)
     }
-    const gust = gustAt(clock)
+    const gust = gustAt(clock) + weather.wind * 0.48
     const charge = worm.state.charge
     const view =
       charge && (!worm.caught || playing) ? wormView(charge, terrain, player, engulfed) : undefined
     if (!engulfed) player.follow(view)
     world.worms.update(view)
-    audio.update(dt, wind, player, gust, sky.night, life.stress, life.critical)
+    audio.thump(world.sites.thumper(charge, view), player)
+    audio.update(dt, wind, player, gust, sky.night, life.stress, life.critical, weather.wind)
+    tools.update(player.yaw, playing && !dead())
     const camera = world.camera
     const breathing = ((0.008 + 0.009 * player.sprint) * Math.sin(clock * 1.43) * range('motion')) / 100
     camera.position.set(player.x, player.y + player.eye + player.bob + breathing, player.z)
@@ -792,7 +825,11 @@ async function main() {
       player.yaw,
       player.roll + (0.017 * life.critical * Math.sin(clock * 2.8) * range('motion')) / 100,
     )
-    camera.fov = mix(camera.fov, 1.08 + 0.055 * player.sprint, dt * 5)
+    camera.fov = mix(
+      camera.fov,
+      lensFov(1.08 + 0.055 * player.sprint, tools.zoom),
+      1 - Math.exp(-dt * 19),
+    )
     world.animate(player, clock, breathing, windTime, wind, worm.caught)
     // Leave the target on the ridge so the pursuit runs even from above.
     if (aerial && encounter && !player.free) {
@@ -812,6 +849,7 @@ async function main() {
       gust,
       life.time,
       clamp((life.air - 22) / (PEAK_AIR - 22)) + 0.4 * life.stress,
+      weather,
     )
     if (capture) {
       capture = false

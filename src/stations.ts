@@ -1,4 +1,7 @@
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
+import { CreateCylinderVertexData } from '@babylonjs/core/Meshes/Builders/cylinderBuilder.pure'
+import { sandShift } from './wake.ts'
+import type { Charge, WormView } from './worm.ts'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Scene } from '@babylonjs/core/scene'
@@ -9,11 +12,19 @@ const pennants = {
   chronometer: [1, 0.68, 0.13],
   paracompass: [0.12, 0.73, 0.65],
   hydration: [0.17, 0.52, 1],
+  scope: [0.92, 0.91, 0.85],
+  thumper: [0.86, 0.09, 0.16],
 }
 
 // Desert survey post. All rigid parts and the woven wind vane share a
 // single mesh. The case is half buried to seat it on uneven ground.
-function post(scene: Scene, material: ShaderMaterial, spent: boolean, item?: Instrument) {
+function post(
+  scene: Scene,
+  material: ShaderMaterial,
+  spent: boolean,
+  item?: Instrument,
+  planted = false,
+) {
   const positions: number[] = [],
     colors: number[] = [],
     normals: number[] = [],
@@ -45,6 +56,34 @@ function post(scene: Scene, material: ShaderMaterial, spent: boolean, item?: Ins
     kind = 0,
   ) {
     part(VertexData.CreateBox({ width, height, depth }), x, y, z, tint, kind)
+  }
+  function build(name: string) {
+    const mesh = new Mesh(name, scene)
+    const data = new VertexData()
+    Object.assign(data, { positions, normals, colors, indices })
+    data.applyToMesh(mesh)
+    mesh.material = material
+    return mesh
+  }
+  if (planted) {
+    // The weighted head slides down the spindle. Keep it in one draw
+    // with the planted shaft by tagging moving vertices with negative alpha.
+    function ring(y: number, height: number, diameter: number, tint: number[], kind = 0) {
+      part(CreateCylinderVertexData({ height, diameter, tessellation: 24 }), 0, y, 0, tint, kind)
+    }
+    ring(0.06, 0.82, 0.113, iron)
+    ring(0.145, 0.18, 0.18, dark)
+    ring(0.28, 0.16, 0.136, bronze)
+    for (let i = 0; i < 6; i++) ring(0.22 + 0.022 * i, 0.009, 0.157, iron)
+    ring(0.39, 0.05, 0.17, flag)
+    ring(0.453, 0.043, 0.19, bronze)
+    ring(0.637, 0.39, 0.052, bronze)
+    ring(0.645, 0.11, 0.208, iron, -1)
+    ring(0.6, 0.025, 0.212, dark, -1)
+    ring(0.681, 0.022, 0.212, bronze, -1)
+    ring(0.82, 0.046, 0.09, dark)
+    ring(0.848, 0.016, 0.054, lamp, 1)
+    return build('thumper')
   }
   // Brass dial with a recessed face. Its hands, compass needle and
   // graduations are small raised pieces on the instrument panel.
@@ -98,7 +137,40 @@ function post(scene: Scene, material: ShaderMaterial, spent: boolean, item?: Ins
   box(0, 1.02, -0.06, 0.285, 0.39, 0.16, iron)
   box(0, 1.02, -0.145, 0.252, 0.349, 0.02, bronze)
   box(0, 1.045, -0.162, 0.207, 0.193, 0.015, dark)
-  if (!spent && item && item !== 'hydration') {
+  if (!spent && (item === 'thumper' || item === 'scope')) {
+    // A folded instrument in a pair of clips above the case.
+    function barrel(x: number, length: number, diameter: number, tint: number[]) {
+      const shape = CreateCylinderVertexData({ height: length, diameter, tessellation: 20 })
+      for (const data of [shape.positions!, shape.normals!]) {
+        for (let i = 0; i < data.length; i += 3) {
+          const y = data[i + 1]
+          data[i + 1] = -data[i]
+          data[i] = y
+        }
+      }
+      part(shape, x, 0.702, -0.24, tint)
+    }
+    for (const side of [-1, 1]) {
+      box(0.14 * side, 0.61, -0.24, 0.051, 0.11, 0.124, iron)
+      barrel(0.14 * side, 0.06, 0.132, bronze)
+    }
+    barrel(0, 0.44, 0.096, dark)
+    if (item === 'scope') {
+      barrel(0.215, 0.083, 0.128, iron)
+      barrel(-0.237, 0.116, 0.158, iron)
+      barrel(-0.297, 0.014, 0.164, bronze)
+      barrel(-0.305, 0.004, 0.136, [0.09, 0.23, 0.28])
+      barrel(0.02, 0.11, 0.114, canvas)
+    } else {
+      barrel(-0.042, 0.15, 0.07, bronze)
+      barrel(0.022, 0.088, 0.138, iron)
+      barrel(0.04, 0.024, 0.14, flag)
+      barrel(-0.23, 0.12, 0.154, iron)
+      for (let i = 0; i < 5; i++) barrel(-0.28 + i * 0.02, 0.009, 0.16, bronze)
+    }
+    for (let i = 0; i < 5; i++)
+      box((i - 2) * 0.036, 1.048, -0.175, 0.02, 0.069, 0.014, i === 2 ? lamp : bronze, i === 2 ? 1 : 0)
+  } else if (!spent && item && item !== 'hydration') {
     const compass = item === 'paracompass'
     for (let i = 0; i < 24; i++) {
       const major = i % (compass ? 6 : 2) === 0
@@ -153,20 +225,35 @@ function post(scene: Scene, material: ShaderMaterial, spent: boolean, item?: Ins
             0.05,
           )
           const stripe = (i >= 4 && i <= 6) || (item && i >= 9 && i <= 10)
-          colors.push(...(stripe ? canvas : flag), 2)
+          colors.push(...(stripe ? (item === 'scope' ? iron : canvas) : flag), 2)
           normals.push(0, 0, -1)
         }
       }
       for (let j = k; j <= k + 1; j++) indices.push(j, j + 1, j + 3, j + 1, j + 4, j + 3)
     }
-  const mesh = new Mesh('survey post', scene)
-  const data = new VertexData()
-  Object.assign(data, { positions, normals, colors, indices })
-  data.applyToMesh(mesh)
-  mesh.material = material
-  return mesh
+  return build('survey post')
 }
 export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrain) {
+  let device: Mesh | undefined
+  function thumper(w: Charge | null, view?: WormView) {
+    if (!w?.thumper || w.dive || w.remaining <= 0 || !view) {
+      device?.setEnabled(false)
+      return
+    }
+    device ??= post(scene, material, false, 'thumper', true)
+    device.setEnabled(true)
+    const x = w.x + w.dx * w.remaining,
+      z = w.z + w.dz * w.remaining
+    const y = terrain.sample(x, z) + sandShift(view, x, z)
+    device.position.set(x, y, z)
+    const beat = w.age / 1.36
+    const phase = beat - Math.floor(beat)
+    material.setFloat(
+      'piston',
+      Math.max(0, 1 - phase * 1.55) ** 2 + Math.max(0, 1 - (1 - phase) * 11) ** 2,
+    )
+    return { x, z, beat: Math.floor(beat) }
+  }
   const models = new Map<Instrument | undefined, Mesh>()
   const empty = post(scene, material, true)
   empty.setEnabled(false)
@@ -183,16 +270,17 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
   const active = new Map<string, Mesh>()
   let flags: Site[] = []
   let last = ''
-  function refresh(x: number, z: number, found: string[], gear: Equipment) {
+  function refresh(x: number, z: number, found: string[], gear: Equipment, scoped = false) {
     const a = Math.round(x / 440),
       b = Math.round(z / 440)
-    const signature = [a, b, found.length, terrain.cx, terrain.cz].join('/')
+    const reach = scoped ? 2 : 1
+    const signature = [a, b, found.length, terrain.cx, terrain.cz, reach].join('/')
     if (signature === last) return
     last = signature
     flags = []
     const keep = new Set<string>()
-    for (let i = a - 1; i <= a + 1; i++)
-      for (let j = b - 1; j <= b + 1; j++) {
+    for (let i = a - reach; i <= a + reach; i++)
+      for (let j = b - reach; j <= b + reach; j++) {
         for (const site of !i && !j ? ridge : district(terrain.seed, i, j)) {
           const { id, item } = site
           const spent = item ? gear[item] : found.includes(id)
@@ -241,6 +329,10 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
     return nearest?.position
   }
   return {
+    thumper,
+    get beacon() {
+      return device?.isEnabled() ? device.position : undefined
+    },
     refresh,
     nearby,
     closest,

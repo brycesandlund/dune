@@ -1,6 +1,7 @@
 import { wormRenderer, wormUniforms, dustLight } from './wormRenderer.ts'
 import wake from './shaders/wake.glsl?raw'
 import { stations } from './stations.ts'
+import type { stormAt } from './storm.ts'
 import postVertex from './shaders/station.vert.glsl?raw'
 import postFragment from './shaders/station.glsl?raw'
 import { projection, type Light } from './shadow.ts'
@@ -129,7 +130,8 @@ export async function createWorld(
     'transition',
     'joints',
   ]
-  const daylight = ['sun', 'solar', 'skyLight']
+  const daylight = ['sun', 'solar', 'skyLight', 'sandstorm']
+  const storm = new Vector4()
   const solar = new Vector3(),
     moonA = new Vector3(),
     moonB = new Vector3(),
@@ -184,7 +186,7 @@ export async function createWorld(
           ...daylight,
           ...wormUniforms,
           ...(land
-            ? ['heat', 'stationPoint', 'footing', 'footPoint']
+            ? ['heat', 'stationPoint', 'footing', 'footPoint', 'beacon']
             : ['moonA', 'moonB', 'pole', 'west', 'sidereal', 'skyTime']),
           'screenSize',
           'wind',
@@ -266,6 +268,8 @@ export async function createWorld(
         'world',
         'worldViewProjection',
         'eye',
+        'piston',
+        'scopePower',
         'clockTime',
         'wind',
         'screenSize',
@@ -378,7 +382,15 @@ export async function createWorld(
       mat.setVector4('footing', footing)
     }
   }
-  function render(time: number, wind: number, gust: number, seconds: number, heat: number) {
+  const buried = new Vector3(0, -1000, 0)
+  function render(
+    time: number,
+    wind: number,
+    gust: number,
+    seconds: number,
+    heat: number,
+    weather: ReturnType<typeof stormAt>,
+  ) {
     const { first, second, key, solar: star, night, moonPower, beam, spin } = skyState
     sun.set(key.x, key.y, key.z)
     solar.set(star.x, star.y, star.z)
@@ -388,9 +400,11 @@ export async function createWorld(
     air.setFloat('sidereal', spin)
     air.setFloat('skyTime', seconds)
     const station = sites.closest(camera.position.x, camera.position.z)
+    post.setFloat('scopePower', Math.max(0, Math.min(1, (1.08 - camera.fov) * 2)))
     for (const mat of [sand, ripples, prints]) {
       mat.setFloat('heat', heat)
       if (station) mat.setVector3('stationPoint', station)
+      mat.setVector3('beacon', sites.beacon ?? buried)
     }
     screen.set(engine.getRenderWidth(), engine.getRenderHeight())
     sky.position.copyFrom(camera.position)
@@ -402,7 +416,9 @@ export async function createWorld(
     dust.setFloat('altitude', camera.position.y - groundLevel)
     worms.sprayMaterial.setFloat('groundLevel', groundLevel)
     tracks.updateSurface(camera.position.x, camera.position.z)
+    storm.set(weather.front, weather.width, seconds, weather.strength)
     for (const mat of [air, dust, ...lit, ...worms.materials]) {
+      mat.setVector4('sandstorm', storm)
       mat.setVector3('eye', camera.position)
       mat.setVector2('screenSize', screen)
       mat.setVector3('sun', sun)

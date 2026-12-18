@@ -439,6 +439,40 @@ export class Soundscape {
     })
   }
   // Different transients for heel, breaking crust, grit and fabric.
+  private lastBeat = -1
+  thump(target: { x: number; z: number; beat: number } | undefined, player: Player) {
+    const beat = target?.beat ?? -1
+    if (beat === this.lastBeat) return
+    this.lastBeat = beat
+    const ctx = this.ctx
+    if (!target || !ctx || !this.playing || !this.volume) return
+    const x = target.x - player.x,
+      z = target.z - player.z
+    const distance = Math.hypot(x, z)
+    if (distance > 200) return
+    const t = ctx.currentTime
+    const pan = ctx.createStereoPanner()
+    pan.pan.value = (x * Math.cos(player.yaw) - z * Math.sin(player.yaw)) / Math.max(2, distance)
+    pan.connect(this.bus)
+    const power = 0.56 / (1 + distance * 0.083)
+    // Clack of the piston over a lower, longer resonance in the bed.
+    for (const [hz, end, amplitude, duration] of [
+      [97, 44, 1, 0.64],
+      [195, 99, 0.48, 0.31],
+      [1060, 590, 0.14, 0.058],
+    ]) {
+      const tone = ctx.createOscillator(),
+        env = ctx.createGain()
+      tone.frequency.setValueAtTime(hz, t)
+      tone.frequency.exponentialRampToValueAtTime(end, t + duration * 0.32)
+      env.gain.setValueAtTime(0, t)
+      env.gain.linearRampToValueAtTime(power * amplitude, t + 0.006)
+      env.gain.exponentialRampToValueAtTime(0.00001, t + duration)
+      tone.connect(env).connect(pan)
+      tone.start(t)
+      tone.stop(t + duration)
+    }
+  }
   step(side: number, speed: number, worm: number, drum: number) {
     if (!this.ctx || !this.playing || !this.volume || !this.stepLevel) return
     const ctx = this.ctx,
@@ -499,12 +533,13 @@ export class Soundscape {
     night = 0,
     stress = 0,
     critical = 0,
+    storm = 0,
   ) {
     const { yaw, sprint, exposure } = player
     if (!this.ctx || !this.playing || !this.volume) return
     const time = this.ctx.currentTime
     const gust = windGust * exposure
-    const intensity = wind * gust * (1 - 0.42 * night)
+    const intensity = wind * gust * (1 - 0.42 * night) + storm * 0.62
     const pan = Math.cos(yaw + 0.25)
     // Fine grains sweep across the listener only in exposed gusts.
     const spray = clamp((intensity - 0.28) * 1.6)
@@ -522,10 +557,10 @@ export class Soundscape {
     }
     const boom = this.song.update(dt, sandDescent(player))
     this.resonance.gain.setTargetAtTime(0.061 * boom, time, 0.12)
-    const levels = [0.95, 0.32, 0.095, 0.034]
+    const levels = [0.95 + storm * 0.92, 0.32 + storm * 0.3, 0.095 + storm * 0.08, 0.034 + storm * 0.034]
     for (let i = 0; i < 4; i++) {
       const layer = this.winds[i]
-      layer.amp.gain.setTargetAtTime(levels[i] * Math.min(1.65, intensity), time, 0.18)
+      layer.amp.gain.setTargetAtTime(levels[i] * Math.min(1.65 + storm * 0.82, intensity), time, 0.18)
       layer.pan.pan.setTargetAtTime((i % 2 ? 1 : -1) * 0.55 * pan, time, 0.1)
     }
     const swell = 0.57 + 0.34 * Math.sin(time * 0.17) + 0.09 * Math.cos(time * 0.48)

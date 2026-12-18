@@ -53,6 +53,7 @@ export function wormRenderer(
           'sun',
           'solar',
           'skyLight',
+          'sandstorm',
           'screenSize',
           'groundLevel',
           'wakeTrail',

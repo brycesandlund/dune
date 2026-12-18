@@ -22,7 +22,10 @@ Open the local URL printed by Vite. Choose **Enter desert** to start the soundsc
 | C | Crouch |
 | Esc | Pause and release the mouse |
 | E | Recover supplies or an instrument at a flagged post |
-| Scroll wheel or trackpad | Zoom the paracompass in or out while playing |
+| Q | Raise or lower a recovered field scope |
+| T | Set or cancel a recovered thumper. Face the incoming bearing, then press Enter to plant |
+| Scroll wheel or trackpad | Adjust scope magnification or thumper diameter. Otherwise zoom the paracompass |
+| G | Bring in a sandstorm in a test world |
 | B | Call a worm while standing in worm territory in a test world |
 | F | Toggle free camera in test worlds |
 | Space / C | Rise / descend in free camera |
@@ -46,9 +49,13 @@ Watch for a plume of sand rising above distant ridges. Smaller worms start about
 
 Camera shake starts only within 42 m of the rim, so use the sand and sound as your warning. Jumping cannot clear a mouth. A hit ends the run even with full water. A miss buys a short respite.
 
-Worms range from 18 to 450 m across. About 10% of generated worms exceed 92 m and 3% exceed 150 m. The largest need a long stretch of open sand to spawn. The approach takes about 25 seconds to five minutes of active play. Larger worms generally take longer, with a random spread even at the same size. Movement changes the actual time to contact. The preview links below use shorter, repeatable approaches.
+Worms range from 18 to 450 m across. Before terrain checks, 41% of natural rolls exceed 92 m and 3% exceed 150 m. The largest need a long stretch of open sand to spawn. The approach takes about 25 seconds to five minutes of active play. Larger worms generally take longer, with a random spread even at the same size. Movement changes the actual time to contact. The preview links below use shorter, repeatable approaches.
 
 Timing, sizes and the committed charge are gameplay choices. [The desert crossing in Book II](https://www.litcharts.com/lit/dune/book-2-part-7) informed the importance of quiet movement, drum sand and rock. [WIRED’s interview with the effects and sound teams](https://www.wired.com/story/dune-sandworm-vfx/) informed the visible wake and the way the approach sounds before the creature surfaces. The game builds the mesh, displacement, particles and sounds procedurally.
+
+## Sandstorms
+
+A wall of dust sweeps across the world at 22 m/s. Its position follows the run seed and the game clock, including across saves. A fixed point sees one front about every 40 minutes of active play, with irregular gaps. The crossing lasts about 45 seconds. The wind rises ahead of it and the thickest dust obscures objects more than a few metres away, even through a scope. The storm itself deals no damage. Water loss and worm encounters continue.
 
 ## Survival and saving
 
@@ -62,13 +69,17 @@ Starting at sunrise, a full reservoir lasts about 25–26 minutes of steady walk
 
 Orange flags mark survey posts. Each post gives up to 35 percentage points of water once per run. The first also grants a thermometer. Once acquired, it shows air temperature above the water gauge. Fahrenheit is the default. Use **Settings → Temperature** for Celsius. Depleted posts stay in place with the beacon off and flag removed.
 
-Look for double-striped flags roughly 55–86 m beyond the first orange post. Each holds a different instrument. Their locations vary by run, and you can collect them in any order. Other districts offer a second chance to find missing gear. Walk up and press **E** or tap the prompt. Only orange posts replenish water.
+Look for double-striped flags roughly 55–86 m around the first orange post. Turn back toward the starting slopes for the two active tools. Locations vary by run, and you can collect them in any order. Other districts offer a second chance to find missing gear. Walk up and press **E** or tap the prompt. Only orange posts replenish water.
 
-| Flag | Instrument | What it shows |
+| Flag | Instrument | Function |
 | --- | --- | --- |
 | Gold | Chronometer | Local 24-hour time above the temperature, plus a horizon icon and the next sunset (↓ 18:00) or sunrise (↑ 06:00). |
 | Teal | Paracompass | A north-up terrain map spanning 90–540 m (180 m by default), with your position and heading at the center. Black areas are unexplored. Colored diamonds mark unclaimed flags on revealed ground. |
 | Blue | Hydration monitor | Water percentage, estimated play time left at the current loss rate, and percentage points lost per real minute. Changes in exertion, shade and temperature affect the estimate. |
+| White | Field scope | Press **Q** and scroll for 2×–12× magnification with a bearing readout. Press **Q** again to lower it. |
+| Red | Thumper | On deep sand press **T**, face where you want the worm to come from and scroll to set the target diameter. Press **Enter** and get clear. |
+
+[Herbert’s glossary](https://andrejjh.github.io/duneToI.html) describes a rhythmic stake planted in sand to call a worm. In this game any worm territory works, including ordinary deep sand. A clear sandy approach must exist within 15° of the chosen bearing. Actual diameter varies by up to 16% within the species limits. The worm targets the planted stake even if you run, but crossing its path is still lethal. Both types of strike are possible. You can reuse the thumper once the encounter and its 24-second cooldown end.
 
 Scroll up to zoom in or down to zoom out. A distance scale appears briefly while zooming. On foot, you reveal roughly 50 m around your route, including travel before you find the paracompass. Free flight does not reveal terrain. Starting a new run clears all instruments and exploration.
 
@@ -96,6 +107,8 @@ These links start on foot in the same streamed world. They use test seed 7109. *
 | Visit | What to try |
 | --- | --- |
 | [Mineral basin](http://localhost:5173/?region=spice) | Watch the low copper haze rise in gusts. At zero wind only a faint mineral tint remains between the ripples. |
+| [Thumper and scope](http://localhost:5173/?region=worm&instruments&hour=9) | Both tools are ready on deep sand. Try planting, moving across the path early, then turning to watch with the scope. |
+| [Sandstorm](http://localhost:5173/?storm&hour=15) | Face forward and watch a storm arrive after about 24 seconds. Press G to repeat. |
 | [Bare flats](http://localhost:5173/?region=flats) | Cross a shallow, gently rolling pan. Compare its low relief to the surrounding slip faces. |
 | [Sandworm encounter](http://localhost:5173/?region=breach) | A 38 m worm approaches across the mineral pan. Stand still to see the full strike or sprint sideways when the head emerges. This test never writes to your run. |
 | [Aerial overlook](http://localhost:5173/?region=overlook&hour=7.25&aerial) | Watch the 450 m worm from 200 m above and 305 m behind the ridge. Stay on foot to keep the pursuit running. |

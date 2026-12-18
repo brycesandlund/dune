@@ -27,7 +27,7 @@ test('monitor uses real play time at current loss, including low water and suspe
   assert.equal(hydrationEstimate(rate * 123, rate), '≈2 min left')
 })
 
-test('the starting district always has three independent finds around the original water post', () => {
+test('the starting district always has five independent finds around the original water post', () => {
   for (const seed of [7109, 1, 123, 87139, 2147483646]) {
     const [water, ...items] = district(seed, 0, 0)
     assert.deepEqual(water, { id: '0,0', ...station(seed, 0, 0) })
@@ -41,6 +41,8 @@ test('the starting district always has three independent finds around the origin
     }
   }
   assert.deepEqual(equipment(['-2,5']), {
+    scope: false,
+    thumper: false,
     thermometer: true,
     paracompass: false,
     hydration: false,
@@ -85,6 +87,8 @@ test('server preserves pre-compass travel and independent equipment, then resets
   const acquired = save({ ...near, visits: seen.route })
   assert.deepEqual(acquired.explored, seen.route)
   assert.deepEqual(equipment(acquired.found), {
+    scope: false,
+    thumper: false,
     paracompass: true,
     thermometer: false,
     chronometer: false,
@@ -112,6 +116,8 @@ test('server preserves pre-compass travel and independent equipment, then resets
   }
   assert.deepEqual(save(), state)
   assert.deepEqual(equipment(state.found), {
+    scope: true,
+    thumper: true,
     paracompass: true,
     thermometer: false,
     chronometer: true,
@@ -137,4 +143,34 @@ test('paracompass normalizes wheel units, reverses small scrolls and bounds larg
   }
   assert.equal(low, 45)
   assert.equal(high, 270)
+})
+
+test('the scope preserves the paracompass bearing and magnifies the projection at every power', async () => {
+  const { lensFov, bearingLabel } = await import('../src/fieldTools.ts')
+  const { northRotation } = await import('../src/paracompass.ts')
+  assert.equal(bearingLabel(-northRotation), '000° N')
+  assert.equal(bearingLabel(-northRotation - Math.PI / 2), '270° W')
+  for (const zoom of [1, 2, 4, 8, 12]) {
+    const projection = lensFov(1.08, zoom)
+    assert.ok(Math.abs(Math.tan(1.08 / 2) / Math.tan(projection / 2) - zoom) < 1e-6)
+  }
+})
+
+test('a planted call needs the recovered device and resumes at the same point after a checkpoint', async (t) => {
+  const { Worm } = await import('../src/worm.ts')
+  const store = runStore(':memory:')
+  t.after(() => store.close())
+  const save = (change) => store.update('planted', change)
+  const run = save()
+  const find = district(run.seed, 0, 0).find((s) => s.item === 'thumper')
+  const worm = new Worm(run.seed)
+  const terrain = { sample: () => 0, conditions: () => ({ worm: 1, drum: 0, rock: false }) }
+  worm.plant(terrain, run, 80)
+  assert.ok(worm.state.charge?.thumper)
+  assert.equal(save({ ...run, seq: 1, worm: worm.state }), null)
+  const acquired = save({ ...run, x: find.x, z: find.z, seq: 1, found: [find.id] })
+  assert.ok(acquired)
+  const planted = save({ ...acquired, seq: 2, worm: worm.state })
+  assert.ok(planted)
+  assert.deepEqual(save().worm, worm.state)
 })

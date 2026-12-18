@@ -138,17 +138,19 @@ test('giants over 400 m can spawn, reload and strike from either direction withi
 test('sprinting on commitment clears smaller heads but can be too late for a giant', () => {
   let misses = 0,
     late = 0
-  for (let seed = 1; seed < 28; seed++) {
+  let diameter = 0
+  for (let seed = 1; seed <= 128; seed++) {
     const { worm, w, p } = setup(seed)
-    for (let n = 0; n < 335 * 30 && worm.state.charge; n++) {
+    diameter += 2 * w.radius
+    for (let n = 0; n < 335 * 30 && worm.state.charge && !worm.caught; n++) {
       const speed = w.locked ? 6.6 : 0
       p.x += (w.dz * speed) / 30
       p.z -= (w.dx * speed) / 30
       worm.advance(1 / 30, ground, p, speed)
     }
     if (worm.caught) {
-      assert.ok(!w.below && w.radius > 46)
-      assert.ok(((98 + 4.3 * w.radius) / w.speed) * 6.6 < w.radius)
+      // Measure the actual sprint, including strikes from below.
+      assert.ok(Math.hypot(p.x, p.z) < w.radius)
       late++
       continue
     }
@@ -158,7 +160,8 @@ test('sprinting on commitment clears smaller heads but can be too late for a gia
     for (let n = 0; n < 90; n++) worm.advance(1 / 30, { ...ground, conditions: () => drum }, p, 5)
     assert.equal(worm.state.pressure, 0)
   }
-  assert.ok(misses > 0 && late > 0)
+  assert.ok(diameter / 128 > 70)
+  assert.ok(misses > 32 && late > 24)
 })
 test('loud footfalls redirect the pursuit until commitment, running straight away is fatal', () => {
   const { worm, p, w } = setup(2)
@@ -593,7 +596,7 @@ test('grains rattle only during the underground warning and fall silent as the p
     return sound.rattle
   }
   assert.equal(at(21), 0)
-  assert.ok(at(14) > 0 && at(4) > at(14))
+  assert.ok(at(6) > 0 && at(4) > at(6))
   assert.ok(at(2) < at(4))
   assert.equal(at(1), 0)
   assert.equal(at(-5), 0)
@@ -620,4 +623,68 @@ test('a submerged strike builds from depth even when the eye is directly above t
   assert.ok(at(-16).gain < at(-6).gain && at(-6).gain < at(0).gain)
   assert.ok(at(-16).cutoff < at(0).cutoff)
   assert.equal(at(-6).doppler, 1)
+})
+
+test('a thumper needs deep sand, a clear approach, and a free encounter slot', () => {
+  const worm = new Worm(7109)
+  const p = person()
+  worm.state.pressure = 0.37
+  for (const bed of [rock, { ...sand, worm: 0.54 }]) {
+    assert.match(worm.plant({ ...ground, conditions: () => bed }, p, 100), /deep sand/)
+  }
+  assert.match(worm.plant(ground, { ...p, airborne: true }, 100), /on foot/)
+  const blocked = { ...ground, conditions: (_x, z) => (z > 35 ? rock : sand) }
+  assert.match(worm.plant(blocked, p, 100), /bearing/)
+  assert.deepEqual(worm.state, { pressure: 0.37, cooldown: 0, count: 0, charge: null })
+  assert.equal(worm.plant(ground, p, 100), undefined)
+  const before = structuredClone(worm.state)
+  assert.match(worm.plant(ground, p, 100), /already/)
+  assert.deepEqual(worm.state, before)
+  assert.ok(!validWorm({ ...before, charge: { ...before.charge, thumper: 3 } }))
+})
+
+test('thumper calls vary around the requested size and bearing without following the player', () => {
+  const p = { ...person(), x: 35, z: -125, yaw: 3.07 }
+  let left = 0,
+    small = 0,
+    radial = 0
+  const anchor = { x: p.x + 1.5 * Math.sin(p.yaw), z: p.z + 1.5 * Math.cos(p.yaw) }
+  for (let seed = 1; seed <= 60; seed++) {
+    const worm = new Worm(seed)
+    worm.plant(ground, p, 100)
+    const w = worm.state.charge
+    assert.ok(w.thumper && w.radius >= 42 && w.radius <= 58)
+    const offset = Math.atan2(-w.dx, -w.dz) - p.yaw
+    assert.ok(Math.cos(offset) >= Math.cos(Math.PI / 12))
+    if (Math.sin(offset) < 0) left++
+    if (w.radius < 50) small++
+    if (w.below) radial++
+    const resumed = new Worm(seed, structuredClone(worm.state))
+    const approach = resumed.state.charge
+    const walker = { ...p }
+    for (let i = 0; i < 340 * 20 && resumed.state.charge && !resumed.caught; i++) {
+      if (i < 360) {
+        walker.x += w.dz * 0.31
+        walker.z -= w.dx * 0.31
+      }
+      resumed.advance(0.05, ground, walker, 6.2, 0.4)
+    }
+    assert.ok(!resumed.caught && !resumed.state.charge && resumed.state.cooldown > 0)
+    assert.ok(Math.abs(approach.x + approach.dx * approach.remaining - anchor.x) < 0.0001)
+    assert.ok(Math.abs(approach.z + approach.dz * approach.remaining - anchor.z) < 0.0001)
+  }
+  for (const n of [left, small, radial]) assert.ok(n > 0 && n < 60)
+})
+test('a rising mouth reverses smoothly with no dwell at its highest point', () => {
+  const { w, p } = setup(1, 'sinkhole')
+  const at = (seconds) =>
+    wormView({ ...w, locked: true, age: 36, remaining: -seconds * w.speed }, ground, p).y
+  const peak = at(0.45)
+  assert.ok(at(0) > 0 && at(0) < peak)
+  for (let i = 1; i <= 60; i++) {
+    const t = i * 0.05
+    assert.ok(at(0.45 + t) < at(0.45 + t - 0.05))
+    assert.ok(Math.abs(at(0.45 + t) - at(0.45 - t)) < 0.00001)
+  }
+  assert.ok(at(3.45) < -w.radius)
 })

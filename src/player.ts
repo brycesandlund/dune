@@ -70,14 +70,18 @@ export class Player {
     this.footing.height = this.footing.dx = this.footing.dz = 0
     if (!this.free) this.y = this.ground.sample(this.x, this.z)
   }
-  move(dt: number, keys: Set<string>, step: Step, motion: number, pace = 1) {
+  move(dt: number, keys: Set<string>, step: Step, motion: number, pace = 1, zoom = 1) {
     const pressed = (key: string) => Number(keys.has(key))
     const walk = pressed('KeyW') - pressed('KeyS'),
       strafe = pressed('KeyD') - pressed('KeyA')
     const crouch = keys.has('KeyC') || keys.has('ControlLeft')
     const run = keys.has('ShiftLeft') || keys.has('ShiftRight')
-    this.yaw += (pressed('ArrowRight') - pressed('ArrowLeft')) * dt * 1.8
-    this.pitch = clamp(this.pitch + (pressed('ArrowDown') - pressed('ArrowUp')) * dt * 1.35, -1.54, 1.54)
+    this.yaw += ((pressed('ArrowRight') - pressed('ArrowLeft')) * dt * 1.8) / zoom
+    this.pitch = clamp(
+      this.pitch + ((pressed('ArrowDown') - pressed('ArrowUp')) * dt * 1.35) / zoom,
+      -1.54,
+      1.54,
+    )
     const sin = Math.sin(this.yaw),
       cos = Math.cos(this.yaw)
     const speed = this.free ? (run ? 44 : 12) : crouch ? 1.55 : run ? 6.6 * pace : 3.05

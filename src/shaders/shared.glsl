@@ -87,8 +87,80 @@ vec3 desertGrade(vec3 col){
   vec3 high=max(tone-.82,vec3(0.));
   return tone-high*high/(.24+high);
 }
-vec3 finish(vec3 col){
+// World-space depth along a travelling bank of airborne sand. Keep the
+// entry point fixed in the world so near objects can cut through the veil.
+uniform vec4 sandstorm; // front z, width, seconds, strength
+float billow(vec2 p){
+  vec2 cell=floor(p), f=fract(p);
+  return skyNoise(cell+f*f*(3.-2.*f));
+}
+vec3 stormLight(vec3 col, vec3 rd, float farT){
+  float depth=eye.z-sandstorm.x;
+  float width=sandstorm.y;
+  float clock=sandstorm.z;
+  float slope=abs(rd.z)<.0001?.0001:rd.z;
+  vec2 limits=(vec2(-105.,width+110.)-depth)/slope;
+  float start=max(0.,min(limits.x,limits.y));
+  float end=min(farT,max(limits.x,limits.y));
+  if(start>=end)return col;
+
+  // March from the near boundary with short steps by the viewer. The
+  // folded leading edge rolls up, then sheds smaller curls into the wake.
+  float through=1.;
+  vec3 light=vec3(0.);
+  float toward=sat(dot(rd,sun));
+  float glow=pow(toward,6.)*skyLight.z;
+  vec3 haze=air(rd);
+  float t=start;
+  float stride=1.6+min(24.,start*.05);
+  for(int i=0;i<16;i++){
+    float stepLen=min(stride,end-t);
+    float d=t+stepLen*.5;
+    vec3 p=eye+rd*d;
+    if(rd.y>0. && p.y>440.)break;
+    float deep=depth+rd.z*d;
+    vec2 field=vec2(p.x-.19*deep,p.y-.12*deep);
+    vec2 uv=field*vec2(.008,.009)-clock*vec2(.012,.028);
+    float mass=billow(uv);
+    uv+=vec2(.56,-.47)*(mass-.5);
+    float roll=billow(uv*2.32+clock*vec2(.035,-.052));
+    float curl=billow(uv*5.78+roll*.86-clock*vec2(.063,.039));
+    float fleck=skyNoise(uv*16.7+curl*1.6-clock*.12);
+    float billows=.49*mass+.28*roll+.15*curl+.08*fleck;
+    float height=p.y-226.-(billows-.5)*257.-102.*(billow(vec2(p.x*.005,clock*.035))-.5);
+    float lead=deep-.0022*max(0.,p.y-30.)*max(0.,p.y-30.)+158.*(billows-.5);
+    float tail=width-deep+112.*(roll-.5);
+    float layer=smoothstep(-37.,65.,lead)*smoothstep(-65.,260.,tail)*(1.-smoothstep(-122.,42.,height));
+    // Fine dust shreds across the sightline faster than the rolling wall.
+    float close=1.-smoothstep(12.,55.,d);
+    vec2 stream=p.xy+vec2(.38,-.16)*deep;
+    float wisp=skyNoise(stream*vec2(.21,.95)+vec2(.45,-.21)*clock+roll);
+    float grit=skyNoise(stream*vec2(.75,4.1)-clock*vec2(-1.,2.)+wisp);
+    float sigma=layer*layer*(.16+.22*billows)*(.66+.68*wisp);
+    float scatter=1.-exp(-sigma*stepLen);
+    float rim=smoothstep(-152.,10.,height);
+    float lightSide=smoothstep(-38.,18.,lead-37.*(curl-.5));
+    float bright=.115+.41*billows+.2*roll+.102*curl+.26*rim+.05*fleck;
+    bright+=.15*(.5-lightSide)+close*(.125*(wisp-.5)+.05*(grit-.5));
+    bright+=.21*glow+.055*sat(rd.y+.35);
+    bright*=.8+.2*skyLight.z;
+    vec3 dust=vec3(1.,.666,.379)*bright;
+    dust=mix(dust,haze,.13+.12*rim+.12*glow);
+    dust=mix(dust,haze*(.45+.76*bright),skyLight.x);
+    dust=mix(dust,haze,1.-exp(-.00045*d)*(1.-smoothstep(1500.,3100.,d)));
+    light+=dust*through*scatter;
+    through*=1.-scatter;
+    t+=stepLen;
+    if(through<.005 || t>=end)break;
+    stride=min(stride*1.63,44.+d*.028);
+  }
+  return light+col*through;
+}
+
+vec3 finishAt(vec3 col,float d){
+  if(sandstorm.w>0.)col=mix(col,stormLight(col,normalize(point-eye),d),sandstorm.w);
   vec2 uv=gl_FragCoord.xy/screenSize-.5;
   col *= 1.035-.42*dot(uv,uv);
   return mix(desertGrade(col),col,skyLight.x)+(randomPixel(gl_FragCoord.xy)-.5)*mix(.023,.009,skyLight.x);
 }
+vec3 finish(vec3 col){return finishAt(col,length(point-eye));}

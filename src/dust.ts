@@ -25,6 +25,7 @@ export function drift(scene: Scene) {
         'gust',
         'sun',
         'skyLight',
+        'sandstorm',
         'solar',
         'screenSize',
         'grid',

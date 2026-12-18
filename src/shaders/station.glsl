@@ -1,5 +1,6 @@
 varying vec4 finishType;
 varying vec3 postNormal;
+uniform float scopePower;
 void main(){
   vec3 rd=normalize(point-eye);
   vec3 n=normalize(postNormal);
@@ -15,7 +16,9 @@ void main(){
     col*=.93+.11*sin(1540.*point.y);
   }
   float range=length(point-eye);
-  float fog=max(smoothstep(213.,310.,range),1.-exp(-range*.0016));
+  float reach=mix(310.,805.,scopePower);
+  if(range>reach)discard;
+  float fog=max(smoothstep(.76*reach,reach,range),1.-exp(-range*.0016));
   col=surfaceLight(col);
   if(finishType.a>.5 && finishType.a<1.5)col=finishType.rgb;
   gl_FragColor=vec4(finish(mix(col,air(rd),fog)),1.);

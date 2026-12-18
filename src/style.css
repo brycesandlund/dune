@@ -1164,3 +1164,126 @@ body:not(.play) :is(.instrument, #paracompass) {
 body.engulfed :is(#vitals, #paracompass, #collect, #fatigue) {
   display: none;
 }
+
+/* The lens is an aperture over the actual camera projection. */
+#scope {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    transparent 31vmin,
+    #2a170b21 40vmin,
+    #0e0e0de6 46vmin,
+    #080909 46.3vmin
+  );
+}
+#glass {
+  width: 92vmin;
+  aspect-ratio: 1;
+  position: relative;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 2px #ddc39840,
+    0 0 0 4px #090806,
+    0 0 0 5px #eed1a826,
+    0 0 0 12px #11100e,
+    0 0 0 13px #ffe4aa17;
+  color: #fff0c9;
+  font:
+    clamp(12px, 2.2vmin, 28px) 'IBM Plex Mono',
+    monospace;
+  text-shadow:
+    0 1px 4px #140b06,
+    0 1px 2px #140b06;
+}
+#glass svg {
+  width: 100%;
+  filter: drop-shadow(0 0 1px #170f08) drop-shadow(0 1px 1px #251508);
+  opacity: 0.95;
+}
+#glass span {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  letter-spacing: 0.14em;
+}
+#scopeHeading {
+  top: 18%;
+}
+#magnification {
+  bottom: 17%;
+}
+body:has(#scope:not([hidden])) :is(#vitals, #paracompass, #collect),
+body:has(#tuning:not([hidden])) #collect {
+  display: none;
+}
+#tuning {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 24%;
+  padding: 14px 21px 15px;
+  text-align: center;
+  border-top: 1px solid #ffefce88;
+  border-bottom: 1px solid #ffefce55;
+  background: linear-gradient(90deg, #18120dae, #18100beb, #18120dae);
+  backdrop-filter: blur(12px);
+  pointer-events: none;
+  font-size: 13px;
+  width: max-content;
+  max-width: 94vw;
+}
+#tuning .mono {
+  color: #f9cf95;
+  letter-spacing: 0.29em;
+}
+.tunerValues {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 12px auto;
+}
+.tunerValues > div + div {
+  border-left: 1px solid #ffebc954;
+}
+.tunerValues small {
+  font-size: 12px;
+  letter-spacing: 0.055em;
+  color: #f6e1cb;
+}
+.tunerValues output {
+  display: block;
+  font-size: 23px;
+  letter-spacing: 0.03em;
+  min-width: 120px;
+}
+#fieldKeys {
+  position: fixed;
+  top: 18px;
+  left: 2vw;
+  display: flex;
+  max-width: calc(96vw - 64px);
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#fieldKeys button {
+  background: #140d08c4;
+  border: 1px solid #ffffff63;
+  padding: 11px;
+  letter-spacing: 0.03em;
+}
+#controls dl {
+  row-gap: clamp(6px, 1.15vh, 14px);
+}
+@media (max-height: 520px) {
+  #tuning {
+    bottom: 15%;
+    padding: 7px 12px;
+  }
+  .tunerValues {
+    margin: 4px 0;
+  }
+}

@@ -21,6 +21,7 @@ export interface Charge {
   // Pre-existing checkpoints have neither field and resume a straight run.
   strikeAt?: number
   below?: boolean
+  thumper?: boolean
 }
 export interface WormState {
   pressure: number
@@ -60,6 +61,7 @@ export function validWorm(s: WormState) {
     (w.strikeAt === undefined ||
       (Number.isFinite(w.strikeAt) && w.strikeAt >= 20 && w.strikeAt <= 300)) &&
     (w.below === undefined || typeof w.below === 'boolean') &&
+    (w.thumper === undefined || typeof w.thumper === 'boolean') &&
     typeof w.locked === 'boolean' &&
     Number.isFinite(w.dive) &&
     w.dive >= 0 &&
@@ -81,7 +83,9 @@ export function disturbance(surface: Surface, speed: number, landing: number, dt
 // The last run has a fixed bearing. Giants can cover it faster than a
 // sprinter can cross the mouth. Diving strikes retain their own warning.
 const lockRange = ({ below, speed, radius }: Pick<Charge, 'below' | 'speed' | 'radius'>) =>
-  below ? speed * Math.min(36, 6.5 + radius * 0.27) : 98 + radius * 4.3
+  below
+    ? speed * Math.min(14, 6.1 + radius * 0.05)
+    : 78 + radius * 3.05 + Math.max(0, radius - 100) * 1.6
 const wakeLength = (r: number) => Math.max(110, 5 * r)
 
 // Stalking time and final charge speed are separate. A long warning
@@ -89,18 +93,24 @@ const wakeLength = (r: number) => Math.max(110, 5 * r)
 const approachDistance = (size: number, variation: number) =>
   555 + 1730 * size ** 1.32 + variation * (136 + 200 * size)
 
-function profile(random: () => number) {
+function radiusRoll(random: () => number) {
   const band = random()
+  return band < 0.1
+    ? 9 + random() * 5
+    : band < 0.28
+      ? 14 + random() * 11
+      : band < 0.59
+        ? 25 + random() * 21
+        : band < 0.97
+          ? 46 + random() * 29
+          : 75 + (maxWormRadius - 75) * random() ** 1.4
+}
+
+function profile(random: () => number, diameter?: number) {
   const r =
-    band < 0.29
-      ? 9 + random() * 5
-      : band < 0.67
-        ? 14 + random() * 11
-        : band < 0.9
-          ? 25 + random() * 21
-          : band < 0.97
-            ? 46 + random() * 29
-            : 75 + (maxWormRadius - 75) * random() ** 1.4
+    diameter === undefined
+      ? radiusRoll(random)
+      : mix(Math.max(9, diameter * 0.42), Math.min(maxWormRadius, diameter * 0.58), random())
   // The rare largest mouths share the long pursuit distances and
   // deadlines of the previous giants. Only their physical size grows.
   const size = clamp((r - 9) / 66)
@@ -189,16 +199,32 @@ export class Worm {
     this.seed = seed
     this.state = state ?? { pressure: 0, count: 0, cooldown: 0, charge: null }
   }
+  plant(ground: Ground, p: Traveller, diameter: number) {
+    if (this.caught || this.state.charge) return 'Worm already approaching'
+    if (this.state.cooldown > 0) return 'Wait for the sand to settle'
+    if (p.free || p.airborne) return 'Plant the thumper on foot'
+    if (!Number.isFinite(diameter) || diameter < 20 || diameter > 2 * maxWormRadius)
+      return 'Invalid diameter'
+    const target = { ...p, x: p.x + Math.sin(p.yaw) * 1.5, z: p.z + Math.cos(p.yaw) * 1.5 }
+    const bed = ground.conditions(target.x, target.z)
+    if (bed.rock || bed.worm < 0.55) return 'Move onto deep sand'
+    this.start(ground, target, undefined, diameter)
+    if (!this.state.charge) return 'No clear path through the sand · Try another bearing'
+  }
   summon(ground: Ground, p: Traveller, preview?: Encounter) {
+    this.start(ground, p, preview)
+  }
+  private start(ground: Ground, p: Traveller, preview?: Encounter, diameter?: number) {
     const state = this.state
     const rng = rand(cellSeed(this.seed ^ 3791, state.count, 7))
+    const bait = diameter !== undefined
     const {
       radius,
       below,
       speed,
       seconds,
       distance: desired,
-    } = preview ? encounters[preview] : profile(rng)
+    } = preview ? encounters[preview] : profile(rng, diameter)
     let best = -Infinity
     let bearing = p.yaw,
       distance = 0
@@ -208,25 +234,38 @@ export class Worm {
       bearing = encounters[preview].bearing
       distance = desired
     } else {
-      for (const length of [desired, desired * 0.8, desired * 0.6, Math.min(820, desired * 0.46), 255]) {
-        if (length < lockRange({ below, speed, radius }) + 50) continue
+      const minimum = lockRange({ below, speed, radius }) + 50
+      for (const length of [
+        desired,
+        desired * 0.8,
+        desired * 0.6,
+        Math.min(820, desired * 0.46),
+        Math.max(minimum, 255),
+      ]) {
+        if (length < minimum) continue
         for (let i = 0; i < 24; i++) {
-          const offset = (i % 2 ? 1 : -1) * (0.06 + i * 0.128 + rng() * 0.09)
+          // A thumper takes the first viable approach within ±15° of aim.
+          const offset = bait
+            ? ((rng() - 0.5) * Math.PI) / 6
+            : (i % 2 ? 1 : -1) * (0.06 + i * 0.128 + rng() * 0.09)
           const value = course(ground, p, p.yaw + offset, length, radius) - 15 * Math.abs(offset)
           if (value > best) {
             best = value
             bearing = p.yaw + offset
             distance = length
+            if (bait) break
           }
         }
         if (distance) break
       }
     }
-    state.pressure = 0
     if (!distance) {
+      if (bait) return
+      state.pressure = 0
       state.cooldown = 6
       return
     }
+    state.pressure = 0
     const dx = -Math.sin(bearing),
       dz = -Math.cos(bearing)
     state.count++
@@ -240,6 +279,7 @@ export class Worm {
       age: 0,
       strikeAt: seconds,
       below,
+      thumper: bait,
       remaining: distance,
       locked: false,
       dive: 0,
@@ -266,6 +306,7 @@ export class Worm {
     // are ballistic, so flanking and slipping quietly away both work.
     if (
       !w.locked &&
+      !w.thumper &&
       !p.airborne &&
       !bed.rock &&
       bed.worm >= 0.55 &&
@@ -284,12 +325,19 @@ export class Worm {
     if (w.remaining <= lock || (w.strikeAt !== undefined && cruising <= 0)) w.locked = true
 
     const travel = chargeSpeed(w, dt) * dt
-    if (w.locked && !w.below && w.remaining > 0 && Math.abs(across) < r * 1.5 && !w.dive) {
+    if (!w.thumper && w.locked && !w.below && w.remaining > 0 && Math.abs(across) < r * 1.5 && !w.dive) {
       w.remaining += clamp(forward - w.remaining, -travel * 0.5, travel * 0.5)
     }
-    const probe = w.below ? clamp(w.remaining, 0, r + travel) : r + travel
+    const probe =
+      w.below || (w.thumper && w.remaining > 0) ? clamp(w.remaining, 0, r + travel) : r + travel
     const ahead = ground.conditions(w.x + w.dx * probe, w.z + w.dz * probe)
-    if (w.dive || ahead.rock || ahead.worm < 0.15 || range > 3000 || (w.age >= 300 && w.remaining > 0)) {
+    if (
+      w.dive ||
+      ahead.rock ||
+      ahead.worm < 0.15 ||
+      (!w.thumper && range > 3000) ||
+      (w.age >= 300 && w.remaining > 0)
+    ) {
       w.dive += dt
       w.locked = true
     }
@@ -303,7 +351,7 @@ export class Worm {
     const elapsed = -w.remaining / w.speed
     const hit = w.below
       ? elapsed >= 0 &&
-        elapsed < 1.8 &&
+        elapsed < 1.25 &&
         Math.hypot(p.x - w.x - w.dx * w.remaining, p.z - w.z - w.dz * w.remaining) < r * 0.96
       : w.remaining > -2 * r &&
         forward >= -0.35 * r &&
@@ -334,7 +382,9 @@ export function breach(w: Charge, engulfed = 0) {
   if (radial) {
     const warning = ramp((committed - 1.5) / 1.5)
     const fade = visible * warning * (1 - ramp((elapsed - 3.2) / 3.8))
-    const opening = ramp((elapsed + 2.6) / 3.25) * (1 - ramp((elapsed - 1.9) / 2.9))
+    // One continuous arc. Cross the bed at contact, turn at +0.45 s
+    // and sink straight back down with no hold on the exposed jaw.
+    const opening = Math.sin(Math.PI * clamp((elapsed + 2.55) / 6)) ** 2
     return {
       radial,
       near,

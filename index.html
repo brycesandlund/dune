@@ -90,6 +90,42 @@
       </svg>
     </div>
     <button id="collect" hidden></button>
+    <div id="scope" aria-label="Field scope" hidden>
+      <div id="glass">
+        <svg viewBox="0 0 600 600" fill="none" stroke="currentColor" aria-hidden="true">
+          <circle cx="300" cy="300" r="290" opacity=".55" />
+          <circle cx="300" cy="300" r="284" stroke-width="5" stroke-dasharray="1 11.39" opacity=".72" />
+          <g id="scaleHalf">
+            <path d="M40 300H276M100 295v10M140 295v10M180 290v20M220 295v10M260 295v10" />
+            <path d="M65 300h31" stroke-width="3" />
+          </g>
+          <use href="#scaleHalf" transform="rotate(180 300 300)" />
+          <path d="M300 320v60m-8-38h16m-19 19h22m-25 19h28M300 257v22" />
+          <circle cx="300" cy="300" r="2" fill="currentColor" stroke="none" />
+          <path d="M276 100h48M300 95v10M275 470h50" opacity=".7" />
+        </svg>
+        <span id="scopeHeading"></span>
+        <span id="magnification"></span>
+      </div>
+    </div>
+    <div id="tuning" hidden>
+      <div class="mono">Thumper</div>
+      <div class="tunerValues">
+        <div><small>Diameter</small><output id="diameter"></output></div>
+        <div><small>Approach from</small><output id="bearing"></output></div>
+      </div>
+      <span id="tuneGuide"
+        >Look to aim &nbsp; · &nbsp; Scroll to size &nbsp; · &nbsp; Enter to plant &nbsp; · &nbsp; T to
+        cancel</span
+      >
+    </div>
+    <div id="fieldKeys" hidden>
+      <button id="scopeKey" hidden>Scope</button>
+      <button id="thumperKey" hidden>Thumper</button>
+      <button id="less" aria-label="Decrease" hidden>−</button>
+      <button id="more" aria-label="Increase" hidden>+</button>
+      <button id="plant" hidden>Plant</button>
+    </div>
     <div id="saveAlert" hidden role="alert">
       Couldn’t save this run. Reconnect or reload to check the latest save.
     </div>
@@ -241,13 +277,21 @@
           <dd>C</dd>
           <dt>Recover supplies</dt>
           <dd>E</dd>
+          <dt>Raise / lower scope</dt>
+          <dd>Q</dd>
+          <dt>Set / cancel thumper</dt>
+          <dd>T</dd>
+          <dt>Plant on deep sand</dt>
+          <dd>Enter</dd>
+          <dt class="debug">Send a sandstorm</dt>
+          <dd class="debug">G</dd>
           <dt class="debug">Call a worm on deep sand</dt>
           <dd class="debug">B</dd>
           <dt class="debug">Toggle free camera</dt>
           <dd class="debug">F</dd>
           <dt class="debug">Rise / descend in free camera</dt>
           <dd class="debug">Space / C</dd>
-          <dt>Zoom paracompass</dt>
+          <dt>Zoom / set diameter</dt>
           <dd>Scroll wheel</dd>
           <dt>Save screenshot</dt>
           <dd>P</dd>
@@ -259,7 +303,9 @@
         <p>
           Travel in shade or by moonlight to conserve water. An empty silhouette ends your run. Orange
           flags mark water and a thermometer. Look for double stripes on the other flags to find a
-          chronometer (gold), paracompass (teal) or hydration monitor (blue).
+          chronometer (gold), paracompass (teal), hydration monitor (blue), scope (white) or thumper
+          (red). Face the direction you want a worm to come from and scroll to choose its size. Both are
+          approximate. Get clear of the thumper once planted.
         </p>
       </section>
       <button class="enter" id="back">Done</button>

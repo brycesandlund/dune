@@ -14,6 +14,8 @@ export const labels = {
   chronometer: 'Chronometer',
   paracompass: 'Paracompass',
   hydration: 'Hydration monitor',
+  thumper: 'Thumper',
+  scope: 'Field scope',
 }
 export type Instrument = keyof typeof labels
 const instruments = Object.keys(labels) as Instrument[]
@@ -25,6 +27,8 @@ export function equipment(found: string[]) {
     chronometer: found.some((key) => key.startsWith('chronometer:')),
     paracompass: found.some((key) => key.startsWith('paracompass:')),
     hydration: found.some((key) => key.startsWith('hydration:')),
+    thumper: found.some((key) => key.startsWith('thumper:')),
+    scope: found.some((key) => key.startsWith('scope:')),
   }
 }
 export type Equipment = ReturnType<typeof equipment>
@@ -41,8 +45,11 @@ export interface Site {
 function ridgeCaches(seed: number, post: Site, rng: () => number) {
   const height = ridgeHeight(seed)
   const eye = height(post.x, post.z) + 1.7
-  const order = instruments.slice()
-  return [-1.18, 0, 1.18].map((sector) => {
+  // Draw from the original pool first so existing runs keep their three
+  // ridge finds, then place the two active tools on the return slopes.
+  const order: Instrument[] = ['chronometer', 'paracompass', 'hydration']
+  return [-1.18, 0, 1.18, -2.4, 2.4].map((sector) => {
+    if (!order.length) order.push('thumper', 'scope')
     const item = order.splice(Math.floor(rng() * order.length), 1)[0]
     let best = -Infinity
     let x = 0,

@@ -11,6 +11,7 @@ uniform vec4 course;
 uniform vec4 eruption;
 uniform float wind;
 uniform float gust;
+uniform vec4 sandstorm;
 uniform vec2 grid;
 uniform sampler2D lightMap;
 varying float spice;
@@ -49,6 +50,12 @@ void main(){
   }else if(normal.x<0.){
     vec3 bounds=vec3(19.,6.,19.);
     vec3 flow=vec3(clockTime*(2.4+seed*2.),sin(clockTime*2.+seed*52.)*.13,clockTime*.72);
+    // Add a stream aligned with the passing wall without jumping the
+    // original airborne grains when the edge reaches the camera.
+    float deep=eye.z-sandstorm.x;
+    float rush=sandstorm.w*smoothstep(-70.,90.,min(deep,sandstorm.y-deep));
+    // Finish on whole cycles of the volume to leave calm grains in place.
+    flow.z-=clamp((deep+70.)/(sandstorm.y+140.),0.,1.)*bounds.z*floor(15.+17.*seed);
     vec3 q=mod(position*bounds+flow-eye,bounds)-bounds*.5;
     // Sample underneath each airborne grain to feather the field boundary.
     spice=texture2D(lightMap,(eye.xz+q.xz-center)/grid.x+.5).r*(1.-smoothstep(2.5,12.,altitude));
@@ -56,6 +63,7 @@ void main(){
     q.y+=spice*(rise*.38-.27);
     float radius=(.0028+.006*normal.y)*(1.-spice*.12);
     point=eye+q+(rightDir*uv.x+vec3(0.,uv.y*.8,0.))*radius;
+    point.z+=rush*uv.x*.035;
     strength=-smoothstep(.8,2.,length(q))*(1.-smoothstep(4.,9.,length(q)))*(1.-smoothstep(1.,2.9,abs(q.y)));
   }
   // Low mineral haze is normally anchored to the undisturbed bed.
