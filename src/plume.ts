@@ -285,6 +285,15 @@ export class Plume {
           }
         }
       }
+      // Sand fired above the shoulders breaks up as it slows. Heavier
+      // spray falls out first, leaving a thin, vertically drawn veil.
+      if (burst || (!low && !high)) {
+        const dilution = burst ? ramp((alt - 0.67) / 1.3) : ramp((alt - 0.69) / 1.62)
+        p.size *= 1 + dilution * 0.76
+        p.stretch *= 1 + dilution * 0.56
+        p.opacity *= 1 / (1 + dilution * (3 + 9 * dilution))
+        alt *= 1 - dilution * 0.18
+      }
       const carried = mix(spray ? 0.35 : burst ? 0.73 : low ? 0.48 : 1, 1, buried)
       p.x =
         sx * carried -

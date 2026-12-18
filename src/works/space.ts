@@ -1,0 +1,82 @@
+import type { Direction } from '../cycle.ts'
+import type { Basin } from '../geography.ts'
+import { atBasin } from './operation.ts'
+
+// Solids stay in a site's local coordinates. Movement, sun exposure, and
+// projectiles see the very same openings between legs and under gantries.
+export interface Block {
+  x: number
+  z: number
+  a: number
+  b: number
+  low: number
+  high: number
+}
+export type FieldSite = Pick<Basin, 'x' | 'z' | 'cos' | 'sin'>
+export interface Structure {
+  site: FieldSite
+  boxes: Block[]
+  reach: number
+}
+export function foundation(level: number) {
+  const boxes: Block[] = []
+  const solid = (x: number, z: number, width: number, depth: number, top: number, bottom = -3) => {
+    boxes.push({ x, z, a: width * 0.5, b: depth * 0.5, low: level + bottom, high: level + top })
+  }
+  return { solid, boxes }
+}
+
+export function resolve(p: Direction, { site, boxes, reach }: Structure, radius = 0.38) {
+  const a = p.x - site.x,
+    b = p.z - site.z
+  if (Math.abs(a) > reach || Math.abs(b) > reach) return false
+  let x = a * site.cos + b * site.sin,
+    z = b * site.cos - a * site.sin,
+    hit = false
+  for (const box of boxes) {
+    if (p.y + 1.8 < box.low || p.y > box.high) continue
+    const dx = x - box.x,
+      dz = z - box.z
+    const overlapX = box.a + radius - Math.abs(dx),
+      overlapZ = box.b + radius - Math.abs(dz)
+    if (overlapX <= 0 || overlapZ <= 0) continue
+    if (overlapX < overlapZ) x += Math.sign(dx || 1) * overlapX
+    else z += Math.sign(dz || 1) * overlapZ
+    hit = true
+  }
+  if (hit) Object.assign(p, atBasin(site, x, z))
+  return hit
+}
+export function obstruction(
+  p: Direction,
+  v: Direction,
+  range: number,
+  { site, boxes, reach }: Structure,
+) {
+  const a = p.x - site.x,
+    b = p.z - site.z
+  if (Math.abs(a) > reach + range || Math.abs(b) > reach + range) return range
+  const x = a * site.cos + b * site.sin,
+    z = b * site.cos - a * site.sin
+  const ix = 1 / (v.x * site.cos + v.z * site.sin || 1e-10)
+  const iz = 1 / (v.z * site.cos - v.x * site.sin || 1e-10)
+  const iy = 1 / (v.y || 1e-10)
+  for (const box of boxes) {
+    const dx = box.x - x,
+      dz = box.z - z
+    const near = Math.max(
+      0.001,
+      (dx - Math.sign(ix) * box.a) * ix,
+      (dz - Math.sign(iz) * box.b) * iz,
+      ((iy > 0 ? box.low : box.high) - p.y) * iy,
+    )
+    if (near >= range) continue
+    const far = Math.min(
+      (dx + Math.sign(ix) * box.a) * ix,
+      (dz + Math.sign(iz) * box.b) * iz,
+      ((iy < 0 ? box.low : box.high) - p.y) * iy,
+    )
+    if (near < far) range = near
+  }
+  return range
+}

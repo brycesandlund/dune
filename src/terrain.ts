@@ -1,3 +1,14 @@
+import {
+  city,
+  cityLevel,
+  urbanFoundation,
+  burrows,
+  slopeFloor,
+  canyonWidth,
+  vaultHeight,
+} from './landmarks.ts'
+import { crag, formations, type Rock } from './ranges.ts'
+import { Scour } from './scour.ts'
 import type { Light } from './shadow.ts'
 import {
   DEEP,
@@ -87,90 +98,6 @@ export function openRidge(seed: number, flag: { x: number; z: number }) {
   return height(-14, 151) < start - 5
 }
 
-type Rock = [number, number, number, number, number]
-// Grouped sandstone massifs, with smaller satellite pinnacles.
-const start: Rock[] = [
-  [310, 465, 126, 118, 118],
-  [222, 456, 44, 70, 136],
-  [154, 465, 26, 34, 80],
-  [366, 390, 72, 75, 53],
-  [130, 495, 76, 70, 68],
-  [111, 445, 10, 15, 89],
-  [85, 459, 7, 17, 64],
-  [445, 493, 110, 100, 116],
-  [-515, 550, 130, 78, 90],
-  [-365, 543, 44, 68, 63],
-  [-590, 460, 58, 67, 110],
-  [-220, 705, 148, 92, 50],
-  [130, 860, 220, 75, 94],
-  [42, 790, 26, 33, 110],
-  [-70, 635, 22, 40, 65],
-  [-270, -210, 90, 90, 84],
-  [-190, -222, 26, 22, 56],
-  [185, -510, 125, 122, 76],
-  [148, -483, 63, 74, 121],
-  [81, -467, 20, 26, 99],
-  [302, -492, 24, 35, 54],
-  [412, -385, 81, 71, 62],
-  [635, -35, 155, 92, 73],
-  [580, 14, 57, 49, 99],
-  [531, 50, 16, 18, 67],
-  [-717, 62, 120, 132, 43],
-  [-654, 27, 62, 75, 68],
-  [-630, -47, 18, 22, 100],
-  [-609, -32, 9, 17, 92],
-  [-518, -470, 118, 91, 58],
-  [-488, -489, 48, 47, 113],
-  [-490, -402, 12, 23, 80],
-  [787, -521, 78, 124, 132],
-  [820, 297, 110, 96, 148],
-]
-
-// A massif belongs to a fixed 640 m cell, even when only its outlying
-// stones reach this window. Keep the original approach to the starting ridge.
-function formations(
-  seed: number,
-  cx: number,
-  cz: number,
-  sites: Basin[],
-  noise: ReturnType<typeof noiseSeed>,
-  reach = HALF + 480,
-) {
-  const rocks = start.slice()
-  for (let j = Math.floor((cz - reach) / 640); j <= Math.floor((cz + reach) / 640); j++)
-    for (let i = Math.floor((cx - reach) / 640); i <= Math.floor((cx + reach) / 640); i++) {
-      const dice = rand(cellSeed(seed, i, j))
-      if (dice() < 0.24) continue
-      const x = (i + 0.14 + 0.72 * dice()) * 640,
-        z = (j + 0.14 + 0.72 * dice()) * 640
-      if (Math.max(Math.abs(x), Math.abs(z)) < 1120) continue
-      if (sandSea(noise, x, z) > 0.68) continue
-      const angle = dice() * Math.PI,
-        count = 3 + Math.floor(dice() * 6)
-      const scale = 0.55 + 0.62 * dice()
-      for (let n = 0; n < count; n++) {
-        const d = (n / (count - 1) - 0.5) * 300
-        const width = scale * (22 + 65 * dice())
-        const rock: Rock = [
-          x + d * Math.cos(angle) + dice() * 64 - 32,
-          z + d * Math.sin(angle) + dice() * 64 - 32,
-          width,
-          width * (0.55 + 0.65 * dice()),
-          scale * (52 + 85 * dice()),
-        ]
-        // Keep generated outcrops and their talus clear of the basin floor.
-        const apron = 1.8 * Math.max(rock[2], rock[3]) + 45
-        if (
-          !sites.some(
-            (site) => Math.hypot(rock[0] - site.x, rock[1] - site.z) < site.length * 0.78 + apron,
-          )
-        )
-          rocks.push(rock)
-      }
-    }
-  return rocks
-}
-
 export interface Field {
   cx: number
   cz: number
@@ -202,6 +129,7 @@ export class Terrain implements Field {
   private distant?: { sites: Basin[]; rocks: Rock[] }
   private noise: ReturnType<typeof noiseSeed>
   readonly seed: number
+  readonly scour = new Scour()
   constructor(seed = 7109, field?: Field, cx = 0, cz = 0) {
     this.seed = seed
     this.noise = noiseSeed(seed)
@@ -213,7 +141,7 @@ export class Terrain implements Field {
     this.cz = cz
     this.distant = undefined
     // Include sites far enough away to affect rock selection at the outer edge.
-    this.sites = basinsIn(this.seed, cx, cz, HALF + 1150, this.noise)
+    this.sites = basinsIn(this.seed, cx, cz, HALF + 1450, this.noise)
     // Mesh refinement calls sand() millions of times. Keep only sites
     // that can reach this window or its rubble samples in the inner loop.
     this.nearby = this.sites.filter(
@@ -253,7 +181,7 @@ export class Terrain implements Field {
       ].filter((r) => r.left < r.right && r.bottom < r.top)
     }
     this.install({ cx, cz, height, light, shadows: new Uint8Array(LANES * N) })
-    const rocks = formations(this.seed, cx, cz, this.sites, this.noise)
+    const rocks = formations(this.seed, cx, cz, this.sites, this.noise, HALF)
     for (const rect of strips) {
       for (let j = rect.bottom; j < rect.top; j++)
         for (let i = rect.left; i < rect.right; i++)
@@ -278,6 +206,23 @@ export class Terrain implements Field {
             this.rock(rect, px, pz, width, width * (0.55 + dice()), level + width * 0.86 + 4)
         }
       }
+      if (Math.abs(this.cx - city.x) < HALF + 798 && Math.abs(this.cz - city.z) < HALF + 451) {
+        for (let j = rect.bottom; j < rect.top; j++) {
+          const z = this.cz + j * STEP - HALF
+          if (Math.abs(z - city.z) > 449) continue
+          for (let i = rect.left; i < rect.right; i++) {
+            const x = this.cx + i * STEP - HALF,
+              weight = urbanFoundation(x, z)
+            if (!weight) continue
+            const k = j * N + i
+            height[k] = mix(height[k], cityLevel + 0.07 * this.noise(x * 0.094, z * 0.081), weight)
+            light[k * 4 + 3] *= 1 - weight
+            light[k * 4 + 2] = Math.max(light[k * 4 + 2], weight * 255)
+            light[k * 4] *= 1 - weight
+          }
+        }
+      }
+      this.excavate(rect)
     }
     // Clear copied shelter values outside the valid area, where some
     // neighbours no longer exist. A cold build and a shift must agree.
@@ -320,6 +265,58 @@ export class Terrain implements Field {
     return flat.weight === 1 ? floor : mix(dune(x, z, this.noise, sea), floor, flat.weight)
   }
 
+  // Cut the ramp and chamber into the streamed height field. Restrict
+  // edits to newly loaded strips so re-entry and a cold start agree.
+  private excavate(rect: Rect) {
+    for (const b of burrows) {
+      const ix = (b.x - this.cx + HALF) / STEP,
+        iz = (b.z - this.cz + HALF) / STEP
+      const left = Math.max(rect.left, Math.floor(ix - 85 / STEP)),
+        right = Math.min(rect.right, Math.ceil(ix + 85 / STEP))
+      if (left >= right) continue
+      for (
+        let j = Math.max(rect.bottom, Math.floor(iz - 337 / STEP));
+        j < Math.min(rect.top, Math.ceil(iz + 337 / STEP));
+        j++
+      ) {
+        const z = (j - iz) * STEP * b.turn
+        if (z < -332 || z > 81) continue
+        // Grade a broad approach into the notch. A short, narrow blend
+        // can leave a sheer cliff across the only way in on some seeds.
+        const apron = smooth(clamp((-z - 140) / 75))
+        const floor = slopeFloor(b, z),
+          span = canyonWidth(z) + apron * 24
+        const lip = floor + vaultHeight(z) + 13
+        for (let i = left; i < right; i++) {
+          const x = (i - ix) * STEP
+          const side = Math.max(Math.abs(x) - span, z - 43)
+          if (side > 36) continue
+          const k = j * N + i
+          const old = this.height[k]
+          const amount = smooth(clamp((z + 331) / 138))
+          const cut = smooth(clamp((9 + 22 * apron - side) / (7 + 21 * apron)))
+          const ridge = smooth(clamp((34 - side) / 22)) * smooth(clamp((z + 170) / 35))
+          const foundation = mix(old, Math.max(old, lip + 3.9 * this.noise(x * 0.17, z * 0.14)), ridge)
+          const natural =
+            floor + 0.125 * this.noise(x * 0.21, z * 0.16) + 0.059 * this.noise(x * 0.55, z * 0.59)
+          this.height[k] = mix(old, mix(foundation, natural, cut), amount)
+          const mask = Math.max(cut, ridge) * amount
+          if (mask > 0) {
+            this.light[k * 4 + 2] = Math.max(mask * 255, this.light[k * 4 + 2])
+            this.light[k * 4 + 3] *= 1 - mask
+          }
+        }
+      }
+    }
+  }
+  canopy(x: number, z: number) {
+    let height = this.sand(x, z)
+    for (const [px, pz, rx, rz, top] of this.outlying().rocks) {
+      if (top <= 95 || Math.abs(x - px) > rx * 1.8 || Math.abs(z - pz) > rz * 1.8) continue
+      height = Math.max(height, crag(this.noise, x, z, (x - px) / rx, (z - pz) / rz, top))
+    }
+    return height
+  }
   // Buried shoulders of major massifs divide the sand into traversable
   // corridors and shallow pockets. Loose fallen blocks only mask themselves.
   private bedrock(rect: Rect, x: number, z: number, rx: number, rz: number) {
@@ -353,17 +350,21 @@ export class Terrain implements Field {
         const k = j * N + i,
           x = this.cx + i * STEP - HALF,
           z = this.cz + j * STEP - HALF
-        const a = noise(x * 0.034, z * 0.034),
-          b = noise(x * 0.096, z * 0.096),
-          c = noise(x * 0.24, z * 0.24)
-        const u = Math.abs((x - x0) / rx),
-          v = Math.abs((z - z0) / rz)
-        const r = Math.pow(u ** 3 + v ** 3, 1 / 3) + 0.19 * a + 0.094 * b + 0.045 * c
-        const edge = clamp((1.04 - r) * 3.7)
-        const h =
-          top * (1.08 - 0.055 * u - 0.081 * a - 0.056 * b + 0.04 * c) * (0.32 + 0.68 * smooth(edge)) +
-          Math.min(0.32, 1 - r) * 37 -
-          14
+        let h: number
+        if (top > 95) h = crag(noise, x, z, (x - x0) / rx, (z - z0) / rz, top)
+        else {
+          const a = noise(x * 0.034, z * 0.034),
+            b = noise(x * 0.096, z * 0.096),
+            c = noise(x * 0.24, z * 0.24)
+          const u = Math.abs((x - x0) / rx),
+            v = Math.abs((z - z0) / rz)
+          const r = Math.pow(u ** 3 + v ** 3, 1 / 3) + 0.19 * a + 0.094 * b + 0.045 * c
+          const edge = clamp((1.04 - r) * 3.7)
+          h =
+            top * (1.08 - 0.055 * u - 0.081 * a - 0.056 * b + 0.04 * c) * (0.32 + 0.68 * smooth(edge)) +
+            Math.min(0.32, 1 - r) * 37 -
+            14
+        }
         if (h > this.height[k]) {
           this.light[4 * k] = this.light[4 * k + 3] = 0
           this.light[4 * k + 2] = 255 * clamp((h - this.height[k]) * 0.34)
@@ -453,7 +454,7 @@ export class Terrain implements Field {
   private outlying() {
     if (!this.distant) {
       const reach = 4000
-      const sites = basinsIn(this.seed, this.cx, this.cz, reach + 840, this.noise)
+      const sites = basinsIn(this.seed, this.cx, this.cz, reach + 1450, this.noise)
       const rocks = formations(this.seed, this.cx, this.cz, sites, this.noise, reach)
       this.distant = { sites, rocks }
     }
@@ -472,6 +473,9 @@ export class Terrain implements Field {
       const dz = Math.max(0, Math.abs(z - pz) - rz)
       if (dz < shelf) bed = Math.min(bed, 255 * shelfDepth(dx, dz))
     }
+    const foundation = urbanFoundation(x, z)
+    if (foundation > 0.18) bed = 0
+    else bed *= 1 - foundation
     const worm = clamp(bed / DEEP)
     return {
       rock: bed === 0,
@@ -508,8 +512,17 @@ export class Terrain implements Field {
     return this.light[(i + j * N) * 4 + 2]
   }
   sample(x: number, z: number) {
-    if (Math.abs(x - this.cx) > HALF || Math.abs(z - this.cz) > HALF)
-      return this.sand(x, z, undefined, this.outlying().sites)
+    const height = this.bed(x, z)
+    if (!this.scour.count) return height
+    const mark = this.scour.sample(x, z)
+    return mark ? height + mark * this.sandWeight(x, z) : height
+  }
+  private bed(x: number, z: number) {
+    if (Math.abs(x - this.cx) > HALF || Math.abs(z - this.cz) > HALF) {
+      const sand = this.sand(x, z, undefined, this.outlying().sites)
+      const grade = urbanFoundation(x, z)
+      return grade ? mix(sand, cityLevel + 0.07 * this.noise(x * 0.094, z * 0.081), grade) : sand
+    }
     const { k, dx, dz } = this.cell(x, z)
     const h = this.height
     // Follow the continuous sand profile at crests, preserving the height

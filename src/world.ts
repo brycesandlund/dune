@@ -1,4 +1,23 @@
-import { wormRenderer, terrainWorms, terrainLight, dustFields } from './wormRenderer.ts'
+import { Flight } from './flight.ts'
+import { hangar } from './works/wings.ts'
+import { Burst } from './works/plume.ts'
+import stone from './shaders/stone.glsl?raw'
+import { burrows, shelter, city, cityLevel } from './landmarks.ts'
+import courtLight from './shaders/court.glsl?raw'
+import caveLight from './shaders/cave.glsl?raw'
+import { Lockers } from './works/lockers.ts'
+import { newJourney, has } from './journey.ts'
+import { Company } from './people/company.ts'
+import { Works } from './works/scene.ts'
+import { downwashVolume } from './works/haze.ts'
+import { castShadows, castUniforms, castMaps } from './works/sun.ts'
+import objectShadow from './shaders/cast.glsl?raw'
+import worksVertex from './shaders/works.vert.glsl?raw'
+import worksPixel from './shaders/works.glsl?raw'
+import { skyline } from './horizon.ts'
+import farVertex from './shaders/horizon.vert.glsl?raw'
+import farFragment from './shaders/horizon.glsl?raw'
+import { wormRenderer, flow, terrainWorms, terrainLight, dustFields } from './wormRenderer.ts'
 import wake from './shaders/wake.glsl?raw'
 import { stations } from './stations.ts'
 import type { stormAt } from './storm.ts'
@@ -32,12 +51,17 @@ import type { Player } from './player.ts'
 import clothingVertex from './shaders/outfit.vert.glsl?raw'
 import clothingFragment from './shaders/outfit.glsl?raw'
 import visibility from './shaders/visibility.glsl?raw'
-import shared from './shaders/shared.glsl?raw'
+import common from './shaders/shared.glsl?raw'
+import wash from './shaders/wash.glsl?raw'
+import { maxCuts } from './scour.ts'
 import surfaceSrc from './shaders/surface.vert.glsl?raw'
+import { shoePitch } from './works/belt.ts'
+import stampSrc from './shaders/stamp.glsl?raw'
 import rippleSrc from './shaders/ripples.glsl?raw'
 import { RIPPLE_RADIUS } from './ripples.ts'
 import sandSrc from './shaders/sand.glsl?raw'
 import walkerSrc from './shaders/walker.glsl?raw'
+import wormShade from './shaders/wormShade.glsl?raw'
 import groundSrc from './shaders/ground.glsl?raw'
 import moons from './shaders/moons.glsl?raw'
 import skySrc from './shaders/sky.glsl?raw'
@@ -71,6 +95,7 @@ export async function createWorld(
   seed: number,
   skyState: Sky,
   start?: { x: number; z: number },
+  journey = newJourney(),
 ) {
   const scene = new Scene(engine)
   let current = projection(skyState.key)
@@ -97,6 +122,11 @@ export async function createWorld(
     Texture.TRILINEAR_SAMPLINGMODE,
   )
   grain.wrapU = grain.wrapV = Texture.WRAP_ADDRESSMODE
+  // Linear slopes and occlusion from tools/strata.py. Reuse one mip chain
+  // across projection axes, distance bands and all terrain materials.
+  const strata = new Texture('/strata.png', scene, false, false, Texture.TRILINEAR_SAMPLINGMODE)
+  strata.wrapU = strata.wrapV = Texture.WRAP_ADDRESSMODE
+  strata.gammaSpace = false
   const light = RawTexture.CreateRGBATexture(
     terrain.light,
     N,
@@ -130,18 +160,40 @@ export async function createWorld(
     'transition',
     'joints',
   ]
-  const daylight = ['sun', 'solar', 'skyLight', 'sandstorm']
-  const storm = new Vector4()
+  const shared = '#define DOWNWASH\n' + common.replace('// @wash', wash + caveLight)
+  const daylight = [
+    'sun',
+    'solar',
+    'skyLight',
+    'sandstorm',
+    'extraction',
+    'downdraft',
+    'hall',
+    'underCover',
+    'capital',
+  ]
+  const pan = new Vector4(),
+    sweep = new Vector4()
+  const extraction = new Vector4(),
+    downwash = new Vector4(),
+    hall = new Vector4()
+  const storm = new Vector4(),
+    capital = new Vector4(city.x, cityLevel, city.z, 0)
   const solar = new Vector3(),
     moonA = new Vector3(),
     moonB = new Vector3(),
     lighting = new Vector3()
   const sun = new Vector3(),
     screen = new Vector2()
-  const waves = '#define RIPPLE_RADIUS ' + RIPPLE_RADIUS.toFixed(1) + '\n' + rippleSrc
+  const waves =
+    '#define RIPPLE_RADIUS ' +
+    RIPPLE_RADIUS.toFixed(1) +
+    '\n' +
+    rippleSrc +
+    stampSrc.replace('SHOE_PITCH', shoePitch.toFixed(8))
   const surface = surfaceSrc
     .replace('#include<windBed>', waves)
-    .replace('#include<wormWake>', terrainWorms + wake)
+    .replace('#include<wormWake>', terrainWorms + wake.replace('CUT_VECTORS', String(maxCuts * 2)))
   function shader(name: string, mode: 'sky' | 'terrain' | 'detail' | 'prints') {
     const land = mode !== 'sky'
     const print = mode === 'prints'
@@ -158,8 +210,18 @@ export async function createWorld(
       ...(print || mode === 'detail' ? ['#define DETAIL'] : []),
     ]
     const fragment = land
-      ? visibility + walkerSrc + waves + sandSrc + terrainLight + groundSrc
-      : moons + terrainLight + skySrc
+      ? visibility +
+        objectShadow +
+        walkerSrc +
+        waves +
+        sandSrc +
+        terrainLight +
+        flow +
+        stone +
+        courtLight +
+        wormShade +
+        groundSrc
+      : moons + terrainLight + flow + skySrc
     const vertexSource = land
       ? surface
       : `
@@ -171,6 +233,7 @@ export async function createWorld(
       void main(){
         point=position+eye;
         gl_Position=worldViewProjection*vec4(position,1.);
+        gl_Position.z=gl_Position.w;
       }`
     const mat = new ShaderMaterial(
       name,
@@ -190,28 +253,50 @@ export async function createWorld(
           'wormCount',
           'approaches',
           ...(land
-            ? ['heat', 'stationPoint', 'footing', 'footPoint', 'beacon']
+            ? [
+                'heat',
+                'stationPoint',
+                'footing',
+                'footPoint',
+                'beacon',
+                'cutCount',
+                'cuts',
+                'pan',
+                'sweep',
+              ]
             : ['moonA', 'moonB', 'pole', 'west', 'sidereal', 'skyTime']),
           'screenSize',
           'wind',
           'clockTime',
           ...(print ? ['trailTime'] : []),
-          ...(land ? shadowUniforms : []),
+          ...(land ? ['contacts', 'suited', 'inHand', ...shadowUniforms, ...castUniforms] : []),
         ],
         samplers: land
-          ? ['grain', 'lightMap', 'shadows', 'oldShadows', ...dustFields]
-          : ['grain', ...dustFields],
+          ? [
+              'grain',
+              'washVolume',
+              'lightMap',
+              'strataMap',
+              'shadows',
+              'oldShadows',
+              ...castMaps,
+              ...dustFields,
+              'surgeBed',
+            ]
+          : ['grain', 'washVolume', ...dustFields, 'surgeBed'],
       },
     )
     mat.backFaceCulling = false
     mat.setTexture('grain', grain)
+    if (land) mat.setTexture('strataMap', strata)
     return mat
   }
   const pose = new Pose()
   const body = new Mesh('traveller', scene)
-  const skin = new VertexData()
-  Object.assign(skin, travelClothes())
-  skin.applyToMesh(body)
+  const inHand = new Vector4()
+  let suited = has(journey, 'stillsuit')
+  const dress = () => Object.assign(new VertexData(), travelClothes(suited)).applyToMesh(body)
+  dress()
   body.isPickable = false
   body.alwaysSelectAsActiveMesh = true
   const clothes = new ShaderMaterial(
@@ -224,12 +309,14 @@ export async function createWorld(
         'world',
         'worldViewProjection',
         'pose',
+        'suited',
+        'armed',
         'eye',
         ...daylight,
         'screenSize',
         ...shadowUniforms,
       ],
-      samplers: ['grain', 'shadows', 'oldShadows'],
+      samplers: ['grain', 'washVolume', 'shadows', 'oldShadows'],
     },
   )
   clothes.backFaceCulling = false
@@ -257,10 +344,13 @@ export async function createWorld(
   // Leave the depth buffer to the dunes and other opaque geometry.
   air.disableDepthWrite = true
   sky.material = air
+  // Draw the sky once the depth buffer contains the nearby surfaces.
+  // A covered sky pixel can otherwise march all the way through a dust
+  // bank, only for the ground or the front of a vehicle to replace it.
+  scene.setRenderingOrder(0, (a, b) => Number(a.getMesh() === sky) - Number(b.getMesh() === sky))
   const sand = shader('sand', 'terrain')
   const ripples = shader('wind ripples', 'detail')
   const prints = shader('boot tracks', 'prints')
-  const worms = wormRenderer(scene, grain, [sand, ripples, prints, air], dust, terrain)
   const tracks = new Tracks(scene, terrain, prints, ripples)
   const post = new ShaderMaterial(
     'survey kit',
@@ -279,13 +369,97 @@ export async function createWorld(
         ...daylight,
         ...shadowUniforms,
       ],
-      samplers: ['grain', 'shadows', 'oldShadows'],
+      samplers: ['grain', 'washVolume', 'shadows', 'oldShadows'],
     },
   )
   post.backFaceCulling = false
   post.setTexture('grain', grain)
   const sites = stations(scene, post, terrain)
-  const lit = [sand, ripples, prints, clothes, post]
+  const far = new ShaderMaterial(
+    'horizon',
+    scene,
+    { vertexSource: farVertex, fragmentSource: shared + terrainLight + flow + stone + farFragment },
+    {
+      defines: [
+        '#define TERRAIN_WORMS',
+        '#define HORIZON ' + HORIZON.toFixed(1),
+        '#define CORNER_HORIZON ' + CORNER_HORIZON.toFixed(1),
+      ],
+      attributes: ['position', 'normal', 'color'],
+      uniforms: [
+        'worldViewProjection',
+        'eye',
+        ...daylight,
+        'clockTime',
+        'wind',
+        'screenSize',
+        'wormCount',
+        'approaches',
+      ],
+      samplers: ['grain', 'strataMap', 'washVolume', ...dustFields, 'surgeBed'],
+    },
+  )
+  far.backFaceCulling = false
+  far.setTexture('grain', grain)
+  far.setTexture('strataMap', strata)
+  const ranges = skyline(scene, terrain, far)
+  ranges(terrain.cx, terrain.cz)
+  const machinery = new ShaderMaterial(
+    'field works',
+    scene,
+    {
+      vertexSource: worksVertex,
+      fragmentSource:
+        shared +
+        visibility +
+        objectShadow +
+        stone +
+        courtLight +
+        terrainLight +
+        flow +
+        wormShade +
+        worksPixel,
+    },
+    {
+      defines: ['#define TERRAIN_WORMS'],
+      attributes: ['position', 'normal', 'color', 'uv'],
+      uniforms: [
+        'world',
+        'worldViewProjection',
+        'eye',
+        'screenSize',
+        'clockTime',
+        'wind',
+        ...daylight,
+        ...shadowUniforms,
+        ...castUniforms,
+        'wormCount',
+        'approaches',
+      ],
+      samplers: [
+        'grain',
+        'strataMap',
+        'washVolume',
+        'shadows',
+        'oldShadows',
+        ...castMaps,
+        ...dustFields,
+        'surgeBed',
+      ],
+    },
+  )
+  machinery.backFaceCulling = false
+  machinery.setTexture('grain', grain)
+  machinery.setTexture('strataMap', strata)
+  const worms = wormRenderer(scene, grain, [sand, ripples, prints, air, far, machinery], dust, terrain)
+  const works = new Works(scene, machinery, terrain, journey)
+  const lockers = new Lockers(terrain, works)
+  const flight = new Flight(journey, terrain)
+  const aircraft = hangar(scene, works, flight)
+  const company = new Company(terrain, works, journey)
+  const shadowsOf = castShadows(scene, [sand, ripples, prints, machinery])
+  const lit = [sand, ripples, prints, clothes, post, machinery]
+  const disperse = downwashVolume(scene, grain, [air, far, ...lit])
   for (const mat of [sand, ripples, prints]) mat.setTexture('lightMap', light)
   const center = new Vector2(terrain.cx, terrain.cz),
     oldCenter = new Vector2()
@@ -323,6 +497,7 @@ export async function createWorld(
     (batch) => {
       oldCenter.copyFrom(center)
       terrain.install(batch.field)
+      ranges(terrain.cx, terrain.cz)
       center.set(terrain.cx, terrain.cz)
       light.update(terrain.light)
       replace(batch.light, batch.field.shadows)
@@ -344,6 +519,8 @@ export async function createWorld(
     return stream.update(x, z, next, refresh)
   }
   function exposure(x: number, z: number) {
+    if (shelter(x, terrain.sample(x, z) + 1, z) > 0.16) return 0
+    if (sun.y > 0 && works.trace({ x, z, y: terrain.sample(x, z) + 1.26 }, sun, 310) < 310) return 0
     return terrain.visibility(x, z, current)
   }
   const footPoint = new Vector2(),
@@ -356,15 +533,21 @@ export async function createWorld(
     wind: number,
     swallowed = false,
   ) {
-    body.setEnabled(!player.free && !swallowed)
-    if (player.free || swallowed) {
+    clothes.setFloat('armed', journey.equipped ? 1 : 0)
+    if (suited !== has(journey, 'stillsuit')) {
+      suited = !suited
+      dress()
+    }
+    clothes.setFloat('suited', Number(suited))
+    body.setEnabled(!player.free && !player.mounted && !swallowed)
+    if (player.free || player.mounted || swallowed) {
       pose.joints[3] = 0
     } else {
       pose.update(player, clock, breath)
       body.position.set(player.x, player.y, player.z)
       body.rotation.y = player.yaw
       // Skip the cloth sweep and buffer uploads while looking out at the horizon.
-      robe.isVisible = player.pitch > 0.12
+      robe.isVisible = !suited && player.pitch > 0.12
       if (robe.isVisible) {
         drape.update(pose, player, windTime, wind)
         robe.updateVerticesData('position', drape.positions)
@@ -378,11 +561,23 @@ export async function createWorld(
     }
     const { height, dx, dz } = player.footing
     footPoint.set(player.x, player.z)
-    footing.set(height, dx, dz, Number(!player.free && !swallowed))
+    const contacts = company.footprints(camera.position)
+    const reach = journey.equipped
+      ? { maula: 0.33, lasgun: 0.88, cutter: 0.98, launcher: 1, crysknife: -0.28, sword: -0.86 }[
+          journey.equipped
+        ]
+      : 0
+    inHand.set(Math.sin(player.yaw), Math.cos(player.yaw), player.pitch, reach)
+    footing.set(height, dx, dz, Number(!player.free && !player.mounted && !swallowed))
     for (const mat of [sand, ripples, prints]) {
       mat.setArray4('joints', pose.joints)
+      mat.setArray4('contacts', contacts)
+      mat.setFloat('suited', Number(suited))
+      mat.setVector4('inHand', inHand)
       mat.setVector2('footPoint', footPoint)
       mat.setVector4('footing', footing)
+      mat.setInt('cutCount', terrain.scour.count)
+      mat.setArray4('cuts', terrain.scour.profile)
     }
   }
   const buried = new Vector3(0, -1000, 0)
@@ -418,8 +613,28 @@ export async function createWorld(
     const groundLevel = terrain.sample(camera.position.x, camera.position.z) + (nearFeet ? footing.x : 0)
     dust.setFloat('altitude', camera.position.y - groundLevel)
     tracks.updateSurface(camera.position.x, camera.position.z)
+    hall.setAll(0)
+    for (const b of burrows) {
+      if (Math.hypot(camera.position.x - b.x, camera.position.z - b.z) < 248)
+        hall.set(b.x, b.level, b.z, b.turn * (b.vault ? 2 : 1))
+    }
+    const sheltered = shelter(camera.position.x, camera.position.y, camera.position.z)
     storm.set(weather.front, weather.width, seconds, weather.height)
-    for (const mat of [air, dust, ...lit, ...worms.materials]) {
+    dust.setFloat('altitude', sheltered > 0.01 ? 900 : camera.position.y - groundLevel)
+    works.update(seconds, camera.position, time)
+    capital.w = Number(Math.abs(camera.position.x - city.x) < 1560 && !works.destroyed(city.x, city.z))
+    works.dust(camera.position, extraction, downwash, pan, sweep)
+    for (const mat of [sand, ripples, prints]) {
+      mat.setVector4('pan', pan)
+      mat.setVector4('sweep', sweep)
+    }
+    disperse(camera, seconds, extraction, downwash)
+    for (const mat of [air, dust, far, ...lit, ...worms.materials]) {
+      mat.setVector4('hall', hall)
+      mat.setFloat('underCover', sheltered)
+      mat.setVector4('capital', capital)
+      mat.setVector4('extraction', extraction)
+      mat.setVector4('downdraft', downwash)
       mat.setVector4('sandstorm', storm)
       mat.setVector3('eye', camera.position)
       mat.setVector2('screenSize', screen)
@@ -432,10 +647,19 @@ export async function createWorld(
     const transition = Math.min(1, (performance.now() - changed) / 1000)
     for (const mat of lit) mat.setFloat('transition', transition)
     worms.illuminate(sun, camera.position, wind, gust, groundLevel)
+    lockers.update(camera.position, journey)
+    company.render(seconds, camera.position, 1.08 / camera.fov)
+    aircraft(seconds, camera.rotation.x)
+    shadowsOf(works.casters, camera.position, sun)
     scene.render()
   }
   return {
     camera,
+    works,
+    company,
+    lockers,
+    flight,
+    burst: new Burst(scene, grain),
     worms,
     scene,
     render,

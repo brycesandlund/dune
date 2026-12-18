@@ -120,14 +120,14 @@ vec3 dustCanopy(vec3 col,vec3 rd,float farT){
   vec3 ceiling=mix(vec3(.98,.98,1.04)*grey,vec3(.03,.042,.065)*(.54+rain),skyLight.x);
   return mix(col,ceiling,cover*.95*(1.-smoothstep(2830.,3400.,t)));
 }
-vec3 stormLight(vec3 col, vec3 rd, float farT){
+vec3 stormLight(vec3 col, vec3 rd, float farT, float nearT){
   col=dustCanopy(col,rd,farT);
   float depth=eye.z-sandstorm.x;
   float width=sandstorm.y;
   float clock=sandstorm.z;
   float slope=abs(rd.z)<.00001?.00001:rd.z;
   vec2 limits=(vec2(-230.,width+138.)-depth)/slope;
-  float start=max(0.,min(limits.x,limits.y));
+  float start=max(nearT,min(limits.x,limits.y));
   float end=min(farT,max(limits.x,limits.y));
   if(start>=end)return col;
   float through=1.;
@@ -232,11 +232,28 @@ vec3 stormLight(vec3 col, vec3 rd, float farT){
   }
   return light+col*through;
 }
+// @wash
 vec3 finishAt(vec3 col,float d){
+#ifdef DOWNWASH
+  col=tailings(col,normalize(point-eye),d);
+#endif
   float depth=eye.z-sandstorm.x;
-  if(depth+d> -230. && depth-d<sandstorm.y+140.)col=stormLight(col,normalize(point-eye),d);
+  float clear=0.;
+  float night=skyLight.x;
+#ifdef DOWNWASH
+  if(underCover>.0){
+    // Outside dust starts at the doorway even when looking out from
+    // shelter. Opposite views see the same advancing front.
+    float across=(eye.z-hall.z)*sign(hall.w)+131.;
+    float outwards=(eye.z-point.z)*sign(hall.w)/max(.001,d);
+    clear=underCover*clamp(across/max(.0001,outwards),0.,d);
+    night=mix(night,.378,underCover);
+    col+=lanternMist(d);
+  }
+#endif
+  if(d>clear && depth+d> -230. && depth-d<sandstorm.y+140.)col=stormLight(col,normalize(point-eye),d,clear);
   vec2 uv=gl_FragCoord.xy/screenSize-.5;
   col *= 1.035-.42*dot(uv,uv);
-  return mix(desertGrade(col),col,skyLight.x)+(randomPixel(gl_FragCoord.xy)-.5)*mix(.023,.009,skyLight.x);
+  return mix(desertGrade(col),col,night)+(randomPixel(gl_FragCoord.xy)-.5)*mix(.023,.009,night);
 }
 vec3 finish(vec3 col){return finishAt(col,length(point-eye));}

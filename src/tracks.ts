@@ -39,6 +39,8 @@ function touchesWake(view: WormView, x: number, z: number, margin: number) {
 export class Tracks {
   private ripples: Ripples
   private dirty = new Set<Tile>()
+  private compiling = new Map<Mesh, Tile>()
+  private ready = false
   private nearby = new Map<Tile, number[]>()
   private centerX = Infinity
   private centerZ = Infinity
@@ -68,6 +70,7 @@ export class Tracks {
     this.dirty.delete(tile)
     for (const mesh of tile.patches.values()) {
       this.blended.delete(mesh)
+      this.compiling.delete(mesh)
       mesh.dispose()
     }
     tile.mesh.dispose()
@@ -82,6 +85,7 @@ export class Tracks {
       const old = tile.patches.get(k)
       if (old) {
         this.blended.delete(old)
+        this.compiling.delete(old)
         old.dispose()
       }
       if (data) {
@@ -96,6 +100,10 @@ export class Tracks {
         attributes.applyToMesh(mesh, overlaps.length > 0)
         mesh.material = this.material
         mesh.freezeWorldMatrix()
+        if (!this.ready) {
+          mesh.setEnabled(false)
+          this.compiling.set(mesh, tile)
+        }
         tile.patches.set(k, mesh)
       } else {
         tile.patches.delete(k)
@@ -105,18 +113,19 @@ export class Tracks {
   // Babylon sees the undisturbed tile bounds. Keep a tile and its
   // boot patches active if a passing wake could lift them into view.
   setWake(views: readonly WormView[], eye: { x: number; z: number }) {
-    if (!views.length && !this.disturbed) return
+    const scour = this.terrain.scour
+    if (!views.length && !scour.count && !this.disturbed) return
     const active = views.filter((view) => view.fade > 0)
-    this.disturbed = active.length > 0
-    this.ripples.displacement = 0
+    this.disturbed = active.length > 0 || scour.count > 0
+    this.ripples.displacement = scour.extent(eye.x, eye.z, RIPPLE_RADIUS + 4)
     for (const view of active) {
       if (touchesWake(view, eye.x, eye.z, RIPPLE_RADIUS + 4)) this.ripples.displacement += view.r * 6
     }
     for (const { mesh, patches } of this.tiles.values()) {
       const bounds = mesh.getBoundingInfo().boundingSphere
-      const touched = active.some((view) =>
-        touchesWake(view, bounds.center.x, bounds.center.z, bounds.radius),
-      )
+      const touched =
+        scour.extent(bounds.center.x, bounds.center.z, bounds.radius) > 0 ||
+        active.some((view) => touchesWake(view, bounds.center.x, bounds.center.z, bounds.radius))
       mesh.alwaysSelectAsActiveMesh = touched
       for (const patch of patches.values()) patch.alwaysSelectAsActiveMesh = touched
     }
@@ -131,6 +140,19 @@ export class Tracks {
     // Defer the trail query until its faces can receive the worker reply.
     const underfoot = this.tiles.get(tileId(tileOrigin(x), tileOrigin(z)))
     if (!underfoot?.mesh.isEnabled()) return
+    // On cold WebGL starts the print shader can take several frames to
+    // link. Keep the original triangles until the whole batch can draw.
+    if (this.compiling.size) {
+      const first = this.compiling.keys().next().value!
+      if (this.material.isReadyForSubMesh(first, first.subMeshes[0], false)) {
+        this.ready = true
+        for (const [mesh, tile] of this.compiling) {
+          mesh.setEnabled(true)
+          this.dirty.add(tile)
+        }
+        this.compiling.clear()
+      }
+    }
     const margin = 1
     if ((x - this.centerX) ** 2 + (z - this.centerZ) ** 2 >= margin ** 2) {
       this.worker.postMessage({ time: this.time, center: { x, z } } satisfies Task)
@@ -165,7 +187,7 @@ export class Tracks {
     for (const tile of this.dirty) {
       const visible = (tile.visible ??= tile.base.indices.slice())
       visible.set(tile.base.indices)
-      for (const k of tile.patches.keys()) visible.fill(0, k, k + 3)
+      if (this.ready) for (const k of tile.patches.keys()) visible.fill(0, k, k + 3)
       const faces = this.nearby.get(tile)
       if (faces) for (const k of faces) visible.fill(0, k, k + 3)
       tile.mesh.updateIndices(visible, 0, true)
@@ -173,7 +195,7 @@ export class Tracks {
     }
     this.ripples.clear()
     for (const [tile, faces] of this.nearby) {
-      for (const k of faces) if (!tile.patches.has(k)) this.ripples.add(tile.base, k)
+      for (const k of faces) if (!this.ready || !tile.patches.has(k)) this.ripples.add(tile.base, k)
     }
     this.dirty.clear()
   }

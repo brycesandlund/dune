@@ -1,0 +1,148 @@
+varying vec3 rawPos;
+varying vec3 norm;
+varying vec4 paint;
+varying vec2 st;
+varying float rack;
+vec3 finishMetal(vec3 n,vec3 rd, float dist, float shine){
+  // Procedural enamel, dust in seams and exposed primer on worn edges.
+  // Texture coordinates move with the actual assembly.
+  vec3 p=rawPos;
+  vec2 uv=p.xz+vec2(.472,1.18)*p.y;
+  vec3 broad=texture2D(grain,(uv*.49+.5)/512.).rgb;
+  vec3 flake=texture2D(grain,(uv*9.2+broad.rg*1.7)/512.).rgb;
+  vec3 speck=texture2D(grain,(uv*113.)/512.).rgb;
+  float kind=paint.a;
+  float worn=step(.5,kind)*(1.-step(1.5,kind));
+  vec2 edge=min(st,1.-st)/max(fwidth(st),vec2(.0001));
+  float corner=1.-smoothstep(.0,1.3,min(edge.x,edge.y));
+  float seams=1.-smoothstep(.0,.025,min(min(st.x,st.y),1.-max(st.x,st.y)));
+  float faceUp=max(.0,n.y);
+  vec3 base=paint.rgb;
+  if(kind>5.5 && kind<6.5){
+    float mark=fract(dot(rawPos,vec3(.63,.37,.43)));
+    base*=mix(.085,1.,smoothstep(.35,.45,mark));
+  }
+  float streak=noise((p.xz*vec2(.67,1.37)+p.y*.03)*4.4);
+  float pit=smoothstep(.54,.81,dot(broad,vec3(.49,.33,.18))+.42*(flake.z-.5)+.24*(speck.b-.5));
+  float cut=sat(.19*corner+.25*seams)*(.3+.62*flake.r)*(1.-smoothstep(28.,185.,dist));
+  float surface=sat(.69*broad.r+.31*streak);
+  float stone=step(4.5,kind)*(1.-step(5.5,kind));
+  float cloth=step(3.5,kind)*(1.-step(4.5,kind))+step(10.5,kind);
+  float matte=max(max(cloth,stone),step(6.5,kind));
+  vec3 albedo=base*(.56+.39*surface+.26*flake.r+.22*speck.g);
+  albedo*=1.-(.15+.21*worn)*seams;
+  albedo=mix(albedo,vec3(.293,.119,.045),pit*(.16+.7*worn)*(1.-matte));
+  albedo=mix(albedo,vec3(.56,.376,.246),(.031+.18*faceUp)*(.34+surface)*(1.-matte));
+  albedo+=vec3(.15,.128,.104)*cut*(1.-matte);
+  float thin=max(.001,length(fwidth(point)));
+  if(kind>4.5&&kind<5.5){
+    // Course lines, offset formwork and deposited grime on poured walls.
+    vec2 q=vec2(abs(n.x)>.71?point.z:point.x,point.y);
+    vec2 r=q/vec2(5.24,2.7);
+    r.x+=.5*mod(floor(r.y),2.);
+    float section=textureLod(grain,(floor(r)+.5)/512.,0.).g;
+    vec2 gap=.5-abs(fract(r)-.5);
+    float seam=1.-smoothstep(.0,.027+thin,min(gap.x*5.24,gap.y*2.7));
+    float edge=1.-smoothstep(.0,.129+thin,min(gap.x*5.24,gap.y*2.7));
+    float grime=rockNoise(q*vec2(2.04,.31),thin);
+    albedo*=1.+(.112*(section-.5)+.11*(grime-.5)-.22*seam-.05*edge)*(1.-smoothstep(.04,.67,thin))*(1.-abs(n.y));
+  }
+  if(kind>6.5)albedo=base*(.9+.18*speck.r);
+  // Close woven yarn and a lengthwise rib on soft equipment.
+  float detail=cloth*(1.-smoothstep(1.1,6.,dist));
+  // Woven thread directions disappear once smaller than a pixel.
+  // Warp the weave around wrinkles to avoid marching parallel stripes.
+  vec2 weave=vec2(dot(p,vec3(2711.,1549.,1938.)),dot(p,vec3(826.,-2271.,1083.)));
+  weave+=2.71*speck.xy+1.1*flake.rg;
+  vec2 loom=sin(weave)*(1.-smoothstep(vec2(1.14),vec2(3.47),fwidth(weave)));
+  float rib=loom.x*.63+loom.y*.37;
+  vec3 fibre=texture2D(grain,(uv*327.+.8*speck.rg)/512.).rgb;
+  albedo+=cloth*vec3(.037,.027,.018);
+  albedo*=1.+.14*detail*(rib+1.21*(fibre.r-.5))+.17*cloth*(speck.g-.5);
+  float dust=detail*smoothstep(.41,.69,flake.r*.5+speck.g*.4+fibre.g*.1);
+  albedo+=dust*vec3(.061,.039,.014)*(.24+faceUp);
+  n=normalize(n+(.036+.17*worn)*(flake-.5)+.069*(speck-.5));
+  float incidence=sat(dot(sun,n));
+  float skylight=sat(.51+.49*n.y);
+  float bounce=sat(.56-.45*n.y);
+  vec3 indirect=vec3(.216,.279,.361)*skylight+vec3(.418,.278,.147)*bounce+vec3(.13,.115,.114);
+  vec3 direct=vec3(1.21,.94,.69)*shine*incidence;
+  vec3 reflection=reflect(rd,n);
+  float fres=pow(sat(1.-abs(dot(n,rd))),4.);
+  float spec=pow(sat(dot(sun,reflection)),48.+53.*(1.-worn));
+  vec3 col=albedo*(indirect+direct+vec3(.25,.32,.45)*nightSkyFill(n));
+  col+=(.025+.09*fres+.22*cut)*(1.-.64*worn)*(1.-.88*matte)*skylight;
+  col+=spec*shine*(.12+.19*surface)*(1.-.74*matte);
+  col+=cloth*(.018+.126*fres)*(.73+.17*rib*detail)*(skylight+.37);
+  if(kind>6.5 && kind<7.5){
+    // Warm rough skin catches light along the cheek. The fold under
+    // each brow stays cool even against the bright ground.
+    float brow=smoothstep(.123,.148,p.y)*(1.-smoothstep(.15,.16,p.y));
+    float socket=brow*smoothstep(.011,.024,abs(p.x))*(1.-smoothstep(.05,.07,abs(p.x)));
+    col+=vec3(.074,.035,.019)*(.43+.59*skylight)+vec3(.046)*spec*shine;
+    col*=1.-.47*socket+.135*(fibre.g-.5);
+  }
+  if((kind>1.5 && kind<2.5)||kind>11.5){
+    float sunGlare=pow(sat(dot(sun,reflection)),148.);
+    // Mirror the sky and a distorted strip of sand across curved glass.
+    float ridge=.025+.02*sin(22.*reflection.x)+.04*sin(13.*reflection.z);
+    float sky=smoothstep(ridge-.015,ridge+.035,reflection.y);
+    vec3 env=mix(vec3(.34,.196,.084)*sat(.93+reflection.y),air(reflection)*vec3(.48,.537,.649),sky);
+    col=base*(.66+.62*shine)+env*(.18+.58*fres)+shine*sunGlare;
+    if(kind>11.5) {
+      // Copper interference coating on the guard's polarised visor.
+      // The reflected sun and sand line move independently of the head.
+      float edgeFade=smoothstep(.098,.123,p.y)*(1.-smoothstep(.15,.17,p.y));
+      float streak=smoothstep(.72,.95,fibre.g*.56+fibre.r*.44);
+      vec3 coat=mix(vec3(.83,.35,.076),vec3(.95,.68,.32),smoothstep(.04,.92,reflection.y));
+      vec3 mirrored=env*coat*(.98+fres);
+      col=base*.23+mirrored*(.27+.82*edgeFade)+vec3(1.,.88,.51)*shine*(sunGlare+.04*streak);
+    }
+  }
+  return col;
+}
+void main(){
+  vec3 delta=point-eye;
+  float dist=length(delta);
+  vec3 rd=delta/dist;
+  vec3 n=normalize(norm);
+  if(dot(rd,n)>0.)n=-n;
+  float near=1.-smoothstep(804.,937.,length(delta.xz));
+  float lit=mix(1.,visibility(point.xz),near)*skyLight.z;
+  vec2 occlusion=combinedShade(point);
+  lit*=occlusion.x;
+  if(lit>.001)lit*=1.-castAt(point,n);
+  float span=max(length(dFdx(point)),length(dFdy(point)));
+  vec3 col=surfaceLight(finishMetal(n,rd,dist,lit));
+  if(paint.a>9.5&&paint.a<10.5)col=surfaceLight(sandstone(n,span,dist,lit));
+  col=streetlight(col,paint.rgb,n);
+  if(hall.w!=0.){
+    vec2 surface=rawPos.xz+vec2(.43,1.24)*rawPos.y;
+    vec3 cloth=texture2D(grain,(surface*118.+.5)/512.).rgb;
+    vec3 grit=texture2D(grain,(surface*3.17+.5)/512.).rgb;
+    float layer=rockNoise(vec2(rawPos.y*1.8,surface.x*.23),span*2.);
+    float grainTone=.514+.32*cloth.x+.28*grit.y+.26*layer;
+    col=insideLight(col,paint.rgb*grainTone,n);
+  }
+  if(rack>.5){
+    // Each salvage case has its own short inspection lamp.
+    float surface=rack<1.5?1.:.6*sat(rawPos.y-.58);
+    float strip=1.-smoothstep(.4,.74,abs(rawPos.x));
+    col+=(paint.rgb*.81+vec3(.061,.057,.052))*vec3(1.,.91,.766)*surface*strip*(.72+.56*n.y);
+  }
+  if(paint.a>2.5 && paint.a<3.5)col=paint.rgb*(.73+.31*skyLight.z);
+  if(paint.a>7.5&&paint.a<8.5)col=paint.rgb*(.94+.26*lit)*(.55+.45*(1.-skyLight.x));
+  if(paint.a>8.5&&paint.a<9.5){
+    vec2 p=rawPos.xz;
+    float swell=skyNoise(p*7.1+vec2(sandstorm.z*.37,.0));
+    float glitter=skyNoise(p*40.+vec2(-sandstorm.z*1.71,swell*2.18));
+    col=vec3(.018,.302,.64)*(.34+.97*swell)+vec3(.23,.61,.811)*pow(glitter,5.);
+  }
+  float haze=1.-exp(-dist*.00128*exp(-.0024*max(0.,point.y)));
+  float edge=smoothstep(1310.,1610.,dist);
+  if(edge>randomPixel(gl_FragCoord.xy))discard;
+  col=mix(col,air(rd),haze*(1.-underCover*0.954));
+  vec3 finalCol=finish(sandFlow(col*occlusion.y,rd,dist));
+  if(paint.a>7.5&&paint.a<9.5)finalCol=mix(finalCol,col,(1.-smoothstep(1.,18.,dist))*.8);
+  gl_FragColor=vec4(finalCol,1.);
+}

@@ -151,8 +151,14 @@ export function wormSound(
       ? (volume * treble * smooth(clamp((lift - 0.33) / 0.34)) * Math.sqrt(view.speed / 48)) /
         (1 + impact)
       : 0
-  const grind = run * (2.5 + 2.6 * scrape ** 2 + 0.73 * Math.sin(2.71 * wave))
-  const gravel = run * (0.74 + 0.36 * Math.cos(1.43 * wave) + 0.42 * scrape)
+  // Sand fractures at many scales. A narrow, periodic modulation here
+  // reads as an engine even if the underlying recording is irregular.
+  const heave =
+    0.5 +
+    0.27 * Math.sin(0.19 * wave + 1.36 * Math.cos(0.27 * wave)) +
+    0.23 * Math.sin(0.46 * wave + 1.5 * scrape)
+  const grind = run * (1.45 + 0.65 * scrape + 0.83 * heave)
+  const gravel = run * (0.46 + 0.16 * Math.cos(1.43 * wave) + 0.23 * scrape + 0.36 * heave)
   const grainRate = burrow ? 0.73 + 0.52 * rattle : 0.22 + (view?.speed ?? 0) * 0.003
   const noise = [
     rock * 2.54 + 2.9 * volume * roll + crush * 2.65 + 1.36 * crack,
@@ -198,6 +204,7 @@ export function wormSound(
   // Make room for simultaneous impact, voice and cascading sand.
   const headroom = 1 / (1 + 0.23 * approach + 0.31 * crack + 0.18 * crush)
   return {
+    volume,
     grind,
     scrape,
     gravel,

@@ -3,29 +3,52 @@ import assert from 'node:assert/strict'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { bootOrigin, Pose, sides } from '../src/pose.ts'
 import { Robe } from '../src/robe.ts'
-import { travelClothes } from '../src/outfit.ts'
+import { displayJacket, travelClothes } from '../src/outfit.ts'
 import { Player } from '../src/player.ts'
 import { footfall } from '../src/gait.ts'
 
 const flat = { sample: () => 0 }
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-5, `${a} differs from ${b}`)
 
-test('travel clothes have finite attributes and valid joint weights', () => {
-  const { positions, normals, colors, uvs, uvs2, indices } = travelClothes()
-  const count = positions.length / 3
-  assert.ok(count > 0 && indices.length > 0 && indices.length % 3 === 0)
-  assert.equal(normals.length, positions.length)
-  assert.equal(colors.length, count * 4)
-  assert.equal(uvs.length, count * 2)
-  assert.equal(uvs2.length, count * 2)
-  for (const buffer of [positions, normals, colors, uvs, uvs2]) assert.ok(buffer.every(Number.isFinite))
-  assert.ok(indices.every((i) => Number.isInteger(i) && i >= 0 && i < count))
-  const joints = new Pose().bones.length
-  for (let i = 0; i < uvs2.length; i += 2) {
-    const id = uvs2[i],
-      weight = uvs2[i + 1]
-    assert.ok(Number.isInteger(id) && id >= 0 && id + Math.ceil(weight) < joints)
-    assert.ok(weight >= 0 && weight <= 1)
+for (const suited of [false, true])
+  test(
+    (suited ? 'stillsuit' : 'travel clothes') + ' have finite attributes and valid joint weights',
+    () => {
+      const { positions, normals, colors, uvs, uvs2, indices } = travelClothes(suited)
+      const count = positions.length / 3
+      assert.ok(count > 0 && indices.length > 0 && indices.length % 3 === 0)
+      assert.equal(normals.length, positions.length)
+      assert.equal(colors.length, count * 4)
+      assert.equal(uvs.length, count * 2)
+      assert.equal(uvs2.length, count * 2)
+      for (const buffer of [positions, normals, colors, uvs, uvs2])
+        assert.ok(buffer.every(Number.isFinite))
+      assert.ok(indices.every((i) => Number.isInteger(i) && i >= 0 && i < count))
+      const joints = new Pose().bones.length
+      for (let i = 0; i < uvs2.length; i += 2) {
+        const id = uvs2[i],
+          weight = uvs2[i + 1]
+        assert.ok(Number.isInteger(id) && id >= 0 && id + Math.ceil(weight) < joints)
+        assert.ok(weight >= 0 && weight <= 1)
+      }
+    },
+  )
+
+test('the displayed reclamation suit fits its case with both sleeves outside the torso', () => {
+  const jacket = displayJacket()
+  for (let i = 0; i < jacket.positions.length; i += 3) {
+    const x = jacket.positions[i],
+      y = jacket.positions[i + 1],
+      z = jacket.positions[i + 2]
+    assert.ok(Math.abs(x) < 0.5 && Math.abs(z) < 0.3)
+    assert.ok(y + 1.04 > 0.87 && y + 1.04 < 1.65)
+  }
+  for (const { base, sign } of sides) {
+    const arm = []
+    for (let i = 0; i < jacket.uvs2.length; i += 2) {
+      if (jacket.uvs2[i] === base + 3) arm.push(sign * jacket.positions[(3 * i) / 2])
+    }
+    assert.ok(arm.length > 0 && Math.min(...arm) > 0.1 && Math.max(...arm) > 0.3)
   }
 })
 
@@ -202,5 +225,45 @@ test('swing is continuous through touchdown and rolls heel to toe on both sides'
       const planted = (foot(dt).z - foot(0).z) / dt
       assert.ok(Math.abs(incoming - planted) < 0.001)
     }
+  }
+})
+
+test('training breaks up crouched footfalls without changing crossing speed or drifting the planted boot', () => {
+  function walk(hz, trained) {
+    const p = new Player(flat),
+      keys = new Set(['KeyW', 'KeyC']),
+      hits = []
+    p.yaw = 0
+    for (let frame = 0; frame < hz * 16; frame++) {
+      p.move(
+        1 / hz,
+        keys,
+        (x, z, yaw, side) => hits.push({ x, z, yaw, side, time: frame / hz }),
+        1,
+        1,
+        1,
+        trained,
+      )
+      if (frame > hz * 2 && p.phase % 1 < 0.32) {
+        const last = hits.at(-1),
+          foot = footfall(p, last.side)
+        close(p.x + foot.x, last.x)
+        close(p.z + foot.z, last.z)
+        close(foot.yaw, last.yaw)
+        close(foot.lift, 0)
+      }
+    }
+    const spread = (key) => {
+      const deltas = hits.slice(5).map((h, i) => h[key] - hits[i + 4][key])
+      return Math.max(...deltas) - Math.min(...deltas)
+    }
+    return { distance: p.z - 101, times: spread('time'), strides: spread('z') }
+  }
+  for (const hz of [24, 60, 120]) {
+    const regular = walk(hz, false),
+      broken = walk(hz, true)
+    assert.ok(regular.times < 0.05 && regular.strides < 0.001)
+    assert.ok(broken.times > 0.28 && broken.strides > 0.22)
+    assert.ok(Math.abs(regular.distance - broken.distance) < 0.3)
   }
 })

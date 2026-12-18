@@ -7,10 +7,19 @@ export function stance(side: number) {
   return { x: side * 0.135, z: 0.06 + side * 0.023, yaw: side * 0.115 }
 }
 
+// The next stride is keyed to distance walked. Pausing or dropping a frame
+// must never reshuffle the distance to the next footprint.
+function shuffle(contact: number) {
+  return 0.63 * Math.sin(2.41 * contact - 0.73) + 0.37 * Math.sin(0.934 * contact)
+}
+export function stepSpan(span: number, amount: number, contact: number) {
+  return amount ? span + amount * 0.154 * shuffle(contact) : span
+}
+
 export function gait(p: Player) {
   const speed = Math.hypot(p.vx, p.vz)
   const crouch = clamp((1.7 - p.eye) / 0.68)
-  const effort = p.strideWeight * smooth(clamp(speed / (3 - 1.5 * crouch)))
+  const effort = p.strideWeight * smooth(clamp(speed / (3 - 1.5 * crouch - 0.49 * p.shuffle)))
   const c = Math.cos(p.yaw),
     s = Math.sin(p.yaw)
   const lateral = (p.vx * c - p.vz * s) / Math.max(0.001, speed)
@@ -30,9 +39,11 @@ export function strideRise(phase: number, run: number) {
 }
 
 export function footfall(p: Player, side: number, phase = p.phase, stride = gait(p)) {
-  const { crouch, effort, lateral, forward, span, run } = stride
+  const { crouch, effort, lateral, forward, run } = stride
   const rest = stance(side)
   const t = (phase + (side < 0 ? 1 : 0)) % 2
+  const contact = Math.round(phase - t)
+  const span = stepSpan(stride.span, p.shuffle, contact)
   const reach = mix(0.34, 0.24, crouch)
   const push = mix(0.37 + 0.036 * run, 0.24, crouch)
   const support = (reach + push) / span
@@ -46,12 +57,15 @@ export function footfall(p: Player, side: number, phase = p.phase, stride = gait
   const release = support - 0.15 * run
   const arc = Math.PI * clamp((t - release) / (2 - release))
   const lift = Math.sin(arc) ** 2 * (1 + 0.73 * Math.cos(arc))
-  const strideWidth = 0.03 + 0.013 * run
+  const stanceBias = p.shuffle
+    ? p.shuffle * mix(shuffle(contact - 5), shuffle(contact - 3), smooth(u)) * effort
+    : 0
+  const strideWidth = 0.03 + 0.013 * run - 0.039 * stanceBias
   return {
     x: rest.x + side * (-strideWidth * effort + 0.045 * crouch) + lateral * travel * 0.22 * effort,
     z: mix(rest.z, 0, effort) + forward * travel * effort - side * Math.abs(lateral) * 0.065 * effort,
-    yaw: rest.yaw + effort * (lateral * 0.29 - side * 0.07),
-    lift: lift * effort * (0.122 + 0.133 * run - 0.04 * crouch),
+    yaw: rest.yaw + effort * (lateral * 0.29 - side * 0.07) + 0.15 * stanceBias,
+    lift: lift * effort * (0.122 + 0.133 * run - 0.04 * crouch - 0.027 * p.shuffle),
     // Trail with the toe down, then turn the heel under for touchdown.
     pitch: Math.sin(2 * arc) * lift * forward * effort * (0.43 + 0.36 * run),
   }

@@ -1,0 +1,184 @@
+import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import type { Direction } from '../cycle.ts'
+import { has, type Journey } from '../journey.ts'
+import { buriedLoot, camp, chamber, type Find, type Supply } from '../landmarks.ts'
+import { type Weapon, weapons } from '../arms.ts'
+import type { Terrain } from '../terrain.ts'
+import { blade } from '../arms.ts'
+import { Model, iron, steel, brass, lamp, hazard, rubber, shell, sides, type Paint } from './model.ts'
+import { crate } from './salvage.ts'
+import { weapon } from './arms.ts'
+import type { Works } from './scene.ts'
+import { displayJacket } from '../outfit.ts'
+
+const amber: Paint = [1.39, 0.65, 0.14, 3]
+const mint: Paint = [0.38, 1.29, 1.2, 3]
+function rack(gear: Supply) {
+  const m = new Model()
+  crate(m, 0, -0.12, 0, iron)
+  m.box(rubber, 0, 0.837, 0, 1.22, 0.069, 0.842, 0.053)
+  m.box(steel, 0, 1.238, 0.446, 1.398, 0.872, 0.126, 0.085)
+  m.box(rubber, 0, 1.238, 0.368, 1.217, 0.723, 0.056, 0.049)
+  m.box(iron, 0, 1.692, 0.389, 1.405, 0.086, 0.293, 0.037)
+  m.box(gear === 'stillsuit' || gear === 'handbook' ? mint : amber, 0, 1.68, 0.235, 0.909, 0.022, 0.037)
+  for (const s of sides) {
+    m.box(steel, 0.671 * s, 1.264, 0.408, 0.047, 0.673, 0.11, 0.012)
+    m.box(amber, 0.32 * s, 0.67, -0.473, 0.143, 0.017, 0.014)
+    m.box(hazard, 0.531 * s, 1.353, 0.517, 0.077, 0.358, 0.036)
+    m.rail(iron, [0.628 * s, 0.816, -0.41], [0.616 * s, 1.211, 0.386], 0.016)
+  }
+  m.post(iron, 0.638, 0.758, 0.415, 0.024, 1.485)
+  m.post(gear === 'stillsuit' || gear === 'handbook' ? mint : amber, 0.638, 1.98, 0.415, 0.025, 0.29, 8)
+  return m
+}
+function hangingSuit() {
+  const m = new Model()
+  const garment = displayJacket()
+  m.place([0, 0, 0], [0, Math.PI, 0], () => {
+    m.positions = garment.positions
+    m.normals = garment.normals
+    m.indices = garment.indices
+    m.uvs = garment.uvs
+    m.colors = garment.colors
+    for (let k = 3; k < m.colors.length; k += 4) m.colors[k] = m.colors[k] === 0 ? 4 : 0
+  })
+  // Packed leggings beneath the jacket, and a breathing line clipped
+  // back into the collar until the suit is fitted.
+  m.box(rubber, 0, -0.129, 0, 0.36, 0.081, 0.323, 0.034)
+  for (const s of sides) {
+    m.box(steel, 0.11 * s, -0.129, -0.165, 0.033, 0.074, 0.014, 0.007)
+    m.box(iron, 0.108 * s, 0.442, -0.101, 0.085, 0.088, 0.06, 0.026)
+    m.post(brass, 0.132 * s, 0.411, -0.108, 0.015, 0.029)
+  }
+  m.box(iron, 0, 0.346, -0.13, 0.123, 0.108, 0.035, 0.016)
+  for (let i = 0; i < 4; i++) m.box(steel, 0, 0.318 + i * 0.015, -0.15, 0.094, 0.007, 0.014, 0.003)
+  m.box(mint, 0, 0.384, -0.148, 0.067, 0.005, 0.006)
+  const line: [number, number, number][] = [
+    [0, 0.392, -0.143],
+    [0.001, 0.437, -0.142],
+    [-0.038, 0.48, -0.145],
+    [-0.065, 0.533, -0.1],
+    [-0.058, 0.565, -0.037],
+  ]
+  for (let j = 1; j < line.length; j++) m.rail(rubber, line[j - 1], line[j], 0.012, 12)
+  m.post(brass, 0, 0.399, -0.143, 0.014, 0.015)
+  m.post(rubber, 0, 0.551, 0, 0.092, 0.023, 24, 0.089)
+  m.post(steel, 0, 0.565, 0, 0.093, 0.005, 24)
+  return m
+}
+function object(gear: Supply) {
+  if (gear === 'stillsuit') return hangingSuit()
+  if (Object.hasOwn(weapons, gear)) return weapon(gear as Weapon)
+  const m = new Model()
+  if (gear === 'handbook') {
+    m.box(shell, 0, 0, 0, 0.307, 0.394, 0.044, 0.009)
+    for (const s of sides) {
+      m.box([0.086, 0.186, 0.178], 0, 0, s * 0.026, 0.337, 0.413, 0.019, 0.01)
+      m.rail(brass, [0.135 * s, 0.118, -0.04], [0, -0.085, -0.04], 0.006)
+      m.rail(brass, [0.105 * s, 0.082, -0.04], [0.007 * s, 0.058, -0.04], 0.006)
+    }
+    for (let j = 0; j < 4; j++) m.box(shell, 0, -0.126 - 0.012 * j, -0.04, 0.153, 0.004, 0.005)
+    m.box(iron, -0.155, 0, 0, 0.045, 0.422, 0.095, 0.01)
+  } else if (gear === 'extractor') {
+    for (const s of sides) {
+      m.post(steel, 0.083 * s, -0.223, 0, 0.073, 0.42, 14)
+      for (let i = 0; i < 5; i++) m.post(iron, 0.083 * s, -0.221 + i * 0.088, 0, 0.077, 0.019, 12)
+      m.box(mint, 0.083 * s, 0.008, -0.073, 0.014, 0.257, 0.013)
+    }
+    m.box(iron, 0, 0.201, 0, 0.354, 0.114, 0.166, 0.034)
+    m.rail(rubber, [-0.16, 0.231, 0], [-0.23, 0.137, -0.06], 0.018)
+    m.rail(steel, [-0.23, 0.137, -0.06], [-0.27, -0.206, -0.06], 0.017, 8, 0.004)
+  } else {
+    m.box(rubber, 0, 0, 0, 0.792, 0.108, 0.048, 0.009)
+    m.box(steel, 0, 0, -0.027, 0.211, 0.141, 0.084, 0.013)
+    m.box(mint, 0, 0, -0.07, 0.116, 0.032, 0.007)
+    for (const s of sides)
+      for (let j = 1; j < 5; j++) m.box(iron, s * (0.077 + 0.068 * j), 0, -0.025, 0.03, 0.111, 0.042)
+  }
+  return m
+}
+
+function lit(model: Model, slot: number) {
+  for (let i = 3; i < model.colors.length; i += 4) model.colors[i] += 16 * slot
+  return model
+}
+interface Locker extends Find {
+  base: Mesh
+  gear: Mesh
+}
+export class Lockers {
+  private nearby = new Map<string, Locker>()
+  private terrain: Terrain
+  private works: Works
+  private lastX = Infinity
+  private lastZ = Infinity
+  constructor(terrain: Terrain, works: Works) {
+    this.terrain = terrain
+    this.works = works
+  }
+  update(eye: Direction, j: Journey) {
+    if (Math.hypot(this.lastX - eye.x, this.lastZ - eye.z) > 30) {
+      this.lastX = eye.x
+      this.lastZ = eye.z
+      const wanted = new Set<string>()
+      for (const item of [...this.terrain.sites.flatMap(camp), ...buriedLoot()]) {
+        if (Math.hypot(eye.x - item.x, eye.z - item.z) > 340) continue
+        const key = item.id + item.x + ',' + item.z
+        wanted.add(key)
+        if (this.nearby.has(key)) continue
+        const id = item.id
+        const base = this.works.instance('rack ' + id, () => lit(rack(id), 2))
+        base.position.set(item.x, this.terrain.sample(item.x, item.z), item.z)
+        if (chamber(item.x, item.z)?.turn === -1) base.rotation.y = Math.PI
+        const gear = this.works.instance('supply ' + id, () => lit(object(id), 1))
+        gear.parent = base
+        gear.position.set(0, id === 'stillsuit' ? 1.04 : 1.234, 0.02)
+        if (Object.hasOwn(weapons, id)) {
+          if (blade(id as Weapon)) {
+            gear.rotation.z = -1.22
+            gear.position.x = -0.34
+          } else {
+            gear.rotation.y = 1.57
+            gear.position.x = -0.214
+          }
+          gear.scaling.setAll(0.798)
+        }
+        this.nearby.set(key, { ...item, gear, base })
+      }
+      for (const [id, l] of this.nearby)
+        if (!wanted.has(id)) {
+          l.base.dispose(false, false)
+          this.nearby.delete(id)
+        }
+    }
+    for (const l of this.nearby.values()) {
+      const live = !this.works.destroyed(l.x, l.z)
+      l.base.position.y = this.works.floor(l.x, l.z)
+      l.base.setEnabled(live)
+      l.gear.setEnabled(live && !has(j, l.id))
+      this.works.casters.push(l.base, l.gear)
+    }
+  }
+  contact(p: Direction, j: Journey) {
+    let best: Locker | undefined,
+      d = 2.95
+    for (const l of this.nearby.values()) {
+      const dist = Math.hypot(p.x - l.x, p.z - l.z, p.y - l.base.position.y)
+      if (dist < d && l.base.isEnabled() && !has(j, l.id)) {
+        d = dist
+        best = l
+      }
+    }
+    return best
+  }
+  collide(p: Direction) {
+    for (const l of this.nearby.values()) {
+      if (!l.base.isEnabled()) continue
+      const a = p.x - l.x,
+        b = p.z - l.z
+      if (Math.abs(a) > 0.978 || Math.abs(b) > 0.76 || p.y > l.base.position.y + 1.35) continue
+      if (0.978 - Math.abs(a) < 0.76 - Math.abs(b)) p.x = l.x + Math.sign(a || 1) * 0.978
+      else p.z = l.z + Math.sign(b || 1) * 0.76
+    }
+  }
+}

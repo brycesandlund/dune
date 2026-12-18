@@ -29,6 +29,7 @@ float plateSeam(vec2 p,float span){
   return (1.-smoothstep(0.,w,second-first))*.017/w;
 }
 
+varying vec2 disturbedBed;
 vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 track,float sandWind,vec2 deposit) {
 #ifdef DETAIL
   Ripples r=Ripples(windBands.x,windBands.y,windBands.z,windBands.w,windShape.x,
@@ -49,6 +50,9 @@ vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 t
   float nearBed=1.-smoothstep(38.,130.,dist);
   float resolved=1.-smoothstep(.07,.44,span);
   float density=r.density*fine*(1.-.84*crust)*(1.-flattening(track.r/46.));
+  vec4 rut=ruts(p,disturbedBed.x);
+  float contact=1.-smoothstep(.093,.42,span);
+  density*=(1.-.9*disturbedBed.x)*(1.-min(.92,rut.z));
   float grazing=1.-sat(dot(n,-rd));
   // Beyond the displaced mesh, carry the same waveform into a filtered
   // surface normal. Only apply simulated parallax to the missing height.
@@ -78,8 +82,10 @@ vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 t
   float grit=dot(quartz-.5,vec3(.53,.67,.59))+dot(grains-.5,vec3(.72,.96,.88));
   vec2 facets=(quartz.rg-.5)*.25+(grains.rg-.5)*.36;
   float comb=sin(r.second*1.95+r.eddy*2.)*fine*(1.-density);
-  float relief=.044*strata+(r.small-.5)*.068+.037*comb;
+  float undisturbed=1.-min(1.,rut.z);
+  float relief=(.044*strata+.037*comb)*undisturbed+(r.small-.5)*.068;
   vec2 tilt=amplitude*n.y*detail+dir*relief+facets+vec2(.87,.49)*flute*lee;
+  tilt-=pan.zw*(.149*contact*rut.y);
   vec3 m=normalize(n+vec3(tilt.x,0.,tilt.y));
   float incident=dot(m,sun);
   float lobe=pow(sat(dot(rd,sun)),7.);
@@ -100,8 +106,11 @@ vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 t
   sand+=vec3(.24,.169,.097)*pow(grazing,5.)*direct*(.52+.64*lobe);
   sand*=1.-.13*noon*direct;
   sand+=vec3(.085,.041,.023)*trough*sunlit;
+  // Fine powder at the crown and darker grains in the slack behind it.
+  float sorted=disturbedBed.x*(-.028*strata+.11*(slips-.5)+.071*grit+.14*(wash-.5));
+  sand*=1.+sorted+.133*disturbedBed.y;
   float mineral=(noise(p*.038)-.5)*.16+(r.broad-.5)*.089+(coarse-.5)*.085;
-  sand*=1.+mineral+lee*flute+grit*.15+strata*.035+comb*.021+ripple*.063-trough*.194;
+  sand*=1.+mineral+lee*flute+grit*.15+(strata*.035+comb*.021)*undisturbed+ripple*.063-trough*.194;
   float sparkle=smoothstep(.80,.975,quartz.b)*smoothstep(.939,1.,dot(m,normalize(sun-rd)));
   float flash=smoothstep(.70,.96,quartz.r+quartz.g-1.)*sat(dot(rd,quartz*2.-1.)*5.);
   sand+=vec3(1.,.91,.72)*(.43*sparkle+.52*flash)*direct*(1.-.68*disturbed);
@@ -111,6 +120,12 @@ vec3 duneMaterial(vec2 p,vec3 n,vec3 rd,float sunlit,float day,float dist,vec2 t
   // collects in ragged lee-side ribbons and between the ripple crests.
   float scour=noise(vec2(p.x*.29,p.y*1.38-.28*p.x)+wash*2.);
   float pool=.52*wash+.48*mix(.5,scour,resolved);
+  // Powder gathers on the raised edges. The cutter leaves pale streaks
+  // through the seam where the reddish mineral has been stripped away.
+  float processed=1.-.93*rut.w;
+  float trail=mix(-.014*min(1.,rut.z),3.35*rut.x+.015*rut.w,contact);
+  sand*=1.+trail+.042*rut.w*(wash-.5);
+  deposit.x*=processed;
   sand*=1.+min(1.,deposit.y/DEEP)*((pool-.5)*.17+.03*trough);
   // Preserve the actual ripple height mask. Only the local material
   // contrast and sheen fade out across the distant dune faces.

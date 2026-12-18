@@ -6,6 +6,8 @@ function buffers() {
   return { positions: [] as number[], colors: [] as number[], indices: [] as number[] }
 }
 
+let plates: Float32Array | undefined
+const samples = 320
 const tau = Math.PI * 2
 function fold(a: number) {
   return (
@@ -28,7 +30,7 @@ export function carapace() {
   const mesh = buffers()
   const { positions, colors, indices } = mesh
   const random = rand(42951)
-  const n = 320
+  const n = samples
   function join(k: number, count: number) {
     const next = k + 1 - Number(k % count === count - 1) * count
     indices.push(k - count, next - count, k, k, next - count, next)
@@ -86,6 +88,7 @@ export function carapace() {
     ring(d + 0.042, r * 0.96, 0, 0.53, 1)
     ring(d + 0.059, r * 0.996, 0, 1.26, 1)
     ring(d + 0.089, r, 0, 1.42, 1)
+    if (i === 1) plates = new Float32Array(positions.slice(-3 * samples))
     ring(d + 0.213, r * 0.997, 0, 1)
     ring(d + 0.29, r * 0.989, 0, 0.78)
     ring(d + 0.316, r * 1.007, 0, 1.17, 1)
@@ -176,4 +179,40 @@ export function ejecta() {
 }
 function randomSeed(index: number) {
   return (index * 0.618033989) % 1
+}
+
+// Sample the very same collar used by the renderer. The rider stands
+// between adjacent scutes. Keep this transform with leviathan.vert.glsl.
+export function hookPoint(angle: number, age: number, r: number, lift: number) {
+  if (!plates) carapace()
+  const t = age * Math.sqrt(19 / r)
+  const index =
+    ((angle - r * 0.47 - 0.067 * Math.sin(t * 1.7 - 0.686 * 2) - 0.056 * 0.686) * samples) / tau
+  const start = Math.floor(index)
+  function point(i: number) {
+    const k = 3 * (((i % samples) + samples) % samples)
+    const x = plates![k],
+      y = plates![k + 1],
+      d = plates![k + 2]
+    const wave = Math.sin(d * 5 - t * 4.1 + y * 1.7)
+    const ease = (t: number) => t * t * (3 - 2 * t)
+    const collar = 1 - ease((d - 0.03) / 1.77)
+    const gape = ease(Math.max(0, Math.min(1, (lift - 0.31) / 0.67)))
+    const radius = (1 - (0.28 * (1 - gape) + 0.026 * wave) * collar) * (1 + 0.036 * wave * (1 - collar))
+    const twist = r * 0.47 + 0.067 * Math.sin(t * 1.7 - d * 2) + 0.056 * d
+    const c = Math.cos(twist),
+      s = Math.sin(twist)
+    const u = (x * c - y * s) * radius + ease((d - 0.35) / 3.65) * 0.66 * Math.sin(d * 0.88 - 1.1 * t)
+    const excess = Math.max(0, Math.abs(u) - 0.72)
+    const bend = excess / (0.24 - 0.38 / r)
+    const across = excess === 0 ? u : Math.sign(u) * (0.72 + excess / (1 + bend ** 4) ** 0.25)
+    const high =
+      (y * c + x * s) * radius +
+      0.025 * Math.sin(t * 2.4 + d) -
+      d * (0.05 + 0.36 * ease((d - 0.32) / 3.68))
+    return [across, high, d + 0.023 * wave]
+  }
+  const a = point(start),
+    b = point(start + 1)
+  return a.map((v, i) => r * (v + (b[i] - v) * (index - start)))
 }

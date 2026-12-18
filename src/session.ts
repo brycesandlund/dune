@@ -1,3 +1,4 @@
+import type { Journey } from './journey.ts'
 import type { Worm, WormCheckpoint } from './worm.ts'
 import type { Survival } from './cycle.ts'
 import type { Player } from './player.ts'
@@ -17,16 +18,17 @@ interface Run {
   explored: number[]
   worm?: WormCheckpoint
   swallowed?: boolean
+  journey?: Journey
 }
 
-async function request<T>(change?: object): Promise<T> {
+async function request<T>(change?: string): Promise<T> {
   const response = await fetch(
     '/api/run',
     change
       ? {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(change),
+          body: change,
           keepalive: true,
         }
       : { cache: 'no-store' },
@@ -37,41 +39,64 @@ async function request<T>(change?: object): Promise<T> {
 
 export async function session() {
   const run = await request<Run>()
-  let acknowledged = run.explored.length
-  let pending: Promise<void> = Promise.resolve()
+  let staged = run.explored.length
+  const queue: string[] = []
+  let pending: Promise<void> | undefined
   let latest = run.seq
   let failed = false
+  let terminal = false
+  // Locations, inventory and water are checked together on the server. A
+  // pickup must reach it before a later checkpoint at a different location.
+  // Freeze each delta right now, including the current worm/flight poses.
+  function flush(): Promise<void> {
+    if (pending) return pending
+    if (!queue.length) return Promise.resolve()
+    pending = (async () => {
+      try {
+        while (queue.length) {
+          await request(queue[0])
+          queue.shift()
+        }
+        failed = false
+      } catch {
+        // Retry from the first unacknowledged find on the next checkpoint.
+        failed = true
+      } finally {
+        pending = undefined
+      }
+    })()
+    return pending
+  }
   function save(player: Player, survival: Survival, worm: Worm) {
+    if (terminal) return flush()
     const { x, z, yaw, pitch } = player
     const { time, water } = survival
-    const seq = ++latest
-    // Resend outstanding cells until acknowledged, even on a pagehide save.
-    // If offline for several minutes, prioritize the latest part of the route
-    // so an oversized map can never block a water or death checkpoint.
     const end = run.explored.length
-    const visits = run.explored.slice(Math.max(acknowledged, end - 512))
-    pending = request<{ seq: number }>({
-      id: run.id,
-      seq,
-      x,
-      z,
-      yaw,
-      pitch,
-      time,
-      water,
-      found: run.found,
-      worm: worm.state,
-      swallowed: worm.caught,
-      visits,
-    })
-      .then(() => {
-        acknowledged = Math.max(acknowledged, end)
-        if (seq === latest) failed = false
-      })
-      .catch(() => {
-        if (seq === latest) failed = true
-      })
-    return pending
+    const visits = run.explored.slice(Math.max(staged, end - 512))
+    const receipt = Array.from(crypto.getRandomValues(new Uint32Array(4)), (v) =>
+      v.toString(16).padStart(8, '0'),
+    ).join('')
+    queue.push(
+      JSON.stringify({
+        id: run.id,
+        receipt,
+        seq: ++latest,
+        x,
+        z,
+        yaw,
+        pitch,
+        time,
+        water,
+        found: run.found,
+        worm: worm.state,
+        swallowed: worm.caught,
+        journey: run.journey,
+        visits,
+      }),
+    )
+    staged = end
+    terminal = worm.caught || water === 0 || !!run.journey?.defeat
+    return flush()
   }
   return {
     run,
@@ -80,9 +105,9 @@ export async function session() {
       return failed
     },
     async restart() {
-      await pending
+      await flush()
       if (failed) throw new Error('Could not save death')
-      await request({ id: run.id, restart: true })
+      await request(JSON.stringify({ id: run.id, restart: true }))
     },
   }
 }

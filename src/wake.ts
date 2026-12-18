@@ -28,11 +28,15 @@ export function sandShift(w: WormView, x: number, z: number) {
   const shoulder = mound((side - 1.22) * 1.15) * mound((front + 0.24) * 0.73)
   const bow = Math.hypot(side * 0.61, front * 0.86)
   const lip = mound((bow - 0.85) * 2.7) * ramp((front + 0.67) / 1.01)
+  const spill = mound((side - 1.32 - 0.34 * aft) * 1.41) * mound((front + 0.95) * 0.44)
+  const trough = mound(side * 1.24) * mound((front + 2.34) * 0.52)
   const slip = mound(side * 1.04) * mound(front * 1.25)
   return (
     scale *
     (0.61 * (1 - w.lift) * swell +
       0.22 * wake +
+      (0.052 + 0.079 * w.lift) * spill -
+      0.094 * trough +
       (0.025 + 0.17 * w.lift) * shoulder +
       (0.13 - 0.054 * w.lift) * lip -
       0.19 * w.lift * slip)

@@ -1,0 +1,353 @@
+/* Travel quietly. The journal and conversations are read on demand. */
+#field,
+#talk,
+#reserve {
+  position: fixed;
+  color: var(--paper);
+  background: linear-gradient(115deg, #161311f2, #231b15e8);
+  box-shadow: 0 14px 60px #0b090938;
+  border: 1px solid #dbb48640;
+  border-top: 2px solid #e9bd82;
+  padding: 22px 26px;
+  border-radius: 2px;
+  backdrop-filter: blur(14px);
+  z-index: 4;
+  font-weight: 400;
+}
+#field {
+  right: var(--edge);
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(420px, 92vw);
+  max-height: 90dvh;
+  overflow: auto;
+}
+#field header,
+#talk header,
+#reserve header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #f4c78c;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  font-size: 14px;
+  font-weight: 530;
+}
+#field header button,
+#talk header button,
+#reserve header button {
+  font-size: 24px;
+  margin-left: auto;
+  line-height: 0.9;
+  color: var(--paper);
+  padding: 4px;
+  letter-spacing: 0;
+}
+#field header > svg {
+  height: 26px;
+  stroke: currentColor;
+  fill: none;
+}
+#notes h3 {
+  margin: 1.55em 0 0.64em;
+  padding-bottom: 0.5em;
+  border-bottom: 1px solid #f4c78c45;
+  font-size: 11px;
+  letter-spacing: 0.23em;
+  text-transform: uppercase;
+  font-weight: 540;
+  color: #d2b58f;
+}
+#notes p {
+  font-size: 15px;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  margin: 0.45em 0;
+}
+#notes .way {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 15px;
+  margin-top: 0.51em;
+}
+#notes small {
+  color: #d3bea5;
+  font:
+    11px 'IBM Plex Mono',
+    monospace;
+  letter-spacing: 0.025em;
+  margin-left: auto;
+}
+#notes .bearing {
+  width: 1em;
+  height: 1em;
+  display: grid;
+  place-items: center;
+  color: #f4c78c;
+}
+#talk {
+  bottom: 7%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(622px, 92vw);
+  padding-bottom: 12px;
+}
+#exchange {
+  overflow: auto;
+  max-height: min(28dvh, 181px);
+  scrollbar-color: #dcad7799 transparent;
+}
+#exchange p {
+  margin: 0.61em 0;
+  font-size: 17px;
+  line-height: 1.36;
+}
+#exchange .you {
+  color: #c2b4a4;
+  text-align: right;
+  font-size: 14px;
+}
+#exchange .lesson {
+  color: #a7dbe4;
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+#talk label {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid #dbb48663;
+  margin-top: 9px;
+}
+#talk input {
+  background: transparent;
+  border: 0;
+  padding: 12px 0 7px;
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  outline: none;
+  user-select: text;
+}
+#talk input::placeholder {
+  color: #bbb0a1;
+}
+#talk label button {
+  color: #e9bd82;
+}
+body:has(#talk:not([hidden]), #field:not([hidden])) :is(#collect, #hint, #armed, #dot, #paracompass) {
+  display: none;
+}
+body:not(.play) :is(#hitShade, #rifle, #dot, #armed, #mount),
+body.engulfed :is(#hitShade, #rifle, #dot, #armed, #mount) {
+  display: none;
+}
+#armed,
+#mount {
+  position: fixed;
+  left: 50%;
+  bottom: 5%;
+  transform: translateX(-50%);
+  font:
+    12px 'IBM Plex Mono',
+    monospace;
+  color: var(--paper);
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  text-shadow:
+    0 1px 4px #171311,
+    0 0 6px #100801;
+  pointer-events: none;
+  text-align: center;
+}
+#mount.pilot {
+  bottom: 2.2%;
+  font-size: 12px;
+}
+body:has(#mount.pilot) #hint {
+  bottom: 34%;
+}
+#mount {
+  bottom: 10%;
+  font-size: 13px;
+}
+#defence {
+  position: fixed;
+  top: 17%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font:
+    500 clamp(10px, 1.03vw, 14px) 'IBM Plex Mono',
+    monospace;
+  color: var(--paper);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: pre;
+  text-shadow:
+    0 1px 4px #171311,
+    0 0 6px #100801;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, #130e0882 17%, #130e0882 83%, transparent);
+  padding: 6px min(30px, 4vw);
+}
+body:not(.play) #defence,
+body:has(#talk:not([hidden]), #field:not([hidden])) #defence {
+  display: none;
+}
+@media (max-width: 600px) {
+  #defence {
+    letter-spacing: 0.025em;
+    top: 26%;
+  }
+}
+#dot,
+#rifle,
+#hitShade {
+  position: fixed;
+  pointer-events: none;
+}
+#dot {
+  background: #fffdea;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 100%;
+  box-shadow: 0 0 3px #211509;
+  transform: translate(-50%, -50%);
+}
+#hitShade {
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 35%, #9d251b8e 80%, #7a0f00);
+}
+#rifle {
+  inset: 0;
+  background:
+    no-repeat center/contain url('./rifle-sight.svg'),
+    radial-gradient(circle closest-side, transparent 98%, #080909 100%);
+}
+@media (max-height: 510px) {
+  #talk {
+    bottom: 2%;
+    padding: 9px 15px;
+  }
+  #exchange p {
+    font-size: 14px;
+  }
+}
+#dot.hit {
+  box-shadow:
+    0 0 0 5px #2e14118c,
+    0 0 0 6px #ffaf73;
+  background: #ff986f;
+}
+#hitShade.blocked {
+  background: radial-gradient(ellipse at center, transparent 35%, #3fc2e688 83%, #1883cf);
+}
+body:has(#hint.show) :is(#armed, #mount),
+body:has(#rifle:not([hidden])) :is(#collect, #vitals, #paracompass) {
+  display: none;
+}
+#reserve {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(458px, 92vw);
+  max-height: 96dvh;
+  overflow: auto;
+}
+#destinations {
+  margin-top: 25px;
+  border-top: 1px solid #dabc8742;
+}
+#destinations button {
+  display: flex;
+  gap: 22px;
+  width: 100%;
+  align-items: center;
+  text-align: left;
+  letter-spacing: 0.12em;
+  padding: 14px;
+  border-bottom: 1px solid #dabc8742;
+}
+#destinations button[aria-pressed='true'] {
+  color: #361b0f;
+  background: #edbe89;
+}
+#destinations button:where(:hover, :focus-visible) {
+  background: #edbe8930;
+}
+#destinations span:last-child {
+  margin-left: auto;
+}
+#seals {
+  font-size: 16px;
+  font-weight: 400;
+  color: #ead7c4;
+}
+#unseal {
+  color: #ffd8b4;
+  background: #7e271c;
+  border: 1px solid #e5946a;
+  padding: 15px;
+  width: 100%;
+}
+#unseal:hover {
+  background: #ae4426;
+}
+#relay {
+  display: none;
+}
+body.play.transmission #relay {
+  display: block;
+  position: fixed;
+  top: 8%;
+  left: 5%;
+  color: var(--paper);
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 13px;
+}
+body:has(#reserve:not([hidden])),
+body.transmission {
+  & :is(#vitals, #paracompass, #collect, #hint, #armed, #dot, #hitShade) {
+    display: none;
+  }
+}
+#tilt {
+  position: fixed;
+  bottom: 7%;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 1px;
+  width: 214px;
+  background: linear-gradient(90deg, #e67341, #ede3ce99 25% 75%, #e67341);
+  pointer-events: none;
+}
+#tilt::after {
+  content: '';
+  display: block;
+  height: 12px;
+  width: 1px;
+  background: #fff5e080;
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+}
+#tilt i {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  background: var(--paper);
+  box-shadow: 0 0 3px #1e1009;
+  left: calc(50% + var(--lean) * 50%);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+#tilt.slip i {
+  background: #f69a59;
+}
+body:not(.play) #tilt {
+  display: none;
+}

@@ -48,5 +48,5 @@ void main(){
   vec3 result=surfaceLight(col);
   result+=skyLight.x*(.042*sky*rim+.054*step(1.5,tissue.x)*occlusion)*vec3(.76,.87,1.);
   result*=mix(1.,.12,skyLight.x*smoothstep(.3,1.45,depth)*step(.5,tissue.x));
-  gl_FragColor=vec4(finish(mix(result,air(rd),fog)),1.);
+  gl_FragColor=vec4(finish(sandFlow(mix(result,air(rd),fog),rd,length(point-eye))),1.);
 }

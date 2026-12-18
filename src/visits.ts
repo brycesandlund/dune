@@ -1,0 +1,98 @@
+// Preview locations always open without a save session. Keep these easy
+// to reach via the pause menu, with ordinary links for sharing a view.
+const places = [
+  [
+    'The deep desert',
+    [
+      ['ridge', 'Starting ridge'],
+      ['mountains', 'High ranges'],
+      ['storm', 'Storm front'],
+      ['colossus', 'Lateral breach'],
+      ['sinkhole', 'Strike from below'],
+      ['swarm', 'Multiple worms'],
+      ['overlook', 'Aerial approach'],
+      ['hooks', 'Riding practice'],
+    ],
+  ],
+  [
+    'The concession',
+    [
+      ['ruins', 'Abandoned works'],
+      ['wreck', 'Downed courier'],
+      ['derelict', 'Freight wreck'],
+      ['traps', 'Wind traps'],
+      ['pilot', 'Pilot an ornithopter'],
+      ['harkonnen', 'Harkonnen post'],
+      ['harvester', 'Spice harvester'],
+      ['carryall', 'Carry-all'],
+      ['extraction', 'Late pickup'],
+      ['rescue', 'Successful rescue'],
+    ],
+  ],
+  [
+    'People and places',
+    [
+      ['fremen', 'Fremen guide'],
+      ['entrance', 'Canyon entrance'],
+      ['sietch', 'Sietch Tabr'],
+      ['rih', 'Sietch Rih'],
+      ['adept', 'Voice training'],
+      ['rider', 'Worm rider'],
+      ['city', 'Arrakeen'],
+      ['marshal', 'Swordmaster'],
+      ['vault', 'Hidden reserve'],
+      ['gate', 'Defend Arrakeen'],
+      ['pass', 'Defend Sietch Tabr'],
+    ],
+  ],
+] as const
+
+export function fieldVisits(params: URLSearchParams) {
+  const dialog = document.querySelector<HTMLDialogElement>('#visitList')!
+  const select = dialog.querySelector<HTMLSelectElement>('#loadout')!
+  const grid = dialog.querySelector('#visitListGrid')!
+  const region = params.has('storm') ? 'storm' : params.get('region') || 'ridge'
+  const spot = document.querySelector('#here')!
+  const saved = new URL(location.pathname, location.href)
+  // Preserve the chosen renderer and pixel budget across visits.
+  for (const key of ['webgl', 'res']) if (params.has(key)) saved.searchParams.set(key, params.get(key)!)
+  select.value = params.get('kit') || ''
+  const links = new Map<string, HTMLAnchorElement>()
+  for (const [heading, list] of places) {
+    const col = document.createElement('section')
+    const h = document.createElement('h3')
+    h.textContent = heading
+    col.append(h)
+    for (const [id, title] of list) {
+      const a = document.createElement('a')
+      a.textContent = title
+      if (region === id) {
+        spot.textContent = title
+        a.setAttribute('aria-current', 'location')
+      }
+      links.set(id, a)
+      col.append(a)
+    }
+    grid.append(col)
+  }
+  function refresh() {
+    const show = new URLSearchParams(location.search).has('stream')
+    for (const [id, a] of links) {
+      const u = new URL(saved)
+      if (show) u.searchParams.set('stream', '')
+      if (id === 'storm') u.searchParams.set('storm', '')
+      else u.searchParams.set('region', id)
+      if (id === 'overlook') u.searchParams.set('aerial', '')
+      if (select.value) u.searchParams.set('kit', select.value)
+      a.href = u.href
+    }
+  }
+  document.getElementById('visit')!.onclick = () => {
+    refresh()
+    dialog.showModal()
+  }
+  document.getElementById('leaveVisits')!.onclick = () => dialog.close()
+  document.getElementById('leaveTest')!.onclick = () => location.replace(saved)
+  select.onchange = refresh
+  return dialog
+}

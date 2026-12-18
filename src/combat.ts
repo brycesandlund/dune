@@ -1,0 +1,319 @@
+import type { Direction as Point } from './cycle.ts'
+import { clamp } from './geography.ts'
+import { blade, weapons, type Weapon } from './arms.ts'
+import { award, has, fallen, recordFall, type Journey } from './journey.ts'
+import { yawDelta, type Person } from './people/patrol.ts'
+import { obstruction, type Structure } from './works/space.ts'
+
+export interface Hull extends Structure {
+  id: string
+  title: string
+  shield?: boolean
+  time: number
+  strength: number
+}
+export interface Battlefield {
+  sample: (x: number, z: number) => number
+  trace: (origin: Point, dir: Point, range: number) => number
+  people: Map<string, Person>
+  hulls: Hull[]
+}
+export interface Walker extends Point {
+  yaw: number
+  pitch: number
+  eye: number
+  bob: number
+}
+export type Effect = Weapon | 'shield' | 'blast' | 'impact' | 'order' | 'crash' | 'atomic'
+export interface Flash {
+  kind: Effect
+  from: Point
+  to: Point
+  size?: number
+  mine: boolean
+  remaining: number
+  duration: number
+}
+export interface Missile {
+  tip: Point
+  aim: Point
+  range: number
+}
+
+export const offset = (p: Point, d: Point, t: number) => ({
+  x: p.x + t * d.x,
+  y: p.y + t * d.y,
+  z: p.z + t * d.z,
+})
+export const distance = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.z - a.z, b.y - a.y)
+const up = (p: Point, h: number) => ({ x: p.x, y: p.y + h, z: p.z })
+export function toward(a: Point, b: Point) {
+  const d = distance(a, b) || 0.001
+  return { x: (b.x - a.x) / d, y: (b.y - a.y) / d, z: (b.z - a.z) / d }
+}
+export function reticle(yaw: number, pitch: number) {
+  return { x: Math.sin(yaw) * Math.cos(pitch), y: -Math.sin(pitch), z: Math.cos(yaw) * Math.cos(pitch) }
+}
+// A column of overlapping spheres allows shots between the head and
+// shoulder without assigning a full rectangular hit box to the face.
+function hit(p: Point, d: Point, c: Point, r: number) {
+  const x = c.x - p.x,
+    y = c.y - p.y,
+    z = c.z - p.z
+  const t = x * d.x + y * d.y + z * d.z
+  if (t <= 0) return Infinity
+  const h = r * r - (x * x + y * y + z * z - t * t)
+  return h >= 0 ? Math.max(0.001, t - Math.sqrt(h)) : Infinity
+}
+export function cover(world: Battlefield, p: Point, v: Point, max: number) {
+  const range = world.trace(p, v, max)
+  // Walk the same height field as the player. Resolve the last metre
+  // more closely so muzzle sparks stay on the surface.
+  let last = 0
+  for (let t = 0.24; t < range; t += t < 22 ? 0.32 : t < 97 ? 0.83 : 1.9) {
+    if (p.y + t * v.y <= world.sample(p.x + t * v.x, p.z + t * v.z)) {
+      let hi = t
+      for (let k = 0; k < 6; k++) {
+        const m = 0.5 * (hi + last)
+        if (p.y + m * v.y <= world.sample(p.x + m * v.x, p.z + m * v.z)) hi = m
+        else last = m
+      }
+      return last
+    }
+    last = t
+  }
+  return range
+}
+export function traceShot(world: Battlefield, p: Point, v: Point, max: number, edge = 0) {
+  let range = cover(world, p, v, max)
+  let person: Person | undefined,
+    hull: Hull | undefined,
+    head = false
+  for (const object of world.hulls) {
+    const h = obstruction(p, v, max, object)
+    if (h < max && h <= range + 0.002) {
+      range = h
+      hull = object
+    }
+  }
+  for (const who of world.people.values()) {
+    if (who.hp <= 0 || who.local || distance(p, who) > range + 2) continue
+    const scale = who.scale
+    for (const [h, r] of [
+      [1.666, 0.179],
+      [1.32, 0.303],
+      [0.95, 0.252],
+      [0.602, 0.229],
+      [0.244, 0.224],
+    ]) {
+      const t = hit(p, v, up(who, h * scale), r * scale + edge)
+      if (t >= range) continue
+      range = t
+      head = h > 1.54
+      hull = undefined
+      person = who
+    }
+  }
+  return { range, person, hull, head, point: offset(p, v, range) }
+}
+export class Battle {
+  readonly world: Battlefield
+  readonly j: Journey
+  private save: () => void
+  private tell: (line: string, ms?: number) => void
+  private sound: (fx: Flash) => void
+  private damage = new Map<string, number>()
+  private target = new WeakMap<Person, Point>()
+  private pursuit = new WeakMap<Person, number>()
+  readonly flashes: Flash[] = []
+  readonly rockets: Missile[] = []
+  cooldown = 0
+  recovery = 0
+  injury = 0
+  fieldHit = 0
+  hitMarker = 0
+  attack = 0
+  hot = 0
+  private warning = 0
+  private count = 0
+  constructor(
+    world: Battlefield,
+    j: Journey,
+    save: () => void,
+    tell: (line: string, ms?: number) => void,
+    sound: (fx: Flash) => void,
+  ) {
+    this.world = world
+    this.j = j
+    this.save = save
+    this.tell = tell
+    this.sound = sound
+  }
+  flash(kind: Effect, from: Point, to: Point, duration: number, mine = false) {
+    const event = { kind, from, to, mine, duration, remaining: duration }
+    this.flashes.push(event)
+    this.sound(event)
+  }
+  wound(amount: number, p: Point, close = false, shield = this.j.shield) {
+    if (shield && !close) {
+      this.fieldHit = 0.54
+      this.flash('shield', p, p, 0.33)
+      return
+    }
+    this.injury = clamp(this.injury + amount)
+    this.recovery = 4
+    if (this.injury >= 1) this.j.defeat = 'combat'
+  }
+  private hurt(who: Person, amount: number) {
+    if (who.hp <= 0 || who.local) return
+    this.hitMarker = 0.21
+    who.hp -= amount
+    who.hurt = 0.43
+    who.alert = 2
+    who.order = undefined
+    who.stunned = 0.23
+    if (who.hp <= 0 && award(this.j, recordFall(who.post.id, who))) {
+      this.hitMarker = 0.46
+      this.save()
+    }
+  }
+  private strikeHull(hull: Hull, weapon: Weapon, at: Point) {
+    const key = 'wreck/' + hull.id
+    if (this.j.marks.some((k) => k.startsWith(key + '@'))) return
+    if (hull.shield && weapon !== 'launcher') {
+      this.flash('shield', at, at, 0.4)
+      this.tell('Shielded  ·  Try the rocket tube', 1600)
+      return
+    }
+    const force = weapon === 'launcher' ? 1 : weapon === 'cutter' ? 1.7 : 0
+    if (!force) {
+      this.tell('Armoured  ·  Use heavy weapons', 1300)
+      return
+    }
+    const remaining = (this.damage.get(key) ?? hull.strength) - force
+    this.hitMarker = 0.22
+    if (remaining <= 0) {
+      award(this.j, key + '@' + hull.time.toFixed(3))
+      this.flash('crash', at, at, 2.8)
+      this.tell(hull.title + ' disabled', 2300)
+      this.save()
+    } else {
+      this.damage.set(key, remaining)
+      this.flash('blast', at, at, 1.1)
+    }
+  }
+  shoot(p: Walker, gun = this.j.equipped) {
+    if (!gun || this.cooldown > 0 || this.j.defeat) return
+    const w = weapons[gun],
+      edged = blade(gun),
+      master = edged && has(this.j, 'blade')
+    this.cooldown = w.period * (master ? 0.74 : 1)
+    this.attack = this.cooldown
+    const eye = up(p, p.eye + p.bob)
+    const aim = reticle(p.yaw, p.pitch)
+    const shot = traceShot(this.world, eye, aim, w.range, edged ? (master ? 0.63 : 0.39) : 0)
+    const { person, hull, head, point } = shot
+    if (gun === 'launcher') this.rockets.push({ tip: eye, aim, range: w.range })
+    this.flash(gun, eye, point, edged ? 0.31 : gun === 'cutter' ? 0.248 : 0.105, true)
+    if (gun === 'launcher') return
+    if (person) this.hurt(person, w.power * (master ? 1.85 : 1) * (head && !edged ? 1.8 : 1))
+    else if (hull && !edged) this.strikeHull(hull, gun, point)
+    if (!person && shot.range < w.range && !edged) this.flash('impact', point, point, 0.25)
+  }
+  private advanceRockets(dt: number, p: Walker) {
+    for (let i = this.rockets.length - 1; i >= 0; i--) {
+      const r = this.rockets[i],
+        next = Math.min(dt * 136, r.range)
+      const h = traceShot(this.world, r.tip, r.aim, next)
+      r.range -= next
+      r.tip = h.point
+      if (h.range >= next && r.range > 0) continue
+      this.rockets.splice(i, 1)
+      const at = h.point
+      this.flash('blast', at, at, 1.06)
+      for (const who of this.world.people.values()) {
+        const d = distance(at, up(who, 1))
+        if (d < 12) this.hurt(who, 1.75 * (1 - d / 12))
+      }
+      const d = distance(at, up(p, 1))
+      if (d < 9) this.wound(1.35 * (1 - d / 9), p)
+      if (h.hull) this.strikeHull(h.hull, 'launcher', at)
+    }
+  }
+  private guard(who: Person, p: Walker, dt: number) {
+    const active = who.alert >= 1
+    const d = distance(who, p)
+    const far = who.post.weapon === 'maula' ? 38 : 72
+    const ready = !who.disarmed && who.stunned <= 0 && !who.order
+    const face = Math.abs(yawDelta(Math.atan2(p.x - who.x, p.z - who.z), who.yaw))
+    const chest = up(p, p.eye * 0.72),
+      eye = up(who, 1.46)
+    const inView = d < (active ? far + 24 : p.eye < 1.2 ? 12 : 25) && (active || d < 6 || face < 1.26)
+    const visible =
+      ready &&
+      inView &&
+      cover(this.world, eye, toward(eye, chest), distance(eye, chest)) >= distance(eye, chest) - 0.05
+    who.aiming += (Number(visible) - who.aiming) * (1 - Math.exp(-6 * dt))
+    if (!visible) {
+      if (who.alert > 0) {
+        const lost = (this.pursuit.get(who) ?? 0) + dt
+        this.pursuit.set(who, lost)
+        if (lost > 2.3 || (!ready && who.order)) who.alert = 0
+      }
+      this.target.delete(who)
+      return
+    }
+    this.pursuit.set(who, 0)
+    this.hot = 3
+    if (who.alert === 0 && this.warning <= 0) {
+      this.warning = 6
+      this.tell('Sentinel  ·  Leave the perimeter', 2300)
+      this.flash('order', eye, chest, 0.18)
+    }
+    if (who.alert < 1) {
+      who.alert += dt * (this.j.equipped ? 0.57 : 0.31)
+      return
+    }
+    who.alert = this.j.shield ? 4 : 2
+    if (who.cooldown > 0 || d > far || face > 0.75) {
+      if (who.cooldown < 0.34 && !this.target.has(who)) this.target.set(who, chest)
+      return
+    }
+    const melee = d < 2.05
+    const aim = this.target.get(who) ?? chest
+    this.target.delete(who)
+    const spread = Math.sin(++this.count * 63.169 + who.post.x * 2.19)
+    const lateral = (0.145 + d * 0.016) * spread
+    aim.x += lateral * Math.cos(who.yaw)
+    aim.z -= lateral * Math.sin(who.yaw)
+    const landed = melee || distance(chest, aim) < 0.63
+    const shot = melee ? 'sword' : who.post.weapon
+    who.cooldown = melee ? 1.27 : shot === 'maula' ? 0.92 : 1.49
+    this.flash(shot, eye, landed ? chest : aim, 0.16)
+    if (landed) this.wound(melee ? 0.35 : shot === 'maula' ? 0.16 : 0.245, p, melee)
+  }
+  step(dt: number, p: Walker, engage: boolean) {
+    for (let i = this.flashes.length - 1; i >= 0; i--)
+      if ((this.flashes[i].remaining -= dt) <= 0) this.flashes.splice(i, 1)
+    this.cooldown = Math.max(0, this.cooldown - dt)
+    this.recovery = Math.max(0, this.recovery - dt)
+    this.warning = Math.max(0, this.warning - dt)
+    this.fieldHit = Math.max(0, this.fieldHit - dt)
+    this.hot = Math.max(0, this.hot - dt)
+    this.hitMarker = Math.max(0, this.hitMarker - dt)
+    if (this.recovery <= 0) this.injury = Math.max(0, this.injury - 0.326 * dt)
+    this.advanceRockets(dt, p)
+    for (const who of this.world.people.values()) {
+      if (who.local || who.hp <= 0 || who.duty) continue
+      const at = fallen(this.j.marks, who.post.id)
+      if (at) {
+        Object.assign(who, at)
+        who.y = this.world.sample(who.x, who.z) - 0.031
+        who.hp = 0
+        who.fall = 1
+        continue
+      }
+      if (engage && dt > 0 && !who.fleeing) this.guard(who, p, dt)
+    }
+  }
+}

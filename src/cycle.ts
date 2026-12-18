@@ -88,14 +88,18 @@ export function airTemperature(seconds: number, calendar = 0) {
 
 const DRAIN_SCALE = 1.12
 
-export function waterRate(temperature: number, sunlight: number, speed: number) {
+export function waterRate(temperature: number, sunlight: number, speed: number, stillsuit = false) {
   const degreesAbove15 = clamp(temperature - 15, 0, PEAK_AIR - 15)
   const walking = clamp(speed / 3.05)
   const sprinting = clamp((speed - 3.05) / 3.55)
   const work = 0.53 + 0.47 * walking + 0.94 * sprinting
   // Fraction of a full reservoir lost per second. Even cool rest has a cost.
   const demand = 0.215 + 0.0095 * degreesAbove15 + 0.77 * sunlight
-  return (DRAIN_SCALE * demand * work) / 1800
+  // Without reclamation, respiration continues even in the cool of night.
+  // Running costs more per metre than walking. A fitted suit returns the
+  // extra sweat and breath, but cannot eliminate the baseline loss.
+  const exposure = stillsuit ? demand : (2.22 * demand + 0.23) * (1 + 0.32 * sprinting)
+  return (DRAIN_SCALE * exposure * work) / 1800
 }
 
 // Estimate at current conditions in minutes of play, independent of the
@@ -131,6 +135,7 @@ export function coordinates(x: number, z: number) {
 }
 
 export class Survival {
+  stillsuit = false
   time = START
   water = 1
   rate = 0
@@ -153,11 +158,14 @@ export class Survival {
   }
   sample(solar: Direction, visibility: number, speed: number) {
     this.sunlight = Math.sqrt(clamp(solar.y)) * visibility
-    this.rate = waterRate(this.air, this.sunlight, speed)
+    this.rate = waterRate(this.air, this.sunlight, speed, this.stillsuit)
   }
   advance(dt: number, jumps = 0) {
     if (this.dead) return
     this.time += dt
-    this.water = Math.max(0, this.water - dt * this.rate - jumps * 0.00065 * DRAIN_SCALE)
+    this.water = Math.max(
+      0,
+      this.water - dt * this.rate - jumps * (this.stillsuit ? 0.00065 : 0.002) * DRAIN_SCALE,
+    )
   }
 }

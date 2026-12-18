@@ -1300,3 +1300,130 @@ body:has(#tuning:not([hidden])) #collect {
     margin: 4px 0;
   }
 }
+
+/* Available only in the isolated sandbox. */
+#visitBar {
+  display: flex;
+  gap: 1.15em;
+  align-items: center;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+#visit {
+  gap: 10px;
+  padding: 10px 15px;
+  color: #ffdfac;
+  border: 1px solid #ffe2b364;
+  background: #271e17ba;
+  backdrop-filter: blur(9px);
+  letter-spacing: 0.16em;
+  font-size: 11px;
+}
+#visit:hover {
+  background: #563d2a;
+}
+#visit svg {
+  width: 18px;
+}
+#here {
+  color: #ffefda;
+  text-shadow: 0 1px 5px #1b130db0;
+  font-size: 11px;
+}
+#visitList {
+  margin: auto;
+  width: min(820px, 94vw);
+  max-height: 93dvh;
+  padding: clamp(19px, 3.1vw, 40px);
+  background: #171311ef;
+}
+#visitList .bar {
+  margin-bottom: 5px;
+}
+#visitList p {
+  letter-spacing: 0.02em;
+  font-size: 15px;
+  margin: 0.45em 0 1.7em;
+  color: #d9c6b5;
+}
+#visitListGrid {
+  display: grid;
+  gap: 10px clamp(16px, 3vw, 48px);
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+}
+#visitList h3 {
+  color: #f6c68b;
+  font-weight: 500;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  line-height: 1.3;
+  margin: 0 0 9px;
+  border-bottom: 1px solid #ebca974a;
+  padding: 9px 0 12px;
+}
+#visitList a {
+  display: block;
+  font-size: 16px;
+  text-decoration: none;
+  color: var(--paper);
+  padding: 0.45em 0;
+  letter-spacing: 0.018em;
+}
+#visitList a:hover,
+#visitList a:focus-visible,
+#visitList a[aria-current] {
+  color: #ffc784;
+}
+#visitList a[aria-current]::after {
+  content: ' ◆';
+  margin-left: 4px;
+  font-size: 9px;
+  vertical-align: middle;
+}
+#visitOptions {
+  border-top: 1px solid #ebca974a;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 13px;
+  margin-top: 26px;
+  padding-top: 14px;
+}
+#visitOptions label {
+  border: 0;
+  gap: 11px;
+  font-size: 14px;
+  max-width: 100%;
+  height: auto;
+}
+#visitOptions select {
+  width: auto;
+  min-width: 0;
+  max-width: 67vw;
+  font-size: 15px;
+}
+#leaveTest {
+  padding: 10px 0;
+  color: #e3c8a9;
+}
+#leaveTest span {
+  font-size: 17px;
+  margin-left: 9px;
+  line-height: 1;
+}
+#leaveTest:hover {
+  color: var(--paper);
+}
+body:has(#visitList[open]) #stats {
+  visibility: hidden;
+}
+@media (max-height: 550px) {
+  #visitBar {
+    margin-bottom: 6px;
+  }
+  #visit {
+    padding: 6px 10px;
+  }
+}

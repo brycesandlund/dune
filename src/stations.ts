@@ -1,6 +1,6 @@
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { CreateCylinderVertexData } from '@babylonjs/core/Meshes/Builders/cylinderBuilder.pure'
-import { sandShift } from './wake.ts'
+import { groundRise } from './works/disturbance.ts'
 import type { Charge, WormView } from './worm.ts'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -238,8 +238,17 @@ function post(
 export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrain) {
   const devices: { stake: Mesh; hammer: Mesh }[] = []
   const strikes = new Map<Charge, { x: number; z: number; beat: number }>()
+  let moving = false
   let closestStake: Mesh | undefined
   function thumpers(views: ReadonlyMap<Charge, WormView>, eye: { x: number; z: number }) {
+    const waves = [...views.values()]
+    if (waves.length || terrain.scour.count || moving) {
+      for (const post of active.values()) {
+        const { x, z } = post.position
+        post.position.y = terrain.sample(x, z) + groundRise(waves, terrain, x, z)
+      }
+      moving = !!(waves.length || terrain.scour.count)
+    }
     strikes.clear()
     closestStake = undefined
     let distance = Infinity
@@ -255,8 +264,7 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
       const { stake, hammer } = devices[slot]
       const x = w.x + w.dx * w.remaining,
         z = w.z + w.dz * w.remaining
-      let y = terrain.sample(x, z)
-      for (const wake of views.values()) y += sandShift(wake, x, z)
+      const y = terrain.sample(x, z) + groundRise(waves, terrain, x, z)
       stake.position.set(x, y, z)
       stake.setEnabled(true)
       const beat = w.age / 1.36

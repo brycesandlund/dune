@@ -1,0 +1,182 @@
+import { Model, brass, shade, sides, iron, rubber, type Paint } from '../works/model.ts'
+import type { Works } from '../works/scene.ts'
+import { clamp } from '../geography.ts'
+import { drape, canvas, belt, night, carbon, sand, signal } from './cloth.ts'
+import { cover } from './kit.ts'
+import type { Person } from './patrol.ts'
+
+const cloaks: Paint[] = [[0.12, 0.257, 0.226, 4], [0.63, 0.282, 0.122, 4], sand, [0.341, 0.184, 0.17, 4]]
+const uniform: Paint = [0.054, 0.118, 0.113, 4]
+export function coat(v: number, marshal: boolean) {
+  const m = new Model()
+  const c = marshal ? uniform : cloaks[v]
+  const sash = marshal ? belt : shade(cloaks[(v + 3) % 4], 0.69)
+  drape(
+    m,
+    c,
+    [
+      [-0.186, 0.235, 0.179],
+      [-0.106, 0.213, 0.18],
+      [0.023, 0.171, 0.137],
+      [0.18, 0.167, 0.138],
+      [0.38, 0.213, 0.143],
+      [0.487, 0.233, 0.12],
+      [0.543, 0.158, 0.091],
+    ],
+    0.024,
+    28,
+  )
+  for (let i = 0; i < 5; i++) {
+    const y = i * 0.023,
+      w = 0.202 - i * 0.006
+    drape(
+      m,
+      shade(sash, 0.87 + 0.05 * i),
+      [
+        [y, w, 0.158],
+        [y + 0.02, w + 0.007, 0.163],
+        [y + 0.039, w - 0.002, 0.148],
+      ],
+      0.019,
+      28,
+      i % 2 ? 0.018 : -0.024,
+    )
+  }
+  drape(
+    m,
+    brass,
+    [
+      [0.119, 0.184, 0.153],
+      [0.126, 0.185, 0.151],
+    ],
+    0.003,
+    28,
+    0.019,
+  )
+  const scarf = marshal ? uniform : shade(cover(v), 1.373)
+  for (let j = 0; j < 4; j++) {
+    const y = 0.429 + j * 0.037,
+      w = 0.248 - j * 0.032
+    drape(
+      m,
+      shade(scarf, 1.13 - j * 0.071),
+      [
+        [y - 0.03, w, 0.15, 0.011],
+        [y, w + 0.013, 0.166, 0.024],
+        [y + 0.052, w - 0.015, 0.145, 0.017],
+      ],
+      0.041,
+      26,
+      j % 2 ? 0.044 : -0.037,
+    )
+  }
+  // Pleated cloak with a heavier embroidered hem.
+  drape(
+    m,
+    c,
+    [
+      [-0.624, 0.357, 0.226, -0.128],
+      [-0.47, 0.324, 0.208, -0.119],
+      [-0.282, 0.268, 0.212, -0.072],
+      [-0.124, 0.229, 0.171, -0.05],
+      [-0.09, 0.213, 0.151, -0.046],
+    ],
+    0.064,
+    36,
+  )
+  drape(
+    m,
+    sash,
+    [
+      [-0.638, 0.364, 0.235, -0.128],
+      [-0.612, 0.362, 0.234, -0.128],
+      [-0.59, 0.352, 0.23, -0.128],
+    ],
+    0.062,
+    36,
+  )
+  m.box(brass, 0, 0.083, 0.165, 0.067, 0.052, 0.018, 0.012)
+  for (const s of sides) {
+    m.rail(marshal ? brass : sash, [s * 0.181, 0.507, 0.123], [0.022 * s, 0.128, 0.151], 0.014, 7)
+    m.box(iron, s * 0.186, 0.042, 0.089, 0.062, 0.112, 0.066, 0.011)
+    if (marshal) {
+      for (let k = 0; k < 3; k++) m.box(brass, s * 0.117, 0.346 - k * 0.016, 0.149, 0.092, 0.007, 0.013)
+      m.box(uniform, s * 0.162, 0.258, 0.108, 0.065, 0.14, 0.078, 0.013)
+    }
+  }
+  return m
+}
+// At street distance only the silhouette remains visible. Animate the
+// left and right sides in counterphase and keep the full rig up close.
+export function distant(person: Person, works: Works) {
+  const { role, variant: v } = person.post
+  const civic = role === 'artisan' || role === 'marshal'
+  const c = role === 'marshal' ? uniform : civic ? cloaks[v] : person.local ? cover(v) : carbon
+  const prefix = 'far ' + role + v
+  const body = works.instance(prefix, () => {
+    const m = new Model()
+    drape(
+      m,
+      c,
+      [
+        [civic ? -0.638 : -0.14, civic ? 0.32 : 0.197, 0.174],
+        [0.08, 0.176, 0.136],
+        [0.45, 0.23, 0.129],
+        [0.56, 0.13, 0.126],
+      ],
+      0.037,
+      9,
+    )
+    drape(
+      m,
+      person.local ? cover(v) : iron,
+      [
+        [0.42, 0.223, 0.167],
+        [0.59, 0.14, 0.14],
+        [0.76, 0.116, 0.148],
+        [0.849, 0.081, 0.09],
+      ],
+      0.014,
+      9,
+    )
+    m.box(rubber, 0, 0.723, 0.135, 0.177, 0.069, 0.043)
+    if (!person.local) {
+      m.box(signal, 0, 0.777, 0.148, 0.196, 0.017, 0.039)
+      m.box(signal, 0, 0.545, 0.142, 0.303, 0.021, 0.026)
+      m.box(rubber, 0, 0.33, -0.183, 0.381, 0.421, 0.173)
+      m.rail(iron, [-0.215, 0.21, 0.227], [0.533, 0.082, 0.44], 0.056, 5)
+    } else if (!civic) m.rail(c, [0, 0.36, -0.137], [0, -0.534, -0.31], 0.151, 7, 0.267)
+    return m
+  })
+  body.scaling.setAll(person.scale)
+  const groups = sides.map((s) => {
+    const limb = works.instance(prefix + ' ' + s, () => {
+      const m = new Model()
+      m.rail(civic ? canvas : c, [s * 0.093, 0.04, 0], [s * 0.13, -0.81, 0.01], 0.108, 7, 0.064)
+      m.box(belt, s * 0.132, -0.825, 0.044, 0.128, 0.171, 0.231)
+      if (!person.local) m.rail(signal, [s * 0.215, 0.437, 0], [s * 0.221, 0.38, 0.01], 0.098, 7)
+      m.rail(c, [s * 0.217, 0.493, 0], [s * 0.29, -0.076, 0.064], 0.086, 7, 0.047)
+      return m
+    })
+    limb.parent = body
+    return limb
+  })
+  function move(time: number) {
+    const gait = person.stride * Math.PI
+    const walk = clamp(person.speed / 1.15)
+    const fall = person.fall
+    body.position.set(
+      person.x,
+      person.y + (0.922 - 0.018 * walk * Math.cos(gait * 2) - 0.81 * fall) * person.scale,
+      person.z,
+    )
+    body.rotation.set(
+      0.017 * Math.sin(time * 1.79) + (0.063 + person.running * 0.124) * walk - 1.52 * fall,
+      person.yaw + 0.053 * walk * Math.cos(gait),
+      0.03 * walk * Math.sin(gait) + 0.5 * fall,
+    )
+    groups[0].rotation.x = 0.33 * walk * Math.cos(gait)
+    groups[1].rotation.x = -groups[0].rotation.x
+  }
+  return { parts: [body, ...groups], move, dispose: () => body.dispose(false, false), far: true }
+}

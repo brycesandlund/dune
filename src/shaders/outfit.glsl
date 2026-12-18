@@ -1,6 +1,7 @@
 varying vec3 surfaceNormal;
 varying vec4 dye;
 varying vec2 cloth;
+uniform float suited;
 uniform vec4 joints[18];
 // Soft occlusion from the head, torso and limbs. Fade at the surface
 // facing the light to keep a limb from shadowing its own lit side.
@@ -69,11 +70,13 @@ void main(){
   float gloss=pow(sat(dot(reflect(rd,n),sun)),mix(12.,53.,hide));
   vec3 fill=vec3(.40,.398,.364)+vec3(.065,.082,.109)*n.y;
   vec3 key=vec3(.75,.642,.49)*light;
+  // Preserve the leather and brass while cooling the woven jacket.
+  fibreColour*=mix(vec3(1.),vec3(.89,.984,1.052),suited*(1.-hide));
   vec3 col=fibreColour*rough*(fill+key*diffuse);
   col+=edge*(.044+.075*diffuse)*vec3(1.,.94,.83);
   col+=key*gloss*(.038+.106*hide);
   // Keep the subdued leather and dyed yarns distinct in shade.
-  vec3 graded=finish(surfaceLight(col));
+  vec3 graded=finish(insideLight(surfaceLight(col),fibreColour,n));
   graded+=(1.-skyLight.x)*(.18+.12*hide)*(col-vec3(dot(col,vec3(.3,.6,.1))));
   gl_FragColor=vec4(graded,1.);
 }

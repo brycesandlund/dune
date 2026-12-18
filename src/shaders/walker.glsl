@@ -1,5 +1,7 @@
 // Project the same joints used by the skin into the sun's image plane.
 uniform vec4 joints[18];
+uniform float suited;
+uniform vec4 inHand; // facing xz, pitch, signed tool length
 float taper(vec2 p,vec2 a,vec2 b,float startRadius,float endRadius){
   vec2 d=b-a;
   float t=sat(dot(p-a,d)/max(dot(d,d),.000001));
@@ -33,13 +35,25 @@ float silhouette(vec3 p){
   vec2 waist=mix(hips,chest,.36);
   float d=taper(q,hips,waist,.194,.164);
   d=min(d,taper(q,waist,chest,.164,.205));
-  vec2 left=projectJoint(4,across,up),right=projectJoint(11,across,up);
-  vec2 hemL=mix(left,projectJoint(5,across,up),.73);
-  vec2 hemR=mix(right,projectJoint(12,across,up),.73);
-  d=min(d,limb(q,hemL,hemR,.092));
-  d=min(d,limb(q,left,right,.124));
-  if(covered(q,hips,left,right)||covered(q,left,right,hemL)||covered(q,right,hemL,hemR))
-    d=min(d,-.14);
+  if(suited<.5){
+    vec2 left=projectJoint(4,across,up),right=projectJoint(11,across,up);
+    vec2 hemL=mix(left,projectJoint(5,across,up),.73);
+    vec2 hemR=mix(right,projectJoint(12,across,up),.73);
+    d=min(d,limb(q,hemL,hemR,.092));
+    d=min(d,limb(q,left,right,.124));
+    if(covered(q,hips,left,right)||covered(q,left,right,hemL)||covered(q,right,hemL,hemR))
+      d=min(d,-.14);
+  }
+  vec2 ahead=vec2(.0),side=vec2(.0);
+  vec2 grip=chest;
+  if(inHand.w!=.0){
+    vec3 dir=vec3(inHand.x*cos(inHand.z),-sin(inHand.z),inHand.y*cos(inHand.z));
+    ahead=vec2(dot(dir,across),dot(dir,up));
+    side=vec2(dot(inHand.yx*vec2(1.,-1.),across.xz),dot(inHand.yx*vec2(1.,-1.),up.xz));
+    grip+=.21*ahead+.138*side-vec2(.0,.083);
+    if(inHand.w>.0)d=min(d,taper(q,grip-.12*ahead,grip+ahead*inHand.w,.072,.032));
+    else d=min(d,taper(q,grip,grip-(ahead*.83+vec2(.0,.48))*inHand.w,.038,.011));
+  }
   d=min(d,limb(q,chest,head,.09));
   d=min(d,limb(q,head-vec2(0.,.057),head+vec2(0.,.023),.116));
   for(int k=4;k<18;k+=7){
@@ -51,10 +65,19 @@ float silhouette(vec3 p){
     vec2 wrist=projectJoint(k+5,across,up);
     vec2 hand=projectJoint(k+6,across,up);
     d=min(d,limb(q,ankle,knee,.081));
-    d=min(d,limb(q,knee,mix(knee,ankle,.67),.119));
+    if(suited<.5)d=min(d,limb(q,knee,mix(knee,ankle,.67),.119));
     // Hips counter-rotate against the shoulders. Keep the robe
     // gathered at the waist even when a knee drives forward.
-    d=min(d,taper(q,knee,hips,.131,.178));
+    if(suited>.5){
+      vec2 hip=hips+.18*(shoulder-chest);
+      d=min(d,taper(q,knee,hip,.077,.112));
+    }else d=min(d,taper(q,knee,hips,.131,.178));
+    if(inHand.w!=.0 && (k==11||inHand.w>0.)){
+      hand=grip;
+      if(k==4)hand+=.253*ahead-.125*side;
+      wrist=mix(hand,shoulder,.163)-vec2(0.,.032);
+      elbow=mix(shoulder,hand,.42)-vec2(0.,.19);
+    }
     d=min(d,limb(q,ankle,toe,.075));
     vec2 cuff=mix(elbow,wrist,.61);
     d=min(d,taper(q,chest,shoulder,.137,.099));

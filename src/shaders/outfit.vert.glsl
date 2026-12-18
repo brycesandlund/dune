@@ -7,6 +7,7 @@ attribute vec4 color;
 uniform mat4 world;
 uniform mat4 worldViewProjection;
 uniform mat4 pose[13];
+uniform float armed;
 varying vec3 point;
 varying vec3 surfaceNormal;
 varying vec4 dye;
@@ -21,4 +22,5 @@ void main(){
   dye=color;
   cloth=uv;
   gl_Position=worldViewProjection*p;
+  if(armed>.5 && color.a>=-3.5 && ((joint>=4 && joint<=6)||joint>=10))gl_Position=vec4(0.,0.,3.,1.);
 }

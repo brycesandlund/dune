@@ -25,6 +25,7 @@ const tau = Math.PI * 2
 // The first and last column of each tube have different weave
 // coordinates but share their normal, including on raised garment seams.
 class Tailor {
+  foldSpacing = 5
   positions: number[] = []
   normals: number[] = []
   indices: number[] = []
@@ -81,7 +82,7 @@ class Tailor {
     for (let j = 0; j < profile.length; j++) {
       const [y, w, d, z = 0, x = 0, ao = 1] = profile[j]
       const [lastY, lastW, lastD, lastZ = 0, lastX = 0, lastAo = 1] = profile[Math.max(j - 1, 0)]
-      const count = folds ? Math.max(1, Math.ceil((y - lastY) / 5)) : 1
+      const count = folds ? Math.max(1, Math.ceil((y - lastY) / this.foldSpacing)) : 1
       for (let m = 1; m <= count; m++) {
         const t = m / count,
           h = mix(lastY, y, t),
@@ -374,12 +375,309 @@ function gloves(t: Tailor, bone: number, sign: number) {
   )
 }
 
-export function travelClothes() {
+// A fitted reclamation suit needs its own profile all the way to the
+// hip. The travel robe normally conceals most of the upper legs.
+const graphite: Fabric = [0.138, 0.143, 0.152, 0]
+const gasket: Fabric = [0.071, 0.068, 0.065, 1]
+const rib: Fabric = [0.238, 0.236, 0.212, 1]
+const metal: Fabric = [0.53, 0.399, 0.243, 1]
+const hose: Fabric = [0.273, 0.259, 0.224, 1]
+const stitch: Fabric = [0.411, 0.355, 0.266, 0]
+function suitLeg(t: Tailor, bone: number, s: number) {
+  // Soft trouser skin, padded tassets and a flexible concertina knee.
+  t.loft(
+    bone,
+    graphite,
+    [
+      [-842, 54, 67],
+      [-793, 68, 73],
+      [-691, 69, 76],
+      [-603, 72, 76, -6],
+      [-500, 65, 74],
+      [-452, 61, 71],
+      [-407, 69, 75],
+      [-322, 73, 89],
+      [-180, 88, 100],
+      [-68, 94, 103],
+      [22, 91, 96],
+      [47, 62, 66],
+    ],
+    { folds: 0.35, seed: s, steps: 36, joint: thigh },
+  )
+  for (let i = 0; i < 6; i++) {
+    const y = -504 + i * 21
+    t.loft(
+      bone,
+      i % 3 ? rib : gasket,
+      [
+        [y, 62, 72],
+        [y + 6, 70, 81],
+        [y + 16, 73, 85],
+        [y + 20, 65, 74],
+      ],
+      { joint: thigh },
+    )
+  }
+  t.loft(
+    bone,
+    rib,
+    [
+      [-503, 35, 18, 68],
+      [-467, 54, 33, 66],
+      [-423, 53, 33, 68],
+      [-397, 42, 15, 74],
+    ],
+    { joint: thigh, round: 0.72 },
+  )
+  for (let i = 0; i < 4; i++) {
+    const y = -356 + i * 57
+    t.loft(
+      bone,
+      rib,
+      [
+        [y, 68, 86],
+        [y + 13, 78 + i * 4, 94 + i * 4],
+        [y + 45, 79 + i * 4, 95 + i * 4],
+        [y + 52, 72 + i * 3, 87 + i * 4],
+      ],
+      { round: 0.73 },
+    )
+  }
+  for (const z of [93, 96]) {
+    const points = [
+      [-28 * s, -363, z, 4],
+      [-32 * s, -303, z + 5],
+      [-43 * s, -177, z + 10],
+      [-48 * s, -124, z + 9],
+    ]
+    t.cord(bone, z === 93 ? gasket : stitch, z === 93 ? 9 : 2.5, points)
+  }
+  // The collector branches stay on the outer leg during a crouch.
+  for (let i = 0; i < 2; i++) {
+    const points = [
+      [s * (78 - i * 18), -95, 66 + 18 * i],
+      [s * (74 - i * 18), -128, 79 + 18 * i],
+      [s * (64 - i * 17), -242, 73 + 18 * i],
+      [s * (58 - i * 16), -317, 72 + 16 * i],
+      [s * (54 - i * 16), -372, 51 + 15 * i],
+    ]
+    t.cord(bone, i ? gasket : hose, 14, points, 12)
+    t.cord(bone, metal, 17, points.slice(3))
+  }
+  t.loft(
+    bone,
+    gasket,
+    [
+      [-221, 25, 38, 45, 78 * s],
+      [-214, 36, 47, 49, 78 * s],
+      [-93, 36, 47, 49, 78 * s],
+      [-81, 28, 38, 49, 78 * s],
+    ],
+    { round: 0.47 },
+  )
+  for (const y of [-189, -129])
+    t.loft(
+      bone,
+      rib,
+      [
+        [y, 38, 51, 49, 78 * s],
+        [y + 17, 38, 51, 49, 78 * s],
+      ],
+      { round: 0.46 },
+    )
+}
+
+function suit(t: Tailor, jacketOnly = false) {
+  t.loft(
+    0,
+    graphite,
+    [
+      [-87, 124, 91],
+      [-41, 162, 108],
+      [9, 178, 117],
+      [87, 152, 109],
+      [161, 144, 114],
+      [248, 154, 117],
+      [286, 160, 126],
+      [395, 181, 129],
+      [482, 186, 104],
+      [530, 119, 92],
+      [568, 93, 85],
+    ],
+    { folds: 0.254, steps: 48 },
+  )
+  // Overlapping abdominal folds and a broad cinch with a central seal.
+  for (let i = 0; i < 5; i++) {
+    const y = 104 + i * 36
+    t.loft(
+      0,
+      rib,
+      [
+        [y, 147, 114],
+        [y + 6, 152, 126 + i],
+        [y + 25, 154, 127 + i],
+        [y + 30, 151, 119],
+      ],
+      { round: 0.904, steps: 48 },
+    )
+  }
+  t.loft(
+    0,
+    gasket,
+    [
+      [18, 178, 112],
+      [25, 184, 131],
+      [82, 176, 129],
+      [84, 169, 119],
+    ],
+    { steps: 48 },
+  )
+  t.loft(
+    0,
+    rib,
+    [
+      [29, 184, 132],
+      [36, 186, 136],
+      [74, 181, 134],
+      [78, 174, 122],
+    ],
+    { steps: 48 },
+  )
+  t.loft(
+    0,
+    metal,
+    [
+      [28, 41, 11, 134],
+      [31, 46, 18, 134],
+      [78, 46, 18, 134],
+      [82, 39, 8, 134],
+    ],
+    { round: 0.21 },
+  )
+  t.loft(
+    0,
+    gasket,
+    [
+      [34, 35, 5, 151],
+      [36, 38, 6, 151],
+      [73, 38, 6, 151],
+      [76, 35, 5, 151],
+    ],
+    { round: 0.27 },
+  )
+  for (const { base: bone, sign: s } of sides) {
+    if (!jacketOnly) suitLeg(t, bone, s)
+    // Clip the hip feeds to the chest. Brass crimps catch a grazing sun.
+    t.cord(
+      0,
+      hose,
+      24,
+      [
+        [s * 147, 37, 74],
+        [s * 144, 74, 86],
+        [s * 116, 143, 94],
+        [s * 111, 239, 108],
+        [s * 125, 326, 115],
+        [s * 132, 442, 107],
+      ],
+      12,
+    )
+    for (const y of [124, 134, 144, 237, 247])
+      t.cord(
+        0,
+        metal,
+        28,
+        [
+          [s * 115, y, y < 200 ? 95 : 108],
+          [s * 115, y + 6, y < 200 ? 95 : 108],
+        ],
+        12,
+      )
+    t.loft(
+      0,
+      graphite,
+      [
+        [3, 31, 19, 99, 95 * s],
+        [6, 41, 36, 99, 95 * s],
+        [84, 42, 33, 99, 95 * s],
+        [96, 36, 24, 99, 95 * s],
+      ],
+      { round: 0.39 },
+    )
+    t.loft(
+      0,
+      rib,
+      [
+        [59, 43, 37, 98, 95 * s],
+        [72, 43, 37, 98, 95 * s],
+      ],
+      { round: 0.35 },
+    )
+    t.loft(
+      bone + 3,
+      graphite,
+      [
+        [-585, 43, 45],
+        [-533, 54, 58],
+        [-449, 59, 67],
+        [-336, 51, 55],
+        [-249, 61, 65],
+        [-134, 64, 68],
+        [-54, 84, 88],
+        [4, 76, 82],
+        [43, 35, 45],
+      ],
+      { joint: upperArm, folds: 0.214 },
+    )
+    for (let j = 0; j < 7; j++) {
+      const y = -564 + j * 28
+      t.loft(
+        bone + 3,
+        j === 2 ? metal : rib,
+        [
+          [y, 46 + j, 55 + j],
+          [y + 3, 55 + j, 62 + j],
+          [y + 24, 56 + j, 63 + j],
+          [y + 27, 48 + j, 53 + j],
+        ],
+        { joint: upperArm },
+      )
+    }
+  }
+}
+
+// The open cases carry a jacket on a rigid stand. Reuse the actual
+// pattern at a coarser vertical spacing and pose the empty sleeves.
+export function displayJacket() {
   const t = new Tailor()
+  t.foldSpacing = 17
+  suit(t, true)
+  for (let i = 0; i < t.uvs2.length; i += 2) {
+    const bone = t.uvs2[i]
+    if (!bone) continue
+    const s = bone === sides[0].base + 3 ? -1 : 1
+    const j = 3 * (i / 2)
+    const a = 0.125 * s
+    for (const vec of [t.positions, t.normals]) {
+      const x = vec[j],
+        y = vec[j + 1]
+      vec[j] = x * Math.cos(a) - y * Math.sin(a)
+      vec[j + 1] = y * Math.cos(a) + x * Math.sin(a)
+    }
+    t.positions[j] += s * 0.201
+    t.positions[j + 1] += 0.456
+    t.positions[j + 2] += 0.028
+  }
+  return t
+}
+
+export function travelClothes(suited = false) {
+  const t = new Tailor()
+  if (suited) suit(t)
   for (const { base, sign } of sides) {
-    leggings(t, base, sign)
+    if (!suited) leggings(t, base, sign)
     boots(t, base + 2)
-    sleeves(t, base + 3, sign)
+    if (!suited) sleeves(t, base + 3, sign)
     gloves(t, base + 5, sign)
   }
   return t

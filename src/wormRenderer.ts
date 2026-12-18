@@ -1,3 +1,5 @@
+import { surgeSlice, section } from './surge.ts'
+import surgeShader from './shaders/surge.glsl?raw'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -5,7 +7,7 @@ import { Vector4, type Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
 import { clamp, mix } from './geography.ts'
 import type { Scene } from '@babylonjs/core/scene'
-import type { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
+import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { maxWorms, type Charge, type WormView } from './worm.ts'
 import encounters from './shaders/encounters.glsl?raw'
 import { Wake, wakeSamples, wakeInterval } from './wake.ts'
@@ -42,6 +44,9 @@ float densityAt(vec3 uvw){return textureLod(dustField,uvw,0.).r;}
 `)
 // WebGL 2 only permits constant indices for arrays of samplers. Keep the
 // call sites static while the six sets of per-head uniforms remain indexed.
+export const flow = surgeShader
+  .replaceAll('SECTION', section.toFixed(1))
+  .replaceAll('SLICES', maxWorms.toFixed(1))
 export const terrainLight = dustLight(`
 ${terrainWorms}
 ${dustFields.map((name) => 'uniform sampler3D ' + name + ';').join('\n')}
@@ -58,6 +63,18 @@ export function wormRenderer(
   drift: ShaderMaterial,
   terrain: Terrain,
 ) {
+  const slices = new Uint8Array(section * section * maxWorms * 4)
+  const beds = RawTexture.CreateRGBATexture(
+    slices,
+    section,
+    section * maxWorms,
+    scene,
+    false,
+    false,
+    Texture.BILINEAR_SAMPLINGMODE,
+  )
+  beds.wrapU = beds.wrapV = Texture.CLAMP_ADDRESSMODE
+  for (const mat of scenery) mat.setTexture('surgeBed', beds)
   function material(
     name: string,
     vertexSource: string,
@@ -81,10 +98,11 @@ export function wormRenderer(
           'sandstorm',
           'screenSize',
           'groundLevel',
+          'surgeSlot',
           'wakeTrail',
           ...wormUniforms,
         ],
-        samplers: ['grain', 'dustField'],
+        samplers: ['grain', 'dustField', 'surgeBed'],
         needAlphaBlending: transparent,
       },
     )
@@ -126,7 +144,8 @@ export function wormRenderer(
     return field
   }
   function createSlot() {
-    const body = material('sandworm', bodyVertex, bodyPixel)
+    const body = material('sandworm', bodyVertex, flow + bodyPixel)
+    body.setTexture('surgeBed', beds)
     const dust = material(
       'sand spray',
       sprayVertex
@@ -170,6 +189,7 @@ export function wormRenderer(
     }
     function update(next: WormView, offset: number) {
       view = next
+      body.setFloat('surgeSlot', offset / 12)
       const { x, y, z, dx, dz, age, lift, r, height, fade } = view
       maw.set(x, y, z, r).toArray(approaches, offset)
       course.set(dx, dz, age, lift).toArray(approaches, offset + 4)
@@ -237,11 +257,13 @@ export function wormRenderer(
         slots.set(charge, slot)
       }
       slot.update(view, i * 12)
+      surgeSlice(slices, i, view, terrain)
       if (!i) slot.bind(drift)
       materials.push(...slot.materials)
       for (const mat of scenery) mat.setTexture(dustFields[i], slot.field)
       i++
     }
+    if (i) beds.update(slices)
     if (!i) resetDrift()
     for (const mat of scenery) mat.setInt('wormCount', i).setArray4('approaches', approaches)
   }

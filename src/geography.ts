@@ -50,6 +50,12 @@ function basin(
     cos: Math.cos(angle),
     sin: Math.sin(angle),
     rich,
+    // The first wreck is always the courier. Elsewhere the pan location
+    // selects the abandoned site so its drifts match the wreckage.
+    yard:
+      x === 224
+        ? ('tower' as const)
+        : (['derelict', 'traps', 'tower'] as const)[Math.abs(cellSeed(402, x, z)) % 3],
     level: 5 + 12 * noise(x * 0.0027 + 41, z * 0.0027),
   }
 }
@@ -70,6 +76,9 @@ export function basinsIn(seed: number, cx: number, cz: number, reach: number, no
       const x = (i + 0.36 + 0.28 * dice()) * spacing,
         z = (j + 0.36 + 0.28 * dice()) * spacing
       if (Math.max(Math.abs(x), Math.abs(z)) < 1330) continue
+      // Reserve the city plateau. Keep the northern and southern
+      // concession strips open for their original landing fields.
+      if (Math.abs(x + 1940) < 922 && Math.abs(z - 255) < 541) continue
       sites.push(
         basin(x, z, 300 + 165 * dice(), 224 + 70 * dice(), Math.PI * dice(), dice() < 0.43, noise),
       )
@@ -97,10 +106,43 @@ export function flatAt(sites: Basin[], noise: Noise, x: number, z: number) {
   }
 }
 
+// Sand piled against buried ribs and the windward side of the machinery.
+// This is part of the collision surface as well as the rendered ground.
+function drifts(noise: Noise, x: number, z: number, site: Basin) {
+  if (site.rich || site.yard === 'tower') return 0
+  const a = x - site.x,
+    b = z - site.z
+  if (Math.abs(a) > 146 || Math.abs(b) > 146) return 0
+  const u = site.cos * a + site.sin * b,
+    v = site.cos * b - site.sin * a
+  const pile = (cx: number, cz: number, length: number, width: number) => {
+    const q = Math.max(0, 1 - ((u - cx) / length) ** 2 - ((v - cz) / width) ** 2)
+    return q * q
+  }
+  const ripple = 1 + 0.18 * noise(x * 0.1, z * 0.1)
+  if (site.yard === 'traps')
+    return (
+      ripple *
+      (2.8 * pile(-50, 17, 31, 17) +
+        3.7 * pile(-36, 61, 45, 19) +
+        2.2 * pile(25, 69, 30, 18) +
+        1.8 * pile(87, 3, 22, 14))
+    )
+  return (
+    ripple *
+    (2.82 * pile(-73, 13, 24, 21) +
+      2.6 * pile(-36, 10, 29, 15) +
+      3.9 * pile(11, 54, 50, 22) +
+      3.2 * pile(83, 37, 21, 46) +
+      1.7 * pile(-14, 10, 17, 13))
+  )
+}
+
 export function floorHeight(noise: Noise, x: number, z: number, site: Basin) {
   // Low swells, a shallow crossfall and a few centimetres of wind scour.
   return (
     site.level +
+    drifts(noise, x, z, site) +
     0.005 * (x - site.x) +
     0.72 * noise(x * 0.012, z * 0.012) +
     0.14 * noise(x * 0.032, z * 0.032) +

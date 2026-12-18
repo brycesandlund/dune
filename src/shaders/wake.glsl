@@ -7,6 +7,47 @@ float mound(float d){
   float a=max(0.,1.-d*d);
   return a*a;
 }
+// Scour remaining after a breach. The slope is the analytic derivative
+// of the cross section in scour.ts. Newly deposited sand has no wind comb.
+uniform int cutCount;
+uniform vec4 cuts[CUT_VECTORS];
+varying vec2 disturbedBed;
+float moundSlope(float x){
+  return -4.*x*max(0.,1.-x*x);
+}
+vec2 settle(inout vec3 p,inout vec3 n){
+  vec3 ditch=vec3(0.),bank=vec3(0.);
+  float loose=0.,deposit=0.;
+  for(int i=0;i<cutCount;i++){
+    vec4 a=cuts[2*i], b=cuts[2*i+1];
+    vec2 uv=(p.xz-a.xy)*a.z;
+    vec2 side=vec2(-b.y,b.x);
+    float along=dot(uv,b.xy);
+    float tip=along-clamp(along,0.,a.w);
+    float across=dot(uv,side);
+    if(max(abs(across),abs(tip))>1.75)continue;
+    vec2 phase=vec2(2.46,6.14)*along;
+    across+=dot(sin(phase),vec2(.072,.026));
+    float d=length(vec2(across,tip));
+    vec2 grad=(side+dot(cos(phase),vec2(.17712,.15964))*b.xy)*across+b.xy*tip;
+    grad*=a.z/max(.0001,d);
+    vec3 v=(vec3(d)-vec3(1.07,1.46,0.))*vec3(2.5,6.,.94);
+    float h=.564*mound(v.x)+.077*mound(v.y)-mound(v.z);
+    float s=1.41*moundSlope(v.x)+.462*moundSlope(v.y)-.94*moundSlope(v.z);
+    vec3 profile=vec3(h,grad*s)*b.z;
+    if(profile.x<ditch.x)ditch=profile;
+    if(profile.x>bank.x)bank=profile;
+    loose=max(loose,(1.-smoothstep(.87,1.61,d))*b.w);
+    deposit+=h*b.w;
+  }
+  if(loose<=.0)return vec2(0.);
+  float mask=(1.-smoothstep(.0,.12,texture2D(lightMap,(p.xz-center)/grid.x+.5).b))
+              *smoothstep(40.,230.,horizonMargin);
+  vec3 section=(ditch+bank)*mask;
+  p.y+=section.x;
+  n.xz-=n.y*section.yz;
+  return vec2(loose,clamp(deposit,-1.,1.))*mask;
+}
 float heave(vec2 q, float t){
   float surf=course.w, aft=max(-q.y,0.);
   float side=abs(q.x+.13*sin(1.85*q.y+t)*min(1.,aft));
@@ -28,6 +69,15 @@ float heave(vec2 q, float t){
   float edge=side-1.23-.4*aft;
   surge+=surf*mound(edge*1.32)*mound((q.y+.76)*.51)*
          (.049+.03*sin(edge*17.-t*3.6+1.2*pulse));
+  // The pressure ridge sheds a pair of outward-running slips. Leave a
+  // shallow trough along the path when the two raised banks separate.
+  float spill=mound((side-1.32-.34*aft)*1.41)*mound((q.y+.95)*.44);
+  float trough=mound(side*1.24)*mound((q.y+2.34)*.52);
+  surge+=(.052+.079*surf)*spill-.094*trough;
+  float tongue=side-.39*aft-.54-.12*sin(q.y*4.1-t*1.8);
+  float fan=mound(tongue*.83)*mound((q.y+.85)*.39);
+  float comb=sin(21.*tongue-3.95*t+1.47*pulse);
+  surge+=fan*(.038+.023*comb+.017*sin(42.*tongue-t*8.1+comb));
   // Include the slide towards the lip in the surface normals as well.
   float slip=.19*surf*mound(q.x*1.04)*mound(q.y*1.25);
   return surge*(1.+.10*sin(q.x*7.+t*2.+q.y*4.)+.047*sin(q.x*13.-q.y*8.-t*5.))-slip;
@@ -59,6 +109,12 @@ void addWave(vec3 p,inout vec3 n,inout float span,inout float heaves,inout vec3 
   // travels through the sand, leaving the large dune profile in place.
   vec3 clods=texture2D(grain,(p.xz*.26+vec2(.36*t,.18*t))/512.).rgb-.5;
   vec2 warped=q+.048*clods.rg;
+  if(!vertical){
+    vec2 runner=vec2(abs(q.x)-.48*t,q.y+.55*t);
+    vec3 shear=textureLod(grain,(runner*7.2+clods.xy*.36+.5)/512.,0.).rgb-.5;
+    warped+=.091*shear.rg;
+    clods.b+=shear.b*1.24;
+  }
   vec2 e=vec2(.015,0.);
   float h=vertical?collapse(warped,t):heave(warped,t);
   vec2 gradient=vertical?vec2(collapse(warped+e,t),collapse(warped+e.yx,t))-h:

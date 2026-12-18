@@ -248,7 +248,7 @@ test('anonymous saves preserve the same attack, reject broken state and retire e
   assert.deepEqual(worm.state, loaded.state)
   assert.ok(worm.caught && loaded.caught)
   assert.ok(save({ ...progress, seq: 2, swallowed: true }))
-  assert.equal(save().water, 1)
+  assert.equal(save().water, run.water)
   assert.ok(save().swallowed)
   assert.equal(save({ ...progress, seq: 3 }), null)
   const fresh = save({ id: run.id, restart: true })
@@ -407,9 +407,11 @@ test('a giant beyond the terrain window survives a checkpoint and accelerates in
 })
 
 test('leaving quietly before the final charge avoids even the fastest preview', () => {
-  const { worm, p } = setup(7109, 'colossus')
+  const { worm, w, p } = setup(7109, 'colossus')
+  // Walk across the incoming track, regardless of the preview's compass heading.
   for (let i = 0; i < 80 * 30 && worm.state.charges.length; i++) {
-    p.z += 1.55 / 30
+    p.x -= (w.dz * 1.55) / 30
+    p.z += (w.dx * 1.55) / 30
     worm.advance(1 / 30, ground, p, 1.55)
   }
   assert.ok(!worm.caught && !worm.state.charges.length)
@@ -876,4 +878,24 @@ test('returning to the ground before the thumper strike restores the risk of bei
   p.free = false
   for (let i = 0; i < 30 * 20 && !worm.caught; i++) worm.advance(0.05, ground, p, 0)
   assert.ok(worm.caught)
+})
+
+test('the field visit routes reach the player on the streamed landscape, including beyond the capital', () => {
+  const windows = new Map()
+  for (const [name, encounter] of Object.entries(encounters)) {
+    const p = { ...person(), ...encounter.start }
+    const cx = 160 * Math.round(p.x / 160)
+    const cz = 160 * Math.round(p.z / 160)
+    const key = cx + ':' + cz
+    if (!windows.has(key)) windows.set(key, new Terrain(7109, undefined, cx, cz))
+    const map = windows.get(key)
+    const worm = new Worm(map.seed)
+    assert.ok(worm.summon(map, p, name))
+    const head = worm.state.charges[0]
+    for (let tick = 0; tick < 30 * (encounter.seconds + 5) && !worm.caught; tick++) {
+      worm.advance(1 / 30, map, p, 0)
+      assert.equal(head.dive, 0, name + ' hit solid ground at ' + Math.round(head.remaining) + ' m')
+    }
+    assert.ok(worm.caught, name)
+  }
 })

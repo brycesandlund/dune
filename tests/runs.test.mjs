@@ -24,10 +24,25 @@ test('one anonymous session cannot rewind, duplicate supplies or revive a retire
   assert.equal(save({ ...near, seq: 4 }), null)
   const next = save({ id: run.id, restart: true })
   assert.notEqual(next.id, run.id)
-  assert.equal(next.water, 1)
+  assert.equal(next.water, run.water)
   assert.deepEqual(next.found, [])
   assert.equal(save({ ...progress, seq: 5 }), null)
   assert.deepEqual(save(), next)
+})
+
+test('a fresh run can use the full first ration and must find another for more', (t) => {
+  const store = runStore(':memory:')
+  t.after(() => store.close())
+  const run = store.update('ridge')
+  assert.equal(run.water, 2 / 3)
+  const atFlag = { ...run, seq: 1, ...station(run.seed, 0, 0), time: run.time + 16 }
+  const water = run.water + reserve
+  assert.ok(water < 1)
+  assert.equal(store.update('ridge', { ...atFlag, water }), null)
+  const pickup = store.update('ridge', { ...atFlag, water, found: ['0,0'] })
+  assert.equal(pickup.water, water)
+  assert.equal(store.update('ridge', { ...pickup, seq: 2, water: 1 }), null)
+  assert.equal(store.update('ridge').water, water)
 })
 
 test('checkpoints validate gear and motion for every active worm before accepting the group', (t) => {

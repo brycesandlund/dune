@@ -4,50 +4,20 @@ varying float horizonMargin;
 uniform sampler2D lightMap;
 uniform vec3 stationPoint;
 uniform vec3 beacon;
-// The crest cuts the directional beam, and occludes diffuse sky at its base.
-vec2 wormShade(vec3 p){
-  if(eruption.y<=0.)return vec2(1.);
-  vec3 v=(maw.xyz-p)/maw.w;
-  if(eruption.z>.5){
-    float sink=(1.-smoothstep(.9,1.37,length(v.xz)))*course.w;
-    return vec2(1.-.83*sink,1.-.56*sink);
+uniform vec4 contacts[12];
+// A small diffuse occlusion stays under each person, even when the roof
+// or a tall wall cuts off the direct shadows.
+float underfoot(vec3 p){
+  float coverage=0.;
+  for(int i=0;i<12;i++){
+    vec4 foot=contacts[i];
+    if(foot.w<=0.)break;
+    vec3 q=foot.xyz-p;
+    q.y*=1.9;
+    float r=dot(q,q);
+    coverage=max(coverage,foot.w*(.17*(1.-smoothstep(.0,.83,r))+.39*(1.-smoothstep(.0,.1,r))));
   }
-  float penumbra=dustShade(p);
-  if(course.w<=0.)return vec2(1.-.69*penumbra,1.-.13*penumbra);
-  vec3 tail=v-vec3(course.x,.36,course.y)*1.57;
-  vec3 a=v-sun*dot(v,sun);
-  vec3 b=tail-sun*dot(tail,sun);
-  float k=sat(-dot(a,b-a)/max(.001,dot(b-a,b-a)));
-  float gap=length(mix(a,b,k));
-  float depth=dot(mix(v,tail,k),sun);
-  float shadeFactor=(1.-smoothstep(.94,1.08+.014*max(0.,depth),gap))*smoothstep(-.38,.52,depth);
-  float occlusion=1.-smoothstep(.86,1.78,length(v.xz+.45*course.xy));
-  float amount=course.w*eruption.y;
-  return vec2((1.-shadeFactor*amount)*(1.-.69*penumbra),(1.-occlusion*amount*.69)*(1.-.13*penumbra));
-}
-// Each plume intercepts the light independently. Use the closest active
-// head in units of its radius for the fine flow texture on the shared bed.
-vec2 combinedShade(vec3 p){
-  maw=vec4(0.,0.,0.,1.);
-  course=eruption=vec4(0.);
-  wormSlot=0;
-  vec2 light=vec2(1.);
-  float best=1.e20;
-  int closest=0;
-  for(int i=0;i<wormCount;i++){
-    loadWorm(i);
-    vec2 q=(p.xz-maw.xz)/maw.w;
-    float d2=dot(q,q);
-    if(d2>100. && course.w<=0.)continue;
-    float score=d2/max(.001,eruption.y);
-    if(score<best){
-      closest=i;
-      best=score;
-    }
-    light*=wormShade(p);
-  }
-  if(wormCount>1)loadWorm(closest);
-  return light;
+  return coverage;
 }
 // Project the pole and survey case in the dominant light's tangent plane.
 float postShade(vec3 p){
@@ -67,49 +37,10 @@ float postShade(vec3 p){
 #ifdef PRINTS
 varying vec4 impression;
 #endif
-// Use an explicit footprint so rock-only texture reads can be skipped on
-// pure sand without taking screen derivatives in a divergent branch.
-float rockNoise(vec2 p, float texels){
-  return textureLod(grain,(p+.5)/512.,log2(max(1.,texels))).r;
-}
-// Blend three world-space projections to keep the grain scale consistent
-// on horizontal ledges and vertical walls. Filter each octave separately.
-vec4 stoneNoise(vec3 q, vec3 weights, float texels){
-  float lod=log2(max(1.,texels));
-  return textureLod(grain,(q.zy+.5)/512.,lod)*weights.x
-        +textureLod(grain,(q.xz+.5)/512.,lod)*weights.y
-        +textureLod(grain,(q.xy+.5)/512.,lod)*weights.z;
-}
-vec3 sandstone(vec3 n,float span,float dist,float shadow){
-  vec3 w=n*n;
-  w*=w;
-  w/=dot(w,vec3(1.));
-  vec4 mass=stoneNoise(point*vec3(.48,1.4,.48),w,span);
-  vec3 q=point+(.23*(mass.gbr-.5));
-  vec4 layers=stoneNoise(q*vec3(1.5,5.7,1.5),w,span*4.);
-  float level=point.y*.83+point.x*.05+rockNoise(point.xz*.046,.046*span)*2.4;
-  float bedding=rockNoise(vec2(level*.46,2.),.46*span);
-  float seam=rockNoise(vec2(level*6.+layers.r*.5,mass.g),span*5.);
-  float tone=.34+.29*bedding+.42*mass.r+.25*layers.r+.14*seam;
-  // Short-range fracture edges, pits and mineral grit. The smooth terrain
-  // normal keeps the triangle diagonal out of the lighting.
-  vec3 normal=n;
-  if(dist<52.){
-    float close=1.-smoothstep(14.,52.,dist);
-    vec4 flakes=stoneNoise(q*vec3(13.,23.,13.),w,span*20.);
-    vec4 grit=stoneNoise(point*113.,w,span*113.);
-    vec4 pores=stoneNoise(point*428.,w,span*428.);
-    float pits=smoothstep(.65,.91,flakes.a*.58+grit.r*.42);
-    float fissure=1.-smoothstep(.0,.055,abs(seam-.31+.14*(flakes.r-.5)));
-    tone+=close*(.24*(flakes.r-.5)+.21*(grit.b-.5)+.16*(pores.g-.5)-.23*pits-.12*fissure);
-    vec3 relief=.29*(flakes.gba-.5)+.18*(grit.rgb-.5)+.13*(pores.rgb-.5);
-    normal=normalize(n+close*relief);
-  }
-  float lit=sat(dot(sun,normal))*shadow;
-  vec3 sky=vec3(.43,.48,.55)*nightSkyFill(normal);
-  return (vec3(.162,.087,.09)+sky+vec3(.81,.50,.31)*lit)*tone;
-}
 void main(){
+  // The distant grid continues the actual ridge instead of painting
+  // a patch of sky over its near edge. Keep grounded worm crests intact.
+  if(horizonMargin<0. && upheaval.x<.001)discard;
   vec3 rd=normalize(point-eye);
   float dist=length(point-eye);
   vec2 p=point.xz;
@@ -118,6 +49,7 @@ void main(){
   float shadow=visibility(p), rock=field.b;
   // Steep cliff edges can cross the interpolated sand/stone mask.
   rock=max(rock,(1.-smoothstep(.38,.64,n.y))*(1.-upheaval.x));
+  if(shadow*skyLight.z>.001)shadow*=1.-castAt(point,n);
   vec2 shade=combinedShade(point);
   shadow*=shade.x*skyLight.z*(1.-silhouette(point))*(1.-postShade(point-stationPoint));
   vec3 localBeacon=point-beacon;
@@ -176,10 +108,18 @@ void main(){
       float fold=skyNoise(stream*vec2(.16,.31));
       float split=skyNoise(stream*vec2(.42,1.64)+fold*1.6);
       float churn=(.58*fold+.42*split-.47)*(1.-smoothstep(75.,240.,dist));
-      sift*=1.+.76*churn+.2*(grit-.5);
+      // Streamers shear across the folds, then race down the flanks.
+      float age=course.z*sqrt(24./radius);
+      vec2 moving=vec2(abs(side)-.34*max(0.,-front),front)/radius;
+      vec3 foldAir=eddies(moving*6.2-age*vec2(2.4,-1.78));
+      vec2 path=moving*vec2(3.8,18.)+foldAir.rg*1.4+vec2(-1.87,.86)*age;
+      vec3 rolling=eddies(path+vec2(.008*side,.067*point.y));
+      float streak=skyNoise(path*vec2(2.4,5.1)+rolling.rb*1.8);
+      float scud=.5*rolling.g+.29*foldAir.b+.21*streak-.5;
+      sift*=.91+.65*churn+.18*(grit-.5)+.68*scud;
       sift+=vec3(.13,.095,.064)*spray;
     }
-    sand=mix(sand,sift,upheaval.x*(eruption.z>.5?.48:.74));
+    sand=mix(sand,sift,upheaval.x*(eruption.z>.5?.48:.92));
   }
   // Cover the collapsing inner face with falling sand. Project the
   // stream along gravity so the bed texture never stretches down it.
@@ -204,7 +144,7 @@ void main(){
   vec3 dx=dFdx(point), dy=dFdy(point);
   if(rock>.18){
     float span=max(length(dx),length(dy));
-    vec3 stone=sandstone(n,span,dist,shadow);
+    vec3 stone=paving(sandstone(n,span,dist,shadow),span,shadow);
     col=mix(sand,stone,smoothstep(.18,.94,rock));
   }
   col*=mix(shade.y,1.,upheaval.x*.32*(1.-eruption.z))*(1.-.48*field.g);
@@ -237,19 +177,31 @@ void main(){
   col=mix(col,vec3(1.,.72,.43),dust*sandWind*driftAmount);
   // Thinner dust above the basin keeps the lit and shadowed sides of
   // distant cliffs distinct. Keep the stronger haze in low, grazing light.
-  float optical=dist*(.00132+.00041*wind)*exp(-max(0.,point.y)*.005);
+  float optical=dist*(.00132+.00041*wind)*exp(-max(0.,point.y)*.00245);
   optical*=1.-.33*day;
   vec3 haze=air(rd);
-  col=mix(haze,surfaceLight(col),exp(-optical));
-  // Fade to the same sky gradient and cloud layer as the background.
-  // A constant horizon colour leaves bright cutouts above the skyline.
-  float edge=1.-smoothstep(0.,135.,horizonMargin);
-  if(edge>0.){
-    float y=max(0.,rd.y);
-    float d=distance(rd,solar);
-    vec3 sky=skyGradient(haze,y,day,horizonWeight(y,day),d);
-    col=mix(col,(sky+skyVeil(rd,y,d))*distantDustShade(rd),edge);
+  vec3 exposed=streetlight(surfaceLight(col),vec3(.591,.449,.32),n);
+  if(hall.w!=0.){
+    float span=max(length(dx),length(dy));
+    vec3 floorCoat=vec3(.38,.276,.166)*(.84+.3*rockNoise(point.xz*.78,span));
+    vec2 p=(point.xz-hall.xz)*sign(hall.w);
+    vec2 slab=p/vec2(1.83,1.23);
+    slab.x+=.5*mod(floor(slab.y),2.);
+    vec2 channel=.5-abs(fract(slab)-.5);
+    float damage=rockNoise(p*36.,span*36.);
+    float indent=1.-smoothstep(.0,.012+.135*span,min(channel.x,channel.y)*(.66+.64*damage));
+    float joint=1.-smoothstep(.27,.71,span);
+    float stone=skyNoise(floor(slab));
+    float swept=(1.-smoothstep(1.,6.,abs(p.x)))*smoothstep(-99.,-61.,p.y);
+    float depth=.26*indent+.156*(stone-.5);
+    floorCoat*=1.-joint*depth*(.25+.75*swept)+.229*(damage-.5);
+    float tracks=1.-smoothstep(.03,.081+span,abs(abs(p.x)-4.37));
+    floorCoat=mix(floorCoat,vec3(.24,.151,.107),tracks*joint*smoothstep(-56.,-21.,p.y));
+    floorCoat+=sandstone(n,span,dist,.0)*.38;
+    exposed=insideLight(exposed,floorCoat,n);
   }
+  if(contacts[0].w>.0 && dist<58.) exposed*=1.-underfoot(point);
+  col=mix(haze,exposed,exp(-optical*(1.-underCover*.954)));
   // Light falls off sharply down the throat, including any displaced
   // sand still falling across the back wall.
   if(upheaval.z>.0 && course.w>.0 && eruption.y>.0){
@@ -264,5 +216,5 @@ void main(){
     float inside=-dot(point.xz-maw.xz,course.xy)/maw.w;
     col*=1.-.998*throatMask(point)*smoothstep(.1,1.08,inside);
   }
-  gl_FragColor=vec4(finishAt(col,mix(dist,3400.,edge)),1.);
+  gl_FragColor=vec4(finishAt(sandFlow(col,rd,dist),dist),1.);
 }

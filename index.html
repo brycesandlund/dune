@@ -90,6 +90,44 @@
       </svg>
     </div>
     <button id="collect" hidden></button>
+    <aside id="field" hidden aria-label="Field notes">
+      <header>
+        <svg viewBox="0 0 32 32"><path d="M4 23 16 4l12 19-12 6zM4 23l12-4 12 4M16 4v15" /></svg>Field
+        notes <button aria-label="Close field notes">×</button>
+      </header>
+      <div id="notes"></div>
+    </aside>
+    <aside id="reserve" hidden aria-label="Family reserve">
+      <header>Family reserve <button id="cancel" aria-label="Close">×</button></header>
+      <div id="destinations"></div>
+      <p id="seals"></p>
+      <button id="unseal" hidden>Confirm strike</button>
+    </aside>
+    <div id="relay" class="mono"></div>
+    <form id="talk" hidden autocomplete="off" aria-label="Conversation">
+      <header>
+        <span id="speaker"></span
+        ><button id="endTalk" type="button" aria-label="End conversation">×</button>
+      </header>
+      <div id="exchange" role="log" aria-live="polite"></div>
+      <label
+        ><input
+          id="words"
+          maxlength="245"
+          placeholder="Speak…"
+          autocomplete="off"
+          aria-label="Say something" />
+        <button type="submit" aria-label="Speak">
+          <svg viewBox="0 0 24 24"><path d="M2 12h20m-8-8 8 8-8 8" /></svg></button
+      ></label>
+    </form>
+    <div id="hitShade" hidden></div>
+    <div id="rifle" hidden></div>
+    <div id="dot" hidden></div>
+    <div id="armed" hidden></div>
+    <div id="tilt" hidden><i></i></div>
+    <div id="defence" hidden></div>
+    <div id="mount" hidden></div>
     <div id="scope" aria-label="Field scope" hidden>
       <div id="glass" aria-hidden="true"></div>
       <span id="magnification" class="mono"></span>
@@ -137,6 +175,13 @@
       </div>
       <main>
         <div id="paused" class="mono" hidden>Paused</div>
+        <div class="debug" id="visitBar" hidden>
+          <button id="visit" aria-haspopup="dialog" aria-controls="visitList">
+            <svg viewBox="0 0 24 24"><path d="m2 5 7-3 6 3 7-3v17l-7 3-6-3-7 3ZM9 2v17M15 5v17" /></svg>
+            Field visits
+          </button>
+          <span class="mono" id="here"></span>
+        </div>
         <nav>
           <button class="enter" id="enter">
             <span>Enter desert</span><svg viewBox="0 0 32 16"><path d="M0 8h30m-7-7 7 7-7 7" /></svg>
@@ -179,6 +224,29 @@
         >Headphones recommended
       </div>
     </div>
+    <dialog id="visitList" aria-labelledby="visitTitle">
+      <div class="bar">
+        <h2 id="visitTitle">Field visits</h2>
+        <button class="icon" id="leaveVisits" aria-label="Close field visits">
+          <svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5" /></svg>
+        </button>
+      </div>
+      <p>Choose a starting view. Each visit opens a fresh test world and leaves your saved run alone.</p>
+      <div id="visitListGrid"></div>
+      <div id="visitOptions">
+        <label
+          >Start with
+          <select id="loadout">
+            <option value="">Basic clothing</option>
+            <option value="gear">All equipment</option>
+            <option value="1">Equipment and skills</option>
+          </select></label
+        >
+        <button class="link" id="leaveTest">
+          Return to saved run <span aria-hidden="true">→</span>
+        </button>
+      </div>
+    </dialog>
     <dialog id="panel">
       <div class="bar">
         <h2 id="panelTitle"></h2>
@@ -261,8 +329,30 @@
           <dd>Space</dd>
           <dt>Crouch</dt>
           <dd>C</dd>
-          <dt>Recover supplies</dt>
+          <dt>Recover / talk / use</dt>
           <dd>E</dd>
+          <dt>Field notes</dt>
+          <dd>Tab</dd>
+          <dt>Talk / Voice command</dt>
+          <dd>Enter</dd>
+          <dt>Sandwalk after training</dt>
+          <dd>Hold C</dd>
+          <dt>Draw / holster</dt>
+          <dd>1 – 6 / 0</dd>
+          <dt>Strike / rifle scope</dt>
+          <dd>Left / right click</dd>
+          <dt>Board / leave on ground</dt>
+          <dd>E</dd>
+          <dt>Lift / descend</dt>
+          <dd>Space / C</dd>
+          <dt>Flight weapons</dt>
+          <dd>3 / 6</dd>
+          <dt>Mount after training</dt>
+          <dd>Jump then E</dd>
+          <dt>Balance / dismount</dt>
+          <dd>A D / E</dd>
+          <dt>Shield belt</dt>
+          <dd>H</dd>
           <dt>Raise / lower scope</dt>
           <dd>Q</dd>
           <dt>Zoom (2×, 4×, 8×)</dt>
@@ -271,6 +361,8 @@
           <dd>T</dd>
           <dt>Plant on deep sand</dt>
           <dd>Enter</dd>
+          <dt class="debug">Game speed</dt>
+          <dd class="debug">− / +</dd>
           <dt class="debug">Send a sandstorm</dt>
           <dd class="debug">G</dd>
           <dt class="debug">Call a worm on deep sand</dt>

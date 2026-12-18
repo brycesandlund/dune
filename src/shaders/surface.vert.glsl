@@ -39,6 +39,9 @@ void main(){
   point=position;
   slope=normal;
 #endif
+  vec2 offset=abs(point.xz-eye.xz);
+  horizonMargin=min(HORIZON-max(offset.x,offset.y),CORNER_HORIZON-length(offset));
+  disturbedBed=settle(point,slope);
   float dent=0.;
 #ifdef PRINTS
   float wear=(trailTime-color.z)/EXPOSURE_LIFE;
@@ -69,14 +72,12 @@ void main(){
     windShape.y=mix(side.phase-r.phase,side.second-r.second,r.blend)*detail/.018;
     vec2 bed=texture2D(lightMap,(point.xz-center)/grid.x+.5).ba;
     float coverage=(1.-smoothstep(.02,.48,bed.x))*(1.-flattening(dent))*(1.-.84*drumSand(bed.y));
-    point.y+=amplitude*profile(crests(r))*r.density*coverage*detail;
+    vec4 rut=ruts(point.xz,disturbedBed.x);
+    float comb=(1.-.9*disturbedBed.x)*(1.-min(.92,rut.z));
+    point.y+=(rut.x+comb*amplitude*profile(crests(r))*r.density*coverage)*detail;
   }
 #endif
-  // Use the same rounded streaming boundary for relief and shading.
-  // Points outside it still write depth, even when shaded as sky.
-  vec2 offset=abs(point.xz-eye.xz);
-  horizonMargin=min(HORIZON-max(offset.x,offset.y),CORNER_HORIZON-length(offset));
-  bool nearWave=disturb(point,slope);
+  bool nearWave=disturb(point,slope) || disturbedBed.x>0.;
 #ifdef INSTANCES
   // A subdivided ripple edge borders a single straight edge on the
   // coarse mesh. The nonlinear bow wave would pull the two apart.
@@ -89,6 +90,7 @@ void main(){
       if(position[i]<=.00001)continue;
       vec3 corner=i==0?world0.xyz:(i==1?world1.xyz:world2.xyz);
       vec3 dummy=vec3(0.,1.,0.);
+      settle(corner,dummy);
       disturb(corner,dummy);
       edgeHeight+=position[i]*corner.y;
     }

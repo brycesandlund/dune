@@ -72,5 +72,5 @@ void main(){
   col*=distantDustShade(rd);
   float disc=(1.-smoothstep(.031,.033,d))*smoothstep(-pixel,pixel,rd.y);
   col=mix(col,vec3(2.,1.9,1.6),disc);
-  gl_FragColor=vec4(finishAt(col,3400.),1.);
+  gl_FragColor=vec4(finishAt(sandFlow(col,rd,3400.),3400.),1.);
 }

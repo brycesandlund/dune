@@ -1,3 +1,5 @@
+import { validAirframe } from './src/flight.ts'
+import { newJourney, verifyJourney } from './src/journey.ts'
 import { openRidge } from './src/terrain.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, randomInt } from 'node:crypto'
@@ -20,7 +22,8 @@ const fresh = () => ({
   seq: 0,
   calendar: randomInt(353),
   time: START,
-  water: 1,
+  // Leave room for the full first ration at the flag on the ridge.
+  water: 2 / 3,
   x: -1,
   z: 101,
   yaw: 0.04,
@@ -43,15 +46,24 @@ export function runStore(path) {
     if (change) {
       if (!row || change.id !== run.id) return null
       if (change.restart) {
-        if (run.water !== 0 && !run.swallowed) return null
+        if (run.water !== 0 && !run.swallowed && !run.journey?.defeat) return null
         run = fresh()
       } else {
-        const { seq, x, z, yaw, pitch, time, water, found, visits = [] } = change
+        const { seq, x, z, yaw, pitch, time, water, found, visits = [], receipt } = change
+        // A successful write may have lost its reply. Only re-acknowledge
+        // its receipt, never reapply the delta or revive a retired run.
+        if (receipt !== undefined) {
+          if (typeof receipt !== 'string' || !/^[a-f0-9]{32}$/.test(receipt)) return null
+          if (seq === run.seq && run.receipt === receipt) return run
+          if (seq !== run.seq + 1) return null
+          run.receipt = receipt
+        }
         if (
           !Number.isSafeInteger(seq) ||
           seq <= run.seq ||
           run.water === 0 ||
           run.swallowed ||
+          run.journey?.defeat ||
           (change.worm !== undefined && !validWorm(change.worm, equipment(run.found).thumper)) ||
           (change.swallowed !== undefined && typeof change.swallowed !== 'boolean') ||
           ![x, z, yaw, pitch, time, water].every(Number.isFinite) ||
@@ -84,13 +96,28 @@ export function runStore(path) {
             return null
           if (!site.item) extra = reserve
         }
-        if (water > run.water + extra) return null
+        const mount = (w) => w?.charges?.find?.((c) => c.hooks)?.radius ?? 0
+        const radius = Math.max(mount(run.worm), mount(change.worm))
+        const transit = !!radius || run.journey?.flight?.piloted || change.journey?.flight?.piloted
+        if (run.journey && !change.journey) return null
+        if (change.journey === null) return null
+        if (change.journey !== undefined) {
+          if (!validAirframe(run.journey?.flight, change.journey?.flight, { x, z }, time - run.time))
+            return null
+          const credit = verifyJourney(run.journey ?? newJourney(), change.journey, run.seed, { x, z })
+          if (credit === null) return null
+          run.journey = change.journey
+          extra += credit
+        }
+        if (mount(change.worm) && (!run.journey?.marks.includes('ride') || run.journey.flight?.piloted))
+          return null
+        if (water > run.water + extra + 1e-10) return null
         // Overlapping keepalive requests may repeat unacknowledged cells.
         if (visits.length) {
           const known = new Set(run.explored)
           for (const key of visits) {
             if (known.has(key)) continue
-            if (!validVisit(key, x, z, time - run.time)) return null
+            if (!validVisit(key, x, z, time - run.time, transit, radius)) return null
             known.add(key)
           }
           run.explored = [...known]
@@ -125,7 +152,7 @@ export function api(store) {
         let raw = ''
         for await (const part of req) {
           raw += part
-          if (raw.length > 16384) return fail(413)
+          if (raw.length > 32768) return fail(413)
         }
         change = JSON.parse(raw)
         if (!change || typeof change !== 'object') return fail(400)
@@ -142,7 +169,9 @@ export function api(store) {
             (req.socket.encrypted ? '; Secure' : ''),
         )
       // A checkpoint acknowledges the delta. Only a load needs the whole map.
-      res.end(JSON.stringify(change && !change.restart ? { seq: state.seq } : state))
+      // The receipt is only needed by the writer on retry.
+      const { receipt: _, ...visible } = state
+      res.end(JSON.stringify(change && !change.restart ? { seq: state.seq } : visible))
     } catch (error) {
       if (error instanceof SyntaxError) return fail(400)
       console.error(error)

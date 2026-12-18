@@ -62,7 +62,7 @@ test('free camera crosses the former map boundary and returns to the surface', (
   p.toggleFlight()
   travel(p, ['KeyW', 'ShiftLeft', 'Space'], 20, 60, () => assert.fail('footsteps during flight'))
   assert.ok(p.z > 960)
-  assert.ok(p.y <= 210)
+  assert.ok(p.y > 600 && p.y <= 1250)
   p.toggleFlight()
   assert.equal(p.y, ground.sample(p.x, p.z))
   p.look(0, 1e6, 1)

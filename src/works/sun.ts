@@ -1,0 +1,122 @@
+import { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture'
+import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { Color4 } from '@babylonjs/core/Maths/math.color'
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
+import { Camera } from '@babylonjs/core/Cameras/camera'
+import type { Scene } from '@babylonjs/core/scene'
+import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+
+export const castUniforms = ['localLight', 'wideLight']
+export const castMaps = ['localDepth', 'wideDepth']
+
+// Light-space depth is stored in two 8-bit channels. This works on the
+// WebGL path without requiring floating-point render-target extensions.
+const vertexSource = `
+precision highp float;
+attribute vec3 position;
+uniform mat4 world;
+uniform mat4 beam;
+varying float depth;
+void main(){
+  vec3 clip=(beam*world*vec4(position,1.)).xyz;
+  depth=clip.z;
+  gl_Position=vec4(clip.xy*2.-1.,depth,1.);
+}`
+const fragmentSource = `
+precision highp float;
+varying float depth;
+void main(){
+  float v=clamp(depth,0.,1.)*255.;
+  gl_FragColor=vec4(floor(v)/255.,fract(v),0.,1.);
+}`
+
+// The terrain worker handles mountains. Only dynamic props and buildings
+// enter these two passes. Snap both projections to whole texels in light
+// space to stop the shading from swimming as the player walks.
+export function castShadows(scene: Scene, receivers: ShaderMaterial[]) {
+  function cascade(i: number, width: number, res: number) {
+    const depth = new RenderTargetTexture(castMaps[i], res, scene, {
+      generateMipMaps: false,
+      generateDepthBuffer: true,
+      samplingMode: Texture.NEAREST_SAMPLINGMODE,
+    })
+    depth.clearColor = new Color4(1, 1, 1, 1)
+    depth.wrapU = depth.wrapV = Texture.CLAMP_ADDRESSMODE
+    depth.renderList = []
+    depth.ignoreCameraViewport = true
+    const lens = new FreeCamera(castMaps[i], Vector3.Zero(), scene)
+    lens.mode = Camera.ORTHOGRAPHIC_CAMERA
+    lens.orthoLeft = lens.orthoBottom = -width * 0.5
+    lens.orthoRight = lens.orthoTop = width * 0.5
+    lens.minZ = 0.1
+    lens.maxZ = 2400
+    depth.activeCamera = lens
+    scene.customRenderTargets.push(depth)
+    const caster = new ShaderMaterial(
+      'cast ' + i,
+      scene,
+      { vertexSource, fragmentSource },
+      { attributes: ['position'], uniforms: ['world', 'beam'] },
+    )
+    caster.backFaceCulling = false
+    const beam = new Matrix()
+    const assigned = new WeakSet<Mesh>()
+    for (const mat of receivers) mat.setTexture(castMaps[i], depth)
+    return (meshes: Mesh[], eye: Vector3, sun: Vector3) => {
+      const axis = Vector3.Cross(sun, Vector3.Up()).normalize()
+      const up = Vector3.Cross(axis, sun).normalize()
+      const base = Vector3.Dot(eye, sun)
+      const snap = (a: Vector3) => 0.5 - Math.round((Vector3.Dot(eye, a) * res) / width) / res
+      const x = snap(axis),
+        y = snap(up)
+      lens.position.copyFrom(eye).addInPlace(sun.scale(1200))
+      lens.setTarget(eye)
+      Matrix.FromValuesToRef(
+        axis.x / width,
+        up.x / width,
+        -sun.x / 2400,
+        0,
+        axis.y / width,
+        up.y / width,
+        -sun.y / 2400,
+        0,
+        axis.z / width,
+        up.z / width,
+        -sun.z / 2400,
+        0,
+        x,
+        y,
+        0.5 + base / 2400,
+        1,
+        beam,
+      )
+      caster.setMatrix('beam', beam)
+      for (const mat of receivers) mat.setMatrix(castUniforms[i], beam)
+      const list = depth.renderList!
+      list.length = 0
+      for (const mesh of meshes) {
+        if (!mesh.isEnabled() || !mesh.isVisible) continue
+        mesh.computeWorldMatrix()
+        const b = mesh.getBoundingInfo().boundingSphere
+        const pos = b.centerWorld
+        const r = b.radiusWorld
+        if (Math.abs(Vector3.Dot(pos, sun) - base) > 1190 + r) continue
+        if (Math.abs(Vector3.Dot(pos, axis) + (x - 0.5) * width) > width * 0.5 + r) continue
+        if (Math.abs(Vector3.Dot(pos, up) + (y - 0.5) * width) > width * 0.5 + r) continue
+        if (!assigned.has(mesh)) {
+          depth.setMaterialForRendering(mesh, caster)
+          assigned.add(mesh)
+        }
+        list.push(mesh)
+      }
+    }
+  }
+  const near = cascade(0, 54, 1024),
+    wide = cascade(1, 780, 2048)
+  return (meshes: Mesh[], eye: Vector3, sun: Vector3) => {
+    wide(meshes, eye, sun)
+    near(meshes, eye, sun)
+  }
+}

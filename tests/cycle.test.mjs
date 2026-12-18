@@ -78,14 +78,14 @@ test('daily highs vary with the saved calendar and stay continuous across midnig
   assert.notEqual(airTemperature(at(14), 0), airTemperature(at(14), 55))
 })
 
-test('a full daylight walk needs a refill and nighttime travel costs about 30 percent', () => {
+test('with a stillsuit, a full daylight walk needs a refill and nighttime travel costs about 30 percent', () => {
   // Walk from sunrise through the next dawn with no shelter or jumps.
   for (const calendar of [0, 55, 352]) {
     const loss = [0, 0]
     for (let t = DAY / 4 + 0.5; t < DAY * 1.25; t++) {
       const sky = heavens(t, calendar)
       const sun = Math.sqrt(Math.max(0, sky.solar.y))
-      loss[Number(sky.sunUp)] += waterRate(airTemperature(t, calendar), sun, 3.05)
+      loss[Number(sky.sunUp)] += waterRate(airTemperature(t, calendar), sun, 3.05, true)
     }
     assert.ok(loss[1] > 1.11 && loss[1] < 1.16)
     assert.ok(loss[0] > 0.28 && loss[0] < 0.3)
@@ -135,4 +135,22 @@ test('terrain occluder and player shade agree across all quadrants and scan dire
     assert.equal(terrain.visibility(25 * x * STEP, 25 * z * STEP, light), 1)
     assert.equal(terrain.visibility(-25 * z * STEP, 25 * x * STEP, light), 1)
   }
+})
+
+test('an exposed crossing now demands water, especially at a sprint', () => {
+  const life = new Survival()
+  life.calendar = 0
+  for (let i = 0; i < 360; i++) {
+    life.sample(heavens(life.time, 0).solar, 1, 3.05)
+    life.advance(1)
+  }
+  assert.ok(life.water < 0.55 && life.water > 0.35)
+  const walk = waterRate(60, 1, 3.05)
+  assert.ok(walk * 480 > 0.95 && walk * 480 < 1.1)
+  assert.ok(waterRate(60, 1, 6.6) / 6.6 > walk / 3.05)
+  assert.ok(waterRate(60, 0, 3.05) < walk * 0.55)
+  life.stillsuit = true
+  life.sample({ x: 0, y: 1, z: 0 }, 1, 3.05)
+  assert.equal(life.rate, waterRate(life.air, 1, 3.05, true))
+  assert.ok(life.rate < walk * 0.5)
 })

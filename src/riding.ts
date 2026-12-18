@@ -1,0 +1,165 @@
+import { clamp, mix, smooth } from './geography.ts'
+import { wormView, type Charge, type Hooks, type Worm } from './worm.ts'
+import { hookPoint } from './leviathan.ts'
+import { sandShift } from './wake.ts'
+import type { Player } from './player.ts'
+import { has, type Journey } from './journey.ts'
+
+export function flank(w: Charge, p: Pick<Player, 'x' | 'z'>) {
+  if (!w.locked || w.below || w.dive || w.hooks || w.age >= 292 || w.remaining < -1.69 * w.radius)
+    return 0
+  const x = (p.x - w.x) / w.radius,
+    z = (p.z - w.z) / w.radius
+  const across = x * w.dz - z * w.dx
+  const back = -x * w.dx - z * w.dz
+  if (
+    back < 0.18 ||
+    back > 1.52 ||
+    Math.abs(across) < 0.951 ||
+    Math.abs(across) > 1.36 + 1.86 / w.radius
+  )
+    return 0
+  return Math.sign(across)
+}
+
+// An unstable balance with damping and changing load. A sustained pull
+// in either direction is as dangerous as failing to correct a slip.
+export function lean(h: Hooks, dt: number, correction: number, seed: number) {
+  const t = h.time
+  const buck =
+    0.82 * Math.sin(t * 3.139 + seed) + 0.55 * Math.sin(t * 1.58) + 0.46 * Math.sin(t * 5.12 - seed)
+  const force = h.roll * 2.6 + buck + 0.176 * h.side + correction * 3.25
+  h.speed += (force - 1.67 * h.speed) * dt
+  h.roll += dt * h.speed
+  return Math.abs(h.roll) >= 1
+}
+const pickup = (w: Charge, time: number) =>
+  smooth(clamp(time / (1.07 + Math.min(1.6, w.radius * 0.014))))
+export class Riding {
+  active?: Charge
+  private j: Journey
+  private save: () => void
+  private tell: (line: string, ms?: number) => void
+  constructor(
+    worm: Worm,
+    p: Player,
+    j: Journey,
+    save: () => void,
+    tell: (line: string, ms?: number) => void,
+  ) {
+    this.j = j
+    this.save = save
+    this.tell = tell
+    this.active = worm.state.charges.find((w) => w.hooks)
+    if (this.active) {
+      p.mounted = true
+      this.pose(this.active, p)
+    }
+  }
+  prompt(worm: Worm, p: Player) {
+    if (!has(this.j, 'ride') || p.free || p.mounted) return
+    for (const w of worm.state.charges) {
+      if (flank(w, p)) return p.airborne ? 'Set the hooks' : 'Leap and set hooks  ·  Space then E'
+    }
+  }
+  use(worm: Worm, p: Player) {
+    if (this.active) {
+      const hooks = this.active.hooks!
+      if (!hooks.exit) hooks.exit = 0.001
+      return true
+    }
+    if (!p.airborne || p.mounted || !has(this.j, 'ride')) return false
+    for (const w of worm.state.charges) {
+      const side = flank(w, p)
+      if (!side) continue
+      const x = p.x - w.x,
+        z = p.z - w.z
+      const turn = Math.atan2(w.dx, w.dz) - p.yaw
+      // Store the actual grab, including the height of the jump. Blend
+      // in body space so the first frame is continuous at any scale.
+      w.hooks = {
+        time: 0,
+        side,
+        roll: side * 0.167,
+        speed: 0.039 * side,
+        exit: 0,
+        across: x * w.dz - z * w.dx,
+        back: -x * w.dx - z * w.dz,
+        height: p.y + p.eye + p.bob - 1.7,
+        turn: Math.atan2(Math.sin(turn), Math.cos(turn)),
+        tilt: 0.125 - p.pitch,
+      }
+      this.active = w
+      p.airborne = false
+      p.mounted = true
+      p.sprint = p.vx = p.vz = p.bob = 0
+      p.eye = 1.7
+      p.footing.dx = p.footing.dz = p.footing.height = 0
+      this.j.shield = false
+      this.pose(w, p)
+      this.save()
+      this.tell('A and D to balance  ·  E to release', 2110)
+      return true
+    }
+    return false
+  }
+  private pose(w: Charge, p: Player) {
+    const h = w.hooks!
+    const rising = pickup(w, h.time)
+    const slide = smooth(clamp(h.exit / 1.38))
+    const mount = rising * (1 - slide)
+    const v = wormView(w, p.ground, p)
+    const a = Math.PI * 0.5 + mix(h.side * 1.44, h.roll * 0.72, mount)
+    const [u, high, d] = hookPoint(a, w.age, w.radius, v.lift)
+    const offset = u - h.side * w.radius * (0.255 * (1 - mount) + 0.25 * slide)
+    const across = mix(h.across, -offset, rising)
+    const back = mix(h.back, d, rising)
+    p.x = w.x - back * w.dx + w.dz * across
+    p.z = w.z - back * w.dz - w.dx * across
+    const bed = p.ground.sample(p.x, p.z) + sandShift(v, p.x, p.z) * p.ground.sandWeight(p.x, p.z)
+    const hold = clamp((mount - 0.08) * 1.9)
+    const carry = smooth(clamp(rising * 3))
+    p.y = Math.max(bed, mix(h.height, v.y + high + 0.094, hold))
+    if (slide > 0) p.y = Math.max(bed, mix(bed, v.y + high + 0.094, hold))
+    p.roll = carry * (h.roll * 0.236 + 0.018 * Math.sin(w.age * 4.167))
+    p.bob = carry * 0.028 * Math.sin(w.age * 6.8)
+  }
+  step(worm: Worm, p: Player, dt: number, keys: Set<string>) {
+    const w = this.active
+    if (!w) return
+    const h = w.hooks!
+    const draw = pickup(w, h.time + dt) - pickup(w, h.time)
+    p.yaw += draw * h.turn
+    p.pitch = clamp(p.pitch + draw * h.tilt, -1.54, 1.54)
+    h.time += dt
+    const steer = Number(keys.has('KeyD')) - Number(keys.has('KeyA'))
+    if (!h.exit && h.time > 0.63 && lean(h, dt, steer, w.radius)) {
+      this.j.defeat = 'fall'
+      delete w.hooks
+      this.active = undefined
+      return
+    }
+    if (!h.exit && keys.has('KeyW')) {
+      const yaw = Math.atan2(w.dx, w.dz)
+      const turn = Math.atan2(Math.sin(p.yaw - yaw), Math.cos(p.yaw - yaw))
+      const angle = yaw + dt * clamp(turn, -0.261, 0.261)
+      w.dx = Math.sin(angle)
+      w.dz = Math.cos(angle)
+    }
+    if (h.time > 29 && h.time - dt <= 29 && !h.exit)
+      this.tell('The rings are closing  ·  Release with E', 1300)
+    if (h.time > 32 || w.dive) h.exit = Math.max(0.001, h.exit)
+    if (h.exit) h.exit += dt
+    this.pose(w, p)
+    if (h.exit >= 1.38 || !worm.state.charges.includes(w)) {
+      delete w.hooks
+      p.mounted = false
+      p.y = p.ground.sample(p.x, p.z)
+      p.roll = p.bob = 0
+      w.dive = Math.max(0.001, w.dive)
+      this.active = undefined
+      this.tell('Hooks free', 1080)
+      this.save()
+    }
+  }
+}

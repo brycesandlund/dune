@@ -1,0 +1,92 @@
+import { type Basin, basinsIn, noiseSeed, smooth, clamp } from './geography.ts'
+import { type Weapon, weapons } from './arms.ts'
+import { atBasin } from './works/operation.ts'
+
+export const city = { x: -1940, z: 255, radius: 680 }
+export const burrows = [
+  { x: 272, z: 372, turn: 1, level: 2, vault: false, name: 'Sietch Tabr' },
+  { x: 432, z: -770, turn: -1, level: 4, vault: false, name: 'Sietch Rih' },
+  { x: -364, z: -261, turn: -1, level: 0, vault: true, name: 'The reserve' },
+]
+export type Burrow = (typeof burrows)[number]
+export function under(b: Burrow, x: number, z: number) {
+  return { x: b.x + b.turn * x, z: b.z + b.turn * z }
+}
+export function chamber(x: number, z: number) {
+  return burrows.find(
+    (b) => Math.abs(x - b.x) < 58 && Math.abs(z - b.z) < 115 && (z - b.z) * b.turn < 49,
+  )
+}
+export function slopeFloor(b: Burrow, z: number) {
+  return b.level + 21 * (1 - smooth(clamp((z + 145) / 96)))
+}
+export const supplies = {
+  handbook: 'Atreides handbook',
+  stillsuit: 'Stillsuit',
+  extractor: 'Deathstill siphon',
+  shield: 'Shield belt',
+  ...(Object.fromEntries(Object.entries(weapons).map(([id, w]) => [id, w.title])) as Record<
+    Weapon,
+    string
+  >),
+}
+export type Supply = keyof typeof supplies
+export type Find = { id: Supply; x: number; z: number }
+export function camp(site: Basin): Find[] {
+  const cache = (id: Supply, x: number, z: number) => ({ id, ...atBasin(site, x, z) })
+  if (site.rich) return [cache('shield', 54, -56), cache('lasgun', 68, -58), cache('launcher', -47, 51)]
+  return [
+    cache('handbook', 10, -51),
+    cache('maula', 29, -51),
+    cache('extractor', -13, -14),
+    cache('sword', 29, -13),
+    cache('cutter', 44, 18),
+  ]
+}
+export function buriedLoot(): Find[] {
+  return burrows
+    .filter((b) => !b.vault)
+    .flatMap((b) => [
+      { id: 'stillsuit' as const, ...under(b, -9, -19) },
+      { id: 'crysknife' as const, ...under(b, 10, -14) },
+    ])
+}
+export function localBasins(seed: number, x: number, z: number) {
+  return basinsIn(seed, x, z, 486, noiseSeed(seed)).filter((b) => Math.hypot(x - b.x, z - b.z) < 402)
+}
+export function mentors() {
+  const b = burrows[0]
+  return {
+    guide: { x: 226.13, z: -252.19 },
+    adept: under(b, -14, 8),
+    rider: under(b, 15, 14),
+    marshal: { x: city.x, z: city.z - 85 },
+  }
+}
+
+export function canyonWidth(z: number) {
+  return 5.6 + 39.4 * smooth(clamp((z + 55) / 30)) - 14 * smooth(clamp((z - 27) / 22))
+}
+export function vaultHeight(z: number) {
+  return 8.8 + 33 * smooth(clamp((z + 58) / 34))
+}
+export function shelter(x: number, y: number, z: number) {
+  for (const b of burrows) {
+    const d = (z - b.z) * b.turn
+    if (d < -138 || d > 45 || Math.abs(x - b.x) > canyonWidth(d) + 4) continue
+    if (y > slopeFloor(b, d) + vaultHeight(d) + 2) continue
+    return smooth(clamp((d + 138) / 27))
+  }
+  return 0
+}
+export const cityLevel = 9
+// Ease the apron into the surrounding erg. A narrow approach continues
+// through the eastern gate. Both terrain meshes use this function.
+export function urbanFoundation(x: number, z: number) {
+  const u = x - city.x,
+    v = Math.abs(z - city.z)
+  if (Math.abs(u) > 802 || v > 447) return 0
+  const road = 1 - smooth(clamp((v - 27) / 48))
+  const edge = Math.max(Math.abs(u) - 547 - (u > 0 ? 138 * road : 0), v - 351)
+  return 1 - smooth(clamp(edge / 96))
+}
