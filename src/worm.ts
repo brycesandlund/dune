@@ -1,5 +1,5 @@
 import { cellSeed, clamp, mix, rand, smooth } from './geography.ts'
-import type { Terrain } from './terrain.ts'
+import { STEP, type Terrain } from './terrain.ts'
 
 type Ground = Pick<Terrain, 'conditions' | 'sample'>
 type Surface = Pick<ReturnType<Terrain['conditions']>, 'worm' | 'drum' | 'rock'>
@@ -13,9 +13,12 @@ type Traveller = {
 }
 
 export const maxWormRadius = 225
+export const riderPitch = 0.221
 // Keep one approach available for movement even with every stake planted.
 export const maxWorms = 6
 const maxThumpers = maxWorms - 1
+// Up to 450 m to a crawler plus its remaining cut, within the 3.2 km charge budget.
+const maxRunout = 560
 
 export interface Hooks {
   time: number
@@ -28,6 +31,7 @@ export interface Hooks {
   height: number
   turn: number
   tilt: number
+  spilled?: boolean
 }
 export interface Charge {
   hooks?: Hooks
@@ -45,8 +49,13 @@ export interface Charge {
   strikeAt?: number
   below?: boolean
   thumper?: boolean
+  // Metres from the planted stake to the committed strike along this line.
+  runout?: number
   harvest?: boolean
+  trackingCutter?: boolean
 }
+export const stakeDistance = (w: Charge) => w.remaining - (w.runout ?? 0)
+type Lure = (seconds: number) => { x: number; z: number }
 export interface WormState {
   pressure: number
   count: number
@@ -108,10 +117,12 @@ function validCharge(w: Charge) {
           w.hooks.turn,
           w.hooks.tilt,
         ].every(Number.isFinite) &&
+        (w.hooks.spilled === undefined || (w.hooks.spilled === true && w.hooks.exit > 0)) &&
         Math.abs(w.hooks.back) <= 1.54 * w.radius &&
         Math.abs(w.hooks.across) <= 1.38 * w.radius + 2 &&
         Math.abs(w.hooks.turn) <= Math.PI &&
-        Math.abs(w.hooks.tilt) < 1.69 &&
+        // A cast looking straight up or down can rotate the view through the horizon.
+        Math.abs(w.hooks.tilt - riderPitch) <= 1.541 &&
         Math.abs(w.hooks.height) < 4000 &&
         Math.abs(w.hooks.side) === 1 &&
         Math.abs(w.hooks.roll) <= 1.3 &&
@@ -135,7 +146,10 @@ function validCharge(w: Charge) {
       (Number.isFinite(w.strikeAt) && w.strikeAt >= 20 && w.strikeAt <= 300)) &&
     (w.below === undefined || typeof w.below === 'boolean') &&
     (w.thumper === undefined || typeof w.thumper === 'boolean') &&
+    (w.runout === undefined ||
+      (w.thumper === true && Number.isFinite(w.runout) && w.runout > 0 && w.runout <= maxRunout)) &&
     (w.harvest === undefined || (w.harvest === true && !w.thumper && w.below === true)) &&
+    (w.trackingCutter === undefined || (w.trackingCutter === true && !w.harvest && !w.thumper)) &&
     typeof w.locked === 'boolean' &&
     Number.isFinite(w.dive) &&
     w.dive >= 0 &&
@@ -278,6 +292,51 @@ function course(
   return ((visible + depth * 0.36) * 64) / samples
 }
 
+// The player selects the direction of travel. Trace back from the stake
+// for a spawn, and forward along the very same line for a second vibration.
+function thumperCourse(
+  ground: Ground,
+  stake: Traveller,
+  random: () => number,
+  desired: number,
+  lock: number,
+  target?: { x: number; z: number },
+) {
+  const x = target ? target.x - stake.x : 0,
+    z = target ? target.z - stake.z : 0
+  const aim = Math.atan2(x, z) - stake.yaw
+  const spread = Math.PI / 12
+  const lead = clamp(Math.atan2(Math.sin(aim), Math.cos(aim)), (-spread * 2) / 3, (spread * 2) / 3)
+  const open = (dx: number, dz: number, length: number) => {
+    // Reject obstructed bearings cheaply before checking individual cells.
+    for (const spacing of [12, STEP]) {
+      const steps = Math.ceil(length / spacing)
+      for (let i = 1; i <= steps; i++) {
+        const d = (length * i) / steps
+        const bed = ground.conditions(stake.x + d * dx, stake.z + d * dz, true)
+        if (bed.rock || bed.worm < 0.22) return false
+      }
+    }
+    return true
+  }
+  for (const length of [desired, desired * 0.8, desired * 0.6, Math.min(820, desired * 0.46), 0]) {
+    for (let i = 0; i < 24; i++) {
+      // Prefer open sand near the predicted crossing, with some scatter.
+      // A narrow pass can still use the rest of the normal ±15° fan.
+      const jitter = (2 * random() - 1) * spread
+      const heading = stake.yaw + (target && i < 12 ? lead + jitter / 3 : jitter)
+      const dx = Math.sin(heading),
+        dz = Math.cos(heading)
+      const runout = clamp(x * dx + z * dz, 0, maxRunout)
+      const minimum = Math.max(255, lock + 50 - runout)
+      if (length && length < minimum) continue
+      const distance = length || minimum
+      if (open(dx, dz, runout) && open(-dx, -dz, distance))
+        return { bearing: heading + Math.PI, distance, runout }
+    }
+  }
+}
+
 // Use the same closing speed for travel and the sound of the moving head.
 function chargeSpeed(w: Charge, dt: number) {
   let velocity = w.speed
@@ -353,7 +412,7 @@ export class Worm {
     }
     return false
   }
-  plant(ground: Ground, p: Traveller, diameter: number) {
+  plant(ground: Ground, p: Traveller, diameter: number, lure?: Lure) {
     const { charges } = this.state
     if (this.caught || charges.length >= maxWorms) return 'All worm approaches active'
     if (charges.filter((w) => w.thumper).length >= maxThumpers) return 'All thumpers active'
@@ -363,14 +422,14 @@ export class Worm {
     const target = { ...p, x: p.x + Math.sin(p.yaw) * 1.5, z: p.z + Math.cos(p.yaw) * 1.5 }
     const bed = ground.conditions(target.x, target.z)
     if (bed.rock || bed.worm < 0.55) return 'Move onto deep sand'
-    if (!this.start(ground, target, undefined, diameter))
-      return 'No clear path through the sand · Try another bearing'
+    if (!this.start(ground, target, undefined, diameter, lure))
+      return 'No clear sand route · Check behind you or try another bearing'
   }
   summon(ground: Ground, p: Traveller, preview?: Encounter) {
     if (this.caught || this.state.charges.length >= maxWorms) return false
     return this.start(ground, p, preview)
   }
-  private start(ground: Ground, p: Traveller, preview?: Encounter, diameter?: number) {
+  private start(ground: Ground, p: Traveller, preview?: Encounter, diameter?: number, lure?: Lure) {
     const state = this.state
     const rng = rand(cellSeed(this.seed ^ 3791, state.count, 7))
     const bait = diameter !== undefined
@@ -383,12 +442,26 @@ export class Worm {
     } = preview ? encounters[preview] : profile(rng, diameter)
     let best = -Infinity
     let bearing = p.yaw,
-      distance = 0
+      distance = 0,
+      runout = 0
     // A narrow valley can force a shorter route. Never start a giant
     // already on top of a player or route it through exposed rock.
     if (preview) {
       bearing = encounters[preview].bearing
       distance = desired
+    } else if (bait) {
+      const route = thumperCourse(
+        ground,
+        p,
+        rng,
+        desired,
+        lockRange({ below, speed, radius }),
+        lure?.(seconds),
+      )
+      if (!route) return false
+      bearing = route.bearing
+      distance = route.distance
+      runout = route.runout
     } else {
       const minimum = lockRange({ below, speed, radius }) + 50
       for (const length of [
@@ -400,15 +473,12 @@ export class Worm {
       ]) {
         if (length < minimum) continue
         for (let i = 0; i < 24; i++) {
-          // A thumper takes the first viable approach within ±15° of aim.
-          const offset = bait
-            ? ((rng() - 0.5) * Math.PI) / 6
-            : (i % 2 ? 1 : -1) * (0.06 + i * 0.128 + rng() * 0.09)
+          const offset = (i % 2 ? 1 : -1) * (0.06 + i * 0.128 + rng() * 0.09)
           const heading = p.yaw + offset
           let value = course(ground, p, heading, length, radius) - 15 * Math.abs(offset)
           // Spread natural approaches across the open sand. A narrow pass
           // can still admit a second worm along the same route.
-          if (!bait && value > best) {
+          if (value > best) {
             const sx = Math.sin(heading),
               sz = Math.cos(heading)
             for (const other of state.charges) {
@@ -421,7 +491,6 @@ export class Worm {
             best = value
             bearing = heading
             distance = length
-            if (bait) break
           }
         }
         if (distance) break
@@ -442,13 +511,22 @@ export class Worm {
       strikeAt: seconds,
       below,
       thumper: bait,
-      remaining: distance,
+      ...(runout > 0 ? { runout } : {}),
+      remaining: distance + runout,
       locked: false,
       dive: 0,
     })
     return true
   }
-  advance(dt: number, ground: Ground, p: Traveller, speed: number, landing = 0, shield = false) {
+  advance(
+    dt: number,
+    ground: Ground,
+    p: Traveller,
+    speed: number,
+    landing = 0,
+    shield = false,
+    cutter?: Lure,
+  ) {
     if (this.caught || dt <= 0) return
     const state = this.state
     // In free flight each worm keeps its last target. A jump, in
@@ -458,7 +536,7 @@ export class Worm {
     const { charges } = state
     for (let i = 0; i < charges.length;) {
       const w = charges[i]
-      const result = advanceCharge(w, dt, ground, p, bed, speed, landing)
+      const result = advanceCharge(w, dt, ground, p, bed, speed, landing, cutter)
       if (result === 'caught') {
         // The consuming mouth owns the final camera move and death save.
         if (i > 0) {
@@ -479,7 +557,8 @@ export class Worm {
     // At capacity the next footfall can draw a worm as soon as one leaves.
     if (state.pressure >= 1 && delta > 0 && charges.length < maxWorms) {
       state.pressure = 0
-      this.summon(ground, p)
+      const source = cutter?.(0)
+      this.summon(ground, source ? { ...p, ...source } : p)
     }
   }
 }
@@ -492,6 +571,7 @@ function advanceCharge(
   bed: Surface | undefined,
   speed: number,
   landing: number,
+  cutter?: Lure,
 ) {
   const fixed = w.thumper || w.harvest
   const r = w.radius
@@ -500,20 +580,28 @@ function advanceCharge(
   const range = Math.hypot(vx, vz)
   // Only fresh vibrations redirect the charge. The last few seconds
   // are ballistic, so flanking and slipping quietly away both work.
-  if (
-    !w.locked &&
-    !fixed &&
-    !p.airborne &&
-    bed &&
-    !bed.rock &&
-    bed.worm >= 0.55 &&
-    (landing > 0 || speed > 1.9 || (bed.drum > 0.35 && speed > 0.35))
-  ) {
-    const turn = Math.atan2(vx * w.dz - vz * w.dx, vx * w.dx + vz * w.dz)
-    const angle = Math.atan2(w.dx, w.dz) + clamp(turn, -0.42 * dt, 0.42 * dt)
-    w.dx = Math.sin(angle)
-    w.dz = Math.cos(angle)
-    w.remaining = range
+  if (!w.locked && !fixed) {
+    const footsteps =
+      !p.airborne &&
+      bed &&
+      !bed.rock &&
+      bed.worm >= 0.55 &&
+      (landing > 0 || speed > 1.9 || (bed.drum > 0.35 && speed > 0.35))
+    const machine = cutter?.((w.strikeAt ?? w.age + range / w.speed) - w.age)
+    const source = machine ?? (footsteps ? p : undefined)
+    if (source) {
+      const tx = source.x - w.x,
+        tz = source.z - w.z
+      const distance = Math.hypot(tx, tz)
+      if (distance < 3150) {
+        const turn = Math.atan2(tx * w.dz - tz * w.dx, tx * w.dx + tz * w.dz)
+        const angle = Math.atan2(w.dx, w.dz) + clamp(turn, -0.42 * dt, 0.42 * dt)
+        w.dx = Math.sin(angle)
+        w.dz = Math.cos(angle)
+        w.remaining = distance
+        w.trackingCutter = machine ? true : undefined
+      }
+    }
   }
   const forward = vx * w.dx + vz * w.dz
   const across = vx * w.dz - vz * w.dx
@@ -525,6 +613,7 @@ function advanceCharge(
   if (
     bed &&
     !fixed &&
+    !w.trackingCutter &&
     w.locked &&
     !w.below &&
     w.remaining > 0 &&
@@ -542,7 +631,7 @@ function advanceCharge(
     w.dive ||
     ahead.rock ||
     ahead.worm < 0.15 ||
-    (bed && !fixed && range > 3000) ||
+    (bed && !fixed && !w.trackingCutter && range > 3000) ||
     (w.age >= 300 && w.remaining > 0)
   ) {
     w.dive += dt

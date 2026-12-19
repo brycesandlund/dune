@@ -23,7 +23,17 @@ export function recall(line: string) {
       source: 'riding.ts',
       symbol: 'function flank',
       words:
-        'Train with Hadir at Sietch Tabr. Wait just outside the path of a lateral charge. As the jaws pass, jump and press E beside its flank. Balance with A and D, hold W to steer, and release with E.',
+        'Hadir at Sietch Tabr gives you the hooks when you train. Draw them from Tab. As the jaws pass, jump and press E beside the flank. Lean with A and D to steer, stay balanced and release with E.',
+    }
+  if (
+    asks(/thump|(?:summon|lure|bait|draw|call|make).*(?:to me|giant|creature)/) ||
+    (asks(/(?:summon|lure|bait|call).*worm/) && !asks(/avoid|without/))
+  )
+    return {
+      source: 'worm.ts',
+      symbol: 'function thumperCourse',
+      words:
+        'Press T on deep sand. Face where you want the worm to go. For a crawler, get within 450 m while it is cutting, scroll to at least 60 m and aim ahead of its tracks. Press Enter to plant, then run sideways. The worm comes from behind you. Its size and heading can vary.',
     }
   if (
     asks(
@@ -52,13 +62,6 @@ export function recall(line: string) {
       words:
         'Find the belt at a spice field. H toggles protection against ranged fire. A blade can get through up close. Even if you stand still, an active field advertises your position to worms on deep sand.',
     }
-  if (asks(/thump|(?:summon|lure|bait|draw|call|make).*(?:to me|giant|creature)/))
-    return {
-      source: 'worm.ts',
-      symbol: 'maxThumpers',
-      words:
-        'Stand in worm territory and press T. Look towards the approach and scroll to select a size. Enter sets the thumper. Size and bearing can vary. Move across the path and get well clear.',
-    }
   if (
     asks(
       /sand.?walk|walk.*quiet|quiet.*walk|avoid.*(call|rais|worm)|footsteps?.*(?:away|notice)|handbook/,
@@ -68,7 +71,7 @@ export function recall(line: string) {
       source: 'gait.ts',
       symbol: 'function gait',
       words:
-        'Find Nima at the downed courier and ask how to cross the dunes quietly. The handbook near its nose also teaches the step. Hold C to sandwalk. Jumping and an active shield can still call a worm.',
+        'Find Nima at the downed courier and ask how to cross the dunes quietly. The handbook near its nose also teaches the step. Hold X to sandwalk. Jumping and an active shield can still call a worm.',
     }
   if (asks(/worm|vibrat|drum|booming/)) {
     const on = (drum: number) => Math.round(1 / disturbance({ rock: false, worm: 1, drum }, 3.05, 0, 1))
@@ -82,7 +85,7 @@ export function recall(line: string) {
         on(1) +
         '. Up to ' +
         maxWorms +
-        ' may hunt at once. Lower the shield and hold C with sandwalk training.',
+        ' may hunt at once. Lower the shield and hold X with sandwalk training.',
     }
   }
   if (asks(/water of life|poison|adept|voice|basin|bowl/))

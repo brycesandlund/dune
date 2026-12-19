@@ -1,3 +1,4 @@
+import { insideValley, wards } from './plateau.ts'
 import {
   city,
   cityLevel,
@@ -206,10 +207,10 @@ export class Terrain implements Field {
             this.rock(rect, px, pz, width, width * (0.55 + dice()), level + width * 0.86 + 4)
         }
       }
-      if (Math.abs(this.cx - city.x) < HALF + 798 && Math.abs(this.cz - city.z) < HALF + 451) {
+      if (insideValley(this.cx, this.cz, HALF + 302)) {
         for (let j = rect.bottom; j < rect.top; j++) {
           const z = this.cz + j * STEP - HALF
-          if (Math.abs(z - city.z) > 449) continue
+          if (Math.abs(z - city.z) > wards.side + 144) continue
           for (let i = rect.left; i < rect.right; i++) {
             const x = this.cx + i * STEP - HALF,
               weight = urbanFoundation(x, z)
@@ -503,11 +504,19 @@ export class Terrain implements Field {
     // Match the interpolated rock mask in wake.glsl, including shelf edges.
     return 1 - smooth(clamp(this.channel(this.cell(x, z), 2) / (255 * 0.12)))
   }
-  conditions(x: number, z: number) {
+  conditions(x: number, z: number, wholeCell = false) {
     if (Math.abs(x - this.cx) > HALF || Math.abs(z - this.cz) > HALF) return this.distantBed(x, z)
     const cell = this.cell(x, z)
     const rock = this.channel(cell, 2) > 0.18 * 255
-    const bed = rock ? 0 : this.channel(cell, 3)
+    // A point can skim the corner of a protruding rock. When tracing a
+    // worm route, require sand at all four vertices of the sampled cell.
+    const i = 4 * cell.k + 3,
+      j = i + 4 * N
+    const bed = rock
+      ? 0
+      : wholeCell
+        ? Math.min(this.light[i], this.light[i + 4], this.light[j], this.light[j + 4])
+        : this.channel(cell, 3)
     const worm = clamp(bed / DEEP)
     const drum = clamp((bed - DEEP) / (255 - DEEP))
     const spice = rock ? 0 : this.channel(cell, 0) / 255

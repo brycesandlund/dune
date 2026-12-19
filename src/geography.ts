@@ -1,3 +1,5 @@
+import { insideValley } from './plateau.ts'
+
 export function cellSeed(seed: number, x: number, z: number) {
   let n = seed ^ Math.imul(x, 0x9e3779b1) ^ Math.imul(z, 0x85ebca77)
   n = Math.imul(n ^ (n >>> 16), 0x7feb352d)
@@ -76,9 +78,8 @@ export function basinsIn(seed: number, cx: number, cz: number, reach: number, no
       const x = (i + 0.36 + 0.28 * dice()) * spacing,
         z = (j + 0.36 + 0.28 * dice()) * spacing
       if (Math.max(Math.abs(x), Math.abs(z)) < 1330) continue
-      // Reserve the city plateau. Keep the northern and southern
-      // concession strips open for their original landing fields.
-      if (Math.abs(x + 1940) < 922 && Math.abs(z - 255) < 541) continue
+      // Keep the whole mining apron off the city plateau.
+      if (insideValley(x, z, 612)) continue
       sites.push(
         basin(x, z, 300 + 165 * dice(), 224 + 70 * dice(), Math.PI * dice(), dice() < 0.43, noise),
       )

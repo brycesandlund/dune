@@ -228,10 +228,10 @@ test('swing is continuous through touchdown and rolls heel to toe on both sides'
   }
 })
 
-test('training breaks up crouched footfalls without changing crossing speed or drifting the planted boot', () => {
+test('an upright trained sandwalk breaks up footfalls without changing crossing speed or drifting the planted boot', () => {
   function walk(hz, trained) {
     const p = new Player(flat),
-      keys = new Set(['KeyW', 'KeyC']),
+      keys = new Set(['KeyW', trained ? 'KeyX' : 'KeyC']),
       hits = []
     p.yaw = 0
     for (let frame = 0; frame < hz * 16; frame++) {
@@ -257,13 +257,14 @@ test('training breaks up crouched footfalls without changing crossing speed or d
       const deltas = hits.slice(5).map((h, i) => h[key] - hits[i + 4][key])
       return Math.max(...deltas) - Math.min(...deltas)
     }
+    assert.ok(trained ? p.stance > 1.41 : p.stance < 1.1)
     return { distance: p.z - 101, times: spread('time'), strides: spread('z') }
   }
   for (const hz of [24, 60, 120]) {
     const regular = walk(hz, false),
       broken = walk(hz, true)
     assert.ok(regular.times < 0.05 && regular.strides < 0.001)
-    assert.ok(broken.times > 0.28 && broken.strides > 0.22)
+    assert.ok(broken.times > 0.52 && broken.strides > 0.35)
     assert.ok(Math.abs(regular.distance - broken.distance) < 0.3)
   }
 })

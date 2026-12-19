@@ -5,7 +5,7 @@ void main(){
   vec3 rd=normalize(point-eye);
   vec3 n=normalize(postNormal);
   if(dot(rd,n)>0.)n=-n;
-  float sunlit=visibility(point.xz)*skyLight.z;
+  float sunlit=visibility(point.xz)*skyLight.z*stormBeam(point);
   float direct=sat(dot(n,sun));
   float patina=noise(point.xy*65.+point.z*36.)-.5;
   vec3 col=finishType.rgb*(.34+.12*n.y+direct*sunlit)*(.96+.28*patina);
@@ -21,5 +21,5 @@ void main(){
   float fog=max(smoothstep(.76*reach,reach,range),1.-exp(-range*.0016));
   col=surfaceLight(col);
   if(finishType.a>.5 && finishType.a<1.5)col=finishType.rgb;
-  gl_FragColor=vec4(finish(mix(col,air(rd),fog)),1.);
+  gl_FragColor=vec4(finish(mix(col,aerialLight(rd),fog)),1.);
 }

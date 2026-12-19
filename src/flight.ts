@@ -1,13 +1,14 @@
 import { clamp, mix, smooth } from './geography.ts'
-import type { Journey } from './journey.ts'
+import { released, type Journey } from './journey.ts'
+import { struck } from './strikes.ts'
 import type { Player } from './player.ts'
-import { burrows, canyonWidth, slopeFloor, vaultHeight } from './landmarks.ts'
+import { burrows, pad, canyonWidth, slopeFloor, vaultHeight } from './landmarks.ts'
 import { cover, distance, toward, type Battle, type Hull } from './combat.ts'
 import type { Direction } from './cycle.ts'
 import type { Terrain } from './terrain.ts'
 import type { Structure } from './works/space.ts'
 
-export const pad = { x: 210, z: -281, yaw: -1.1 }
+export { pad }
 export const cruise = 42,
   boost = 77,
   seat = 3.39
@@ -94,8 +95,11 @@ export class Flight {
   get active() {
     return this.ship.piloted
   }
+  get wrecked() {
+    return this.j.marks.includes('wreck/scout')
+  }
   nearby(p: Player) {
-    if (p.free || p.airborne || p.mounted) return false
+    if (this.wrecked || p.free || p.airborne || p.mounted) return false
     return distance(p, this.ship) < 5.47
   }
   // A parked craft keeps its saved landing spot. Its gear and collision
@@ -240,7 +244,7 @@ export class Flight {
     const floor = flightFloor(this.terrain, ship.x, ship.z)
     ship.y = Math.max(floor - 0.43, 115 + 14 * Math.sin(0.73 * a) - 4.9 * age * age)
     ship.bank = -0.31 - smooth(clamp(age / 4)) * 1.52
-    ship.live = lost === Infinity && !this.j.marks.includes('strike/harvester')
+    ship.live = lost === Infinity && !struck(released(this.j), -173, 348)
     if (!ship.live) return
     this.hull.time = seconds
     Object.assign(this.hull.site, {

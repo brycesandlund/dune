@@ -42,7 +42,10 @@ test('warnings and direct requests always get fixed answers while small talk is 
   assert.ok(answer('guide', 'Do you remember my name?', j).conversational)
   assert.match(recall('When does the sun rise?').words, /06:00/)
   assert.match(recall('How do I take down a flying enemy?').words, /rockets/)
-  assert.match(recall('How do I avoid attracting a worm?').words, /Hold C/)
+  assert.match(recall('How do I avoid attracting a worm?').words, /Hold X/)
+  assert.match(recall('How do I avoid calling a worm?').words, /Hold X/)
+  assert.match(recall('Can I call a worm on a harvester?').words, /aim ahead of its tracks/)
+  assert.match(answer('guide', 'How do I use a thumper on a crawler?', j).words, /behind you/)
 })
 
 test('ancestral memory picks a bounded piece of game code for each topic', async () => {

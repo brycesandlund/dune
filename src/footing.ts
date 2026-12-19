@@ -17,6 +17,24 @@ export class Footing {
   private latched = false
   private age = 0
   private recovery = 0
+  private manual: boolean
+  private rising = false
+  constructor(manual = false) {
+    this.manual = manual
+  }
+  get waiting() {
+    return this.manual && this.landed && !this.rising
+  }
+  rise() {
+    if (this.waiting) this.rising = true
+  }
+  topple(side: number, dt = 0.001) {
+    this.rising = false
+    this.recovery = this.settled = 0
+    this.side = side
+    this.age = dt
+    this.latched = true
+  }
   side = 1
   // Grade in the walker's frame, used to plant the knees and hands.
   grade = 0
@@ -63,7 +81,7 @@ export class Footing {
     this.grade = this.bank = 0
     this.height = this.dx = this.dz = this.strain = this.settled = 0
     this.age = this.recovery = 0
-    this.latched = false
+    this.latched = this.rising = false
   }
   sample(terrain: Terrain, { x, z }: Walker, waves: WormView[]) {
     this.height = this.dx = this.dz = 0
@@ -123,14 +141,13 @@ export class Footing {
       // leading face. Give people time to regain control between waves.
       if (this.settled > 0.65 && Math.abs(this.height) < 0.25) this.latched = false
       if (this.latched || this.strain < 1) return
-      this.side = this.bank < 0 ? -1 : 1
-      this.age = dt
-      this.latched = true
+      this.topple(this.bank < 0 ? -1 : 1, dt)
       return 'slip'
     }
     const landed = this.landed
     this.age += dt
     if (!landed && this.landed) return 'land'
+    if (this.manual && !this.rising) return
     if (this.recovery > 0 || this.age > 2.05 || (this.age > 0.95 && this.settled > 0.2)) {
       this.recovery += dt
       if (this.recovery >= 1.04) this.age = this.recovery = 0

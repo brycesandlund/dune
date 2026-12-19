@@ -1,8 +1,12 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { cuttingBeam } from './beam.ts'
+import { bladePose } from '../melee.ts'
+import { Vector3, Quaternion } from '@babylonjs/core/Maths/math.vector'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Works } from './scene.ts'
 import { steel, rubber, Model, brass, type Paint, type V } from './model.ts'
+import { ridingKit } from './hooks.ts'
+import { hooksDrawn } from '../journey.ts'
 import { weapon } from './arms.ts'
 import { barrel, blade, sightAngles, weapons, type Weapon } from '../arms.ts'
 import type { Battle, Flash, Missile } from '../combat.ts'
@@ -39,7 +43,7 @@ function wielded(w: Weapon, suited: boolean) {
       )
     }
   }
-  forearm(knife ? [0.091, -0.31, -0.119] : [0.12, -0.167, -0.46], [0.039, -0.035, -0.091])
+  if (!knife) forearm([0.12, -0.167, -0.46], [0.039, -0.035, -0.091])
   m.oval(carbon, 0.027, -0.008, -0.041, 0.048, 0.071, 0.076, 18)
   m.oval(ink, 0.047, -0.012, -0.029, 0.031, 0.05, 0.05, 14)
   for (let i = 0; i < 4; i++) {
@@ -60,6 +64,26 @@ function wielded(w: Weapon, suited: boolean) {
   }
   return m
 }
+// Separate the forearm from the wrist so a slice rotates the blade without
+// revolving the entire sleeve through the camera.
+function bladeSleeve(suited: boolean) {
+  const m = new Model()
+  const jacket = suited ? carbon : canvas
+  m.rail(jacket, [0, 0, 0], [0, 0, 1], 0.084, 18, 0.056)
+  for (let i = 0; i < 12; i++) {
+    const t = i * 0.077
+    m.rail(
+      i === 10 ? ink : i === 9 ? seam : jacket,
+      [0, 0, t],
+      [0, 0, t + 0.067],
+      0.091 - 0.03 * t,
+      14,
+      0.086 - 0.032 * t,
+    )
+  }
+  m.rail(carbon, [0, 0, 0.89], [0, 0, 1.04], 0.06, 16, 0.048)
+  return m
+}
 function traceModel(c: Paint, dart = false) {
   const m = new Model()
   m.rail(c, [0, 0, 0], [0, 0, 1], 1, 6, dart ? 0.19 : 0.96)
@@ -77,6 +101,8 @@ function round() {
 const byId = (id: string) => document.getElementById(id)!
 export function effects(works: Works, camera: Camera, battle: Battle, plume: Burst) {
   const hands = new Map<string, Mesh>()
+  const laser = cuttingBeam(camera)
+  const sleeves = new Map<boolean, Mesh>()
   const beams = new Map<Flash | Missile, Mesh>()
   const dot = byId('dot'),
     aim = byId('rifle'),
@@ -94,7 +120,10 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
       equipped = key
       draw = 0
     }
-    const label = [show && j.equipped ? weapons[j.equipped].title : '', j.shield ? 'Shield on' : '']
+    const label = [
+      show && j.equipped ? weapons[j.equipped].title : show && hooksDrawn(j) ? 'Maker hooks' : '',
+      j.shield ? 'Shield on' : '',
+    ]
       .filter(Boolean)
       .join('   ·   ')
     if (name.textContent !== label) name.textContent = label
@@ -104,6 +133,7 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
     dot.classList.toggle('hit', battle.hitMarker > 0)
     vignette.hidden = battle.injury === 0
     if (!vignette.hidden) vignette.style.opacity = String(clamp(battle.injury * 1.12))
+    for (const s of sleeves.values()) s.setEnabled(false)
     let muzzle: Vector3 | undefined
     if (w) {
       let item = hands.get(key)
@@ -116,7 +146,6 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
       draw = Math.min(1, draw + dt * 4.45)
       const elapsed = battle.attack - battle.cooldown
       const phase = battle.cooldown > 0 ? clamp(elapsed / battle.attack) : 1
-      const thrust = Math.sin(phase * Math.PI) ** 2
       const kick = phase === 1 ? 0 : Math.exp(-elapsed * 11) * Math.sin(elapsed * 31)
       const shift =
         0.048 * p.sprint + 0.017 * Math.sin(p.phase * Math.PI) * clamp(Math.hypot(p.vx, p.vz) * 0.27)
@@ -125,23 +154,37 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
       const cb = blade(w),
         big = w === 'cutter' || w === 'launcher'
       const far = w === 'maula'
-      const hand = big ? 0.259 : cb ? 0.217 : far ? 0.177 : 0.18
-      const lift = big ? 0.397 : cb ? 0.186 : far ? 0.186 : 0.243
-      const reach = big ? 0.497 : cb ? 0.406 : far ? 0.476 : 0.436
+      const hand = big ? 0.259 : far ? 0.177 : 0.18
+      const lift = big ? 0.397 : far ? 0.186 : 0.243
+      const reach = big ? 0.497 : far ? 0.476 : 0.436
       const scale = Math.min(1, Math.max(0.52, camera.getEngine().getAspectRatio(camera)))
-      item.position.set(
-        hand * scale + shift - (cb ? 0.24 * thrust : 0),
-        -lift - lower + (cb ? 0.11 * thrust : 0.018 * kick),
-        reach - kick * 0.058 + (cb ? 0.23 * thrust : 0),
-      )
       item.scaling.setAll(big ? 0.82 : 1)
       if (cb) {
-        item.rotation.set(
-          (w === 'sword' ? 1.022 : 0.61) + thrust * 0.855 + lower * 0.5,
-          -0.123 - 0.72 * thrust,
-          0.058 + shift + thrust * 0.86,
+        const cut = bladePose(phase, battle.stab, w === 'sword')
+        item.position.set(cut.x * scale + shift, cut.y - lower, cut.z)
+        item.rotationQuaternion = Quaternion.RotationYawPitchRoll(
+          0,
+          cut.pitch + lower * 0.5,
+          cut.roll,
+        ).multiply(Quaternion.RotationAxis(Vector3.Up(), cut.twist))
+        let sleeve = sleeves.get(suited)
+        if (!sleeve) {
+          sleeve = works.instance('sword sleeve ' + suited, () => bladeSleeve(suited))
+          sleeve.parent = camera
+          sleeves.set(suited, sleeve)
+        }
+        sleeve.setEnabled(true)
+        const wrist = Vector3.TransformCoordinates(
+          new Vector3(0.034, -0.02, -0.062),
+          item.computeWorldMatrix(true),
         )
+        const point = Vector3.TransformCoordinates(wrist, camera.getViewMatrix())
+        sleeve.position.set((0.33 + cut.x * 0.26) * scale, -0.415 - lower, 0.037)
+        const axis = point.subtract(sleeve.position)
+        sleeve.scaling.z = axis.length()
+        sleeve.rotation.set(-Math.asin(axis.y / sleeve.scaling.z), Math.atan2(axis.x, axis.z), 0)
       } else {
+        item.position.set(hand * scale + shift, -lift - lower + 0.018 * kick, reach - kick * 0.058)
         const bore = barrel(w)
         const flash = battle.flashes.find((f) => f.mine && f.kind === w)
         const depth = flash ? distance(flash.from, flash.to) : weapons[w].range
@@ -153,6 +196,7 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
       }
     }
     const needed = new Set<Flash | Missile>()
+    laser()
     for (const f of battle.flashes) {
       if (!['lasgun', 'maula', 'cutter'].includes(f.kind)) continue
       let beam = beams.get(f)
@@ -176,14 +220,17 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
       }
       const span = distance(from, to)
       if (span < 0.12) continue
+      if (f.kind === 'cutter') {
+        laser(f, from, scope)
+        continue
+      }
       const dart = f.kind === 'maula'
       if (!beam) {
         const color: Paint = f.mine ? [1.46, 2.79, 3.26, 3] : [3.17, 0.5, 0.19, 3]
         beam = works.instance('trace ' + f.kind + f.mine, () => traceModel(dart ? brass : color, dart))
         beams.set(f, beam)
       }
-      const size =
-        (dart ? 0.012 : f.kind === 'cutter' ? 0.053 : 0.013) * clamp((f.remaining / f.duration) * 2)
+      const size = (dart ? 0.012 : 0.013) * clamp((f.remaining / f.duration) * 2)
       const t = dart ? (1 - f.remaining / f.duration) * 0.97 : 0
       beam.position.set(
         from.x + (to.x - from.x) * t,
@@ -216,34 +263,5 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
       }
     plume.update(battle.flashes, camera.position)
   }
-  let hooks: Mesh | undefined
-  function hold(enabled: boolean, t: number, lean: number) {
-    if (enabled && !hooks) {
-      hooks = works.instance('maker hooks', () => {
-        const m = new Model()
-        for (const s of [-1, 1]) {
-          const a: V = [s * 0.38, -0.224, 0.571]
-          const b: V = [s * 0.497, -0.81, 1.181]
-          m.rail(rubber, a, b, 0.021)
-          m.rail(steel, [a[0], a[1] + 0.076, a[2] - 0.061], a, 0.026, 8)
-          m.rail(brass, a, [s * 0.386, -0.29, 0.636], 0.029)
-          m.rail(canvas, [s * 0.58, -0.39, 0.14], [s * 0.398, -0.265, 0.52], 0.093, 14, 0.051)
-          m.oval(carbon, s * 0.388, -0.26, 0.579, 0.067, 0.083, 0.071)
-          for (let j = 0; j < 4; j++)
-            m.rail(
-              ink,
-              [s * 0.414, -0.202 - 0.031 * j, 0.627],
-              [s * 0.331, -0.216 - 0.032 * j, 0.614],
-              0.014,
-            )
-          m.rail(brass, b, [s * 0.508, -1.43, 1.84], 0.014)
-        }
-        return m
-      })
-      hooks.parent = camera
-    }
-    hooks?.setEnabled(enabled)
-    if (hooks && enabled) hooks.rotation.set(0.011 * Math.sin(t * 6.21), 0, lean * 0.116)
-  }
-  return { render, hold }
+  return { render, hold: ridingKit(works, camera) }
 }

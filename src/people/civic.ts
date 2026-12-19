@@ -2,7 +2,7 @@ import { Model, brass, shade, sides, iron, rubber, type Paint } from '../works/m
 import type { Works } from '../works/scene.ts'
 import { clamp } from '../geography.ts'
 import { drape, canvas, belt, night, carbon, sand, signal } from './cloth.ts'
-import { cover } from './kit.ts'
+import { cover, weave, cloak } from './kit.ts'
 import type { Person } from './patrol.ts'
 
 const cloaks: Paint[] = [[0.12, 0.257, 0.226, 4], [0.63, 0.282, 0.122, 4], sand, [0.341, 0.184, 0.17, 4]]
@@ -111,7 +111,7 @@ export function coat(v: number, marshal: boolean) {
 export function distant(person: Person, works: Works) {
   const { role, variant: v } = person.post
   const civic = role === 'artisan' || role === 'marshal'
-  const c = role === 'marshal' ? uniform : civic ? cloaks[v] : person.local ? cover(v) : carbon
+  const c = role === 'marshal' ? uniform : civic ? cloaks[v] : person.local ? night : carbon
   const prefix = 'far ' + role + v
   const body = works.instance(prefix, () => {
     const m = new Model()
@@ -119,7 +119,8 @@ export function distant(person: Person, works: Works) {
       m,
       c,
       [
-        [civic ? -0.638 : -0.14, civic ? 0.32 : 0.197, 0.174],
+        [civic ? -0.638 : -0.09, civic ? 0.36 : 0.165, civic ? 0.23 : 0.136, civic ? -0.128 : 0],
+        [civic ? -0.26 : -0.03, civic ? 0.265 : 0.172, civic ? 0.207 : 0.139, civic ? -0.072 : 0],
         [0.08, 0.176, 0.136],
         [0.45, 0.23, 0.129],
         [0.56, 0.13, 0.126],
@@ -131,7 +132,7 @@ export function distant(person: Person, works: Works) {
       m,
       person.local ? cover(v) : iron,
       [
-        [0.42, 0.223, 0.167],
+        [0.455, 0.223, 0.167],
         [0.59, 0.14, 0.14],
         [0.76, 0.116, 0.148],
         [0.849, 0.081, 0.09],
@@ -145,14 +146,31 @@ export function distant(person: Person, works: Works) {
       m.box(signal, 0, 0.545, 0.142, 0.303, 0.021, 0.026)
       m.box(rubber, 0, 0.33, -0.183, 0.381, 0.421, 0.173)
       m.rail(iron, [-0.215, 0.21, 0.227], [0.533, 0.082, 0.44], 0.056, 5)
-    } else if (!civic) m.rail(c, [0, 0.36, -0.137], [0, -0.534, -0.31], 0.151, 7, 0.267)
+    } else if (!civic) {
+      m.box(carbon, 0, 0.347, 0.102, 0.351, 0.197, 0.085, 0.033)
+      m.box(belt, 0, 0.026, 0.001, 0.386, 0.079, 0.286, 0.036)
+      for (const s of sides) m.rail(weave(v), [s * 0.206, 0.494, 0], [s * 0.205, 0.425, 0], 0.085, 7)
+    }
     return m
   })
   body.scaling.setAll(person.scale)
+  const mantle =
+    person.local && !civic ? works.instance(prefix + ' cloak', () => cloak(v, true)) : undefined
+  if (mantle) {
+    mantle.parent = body
+    mantle.position.set(0, 0.49, -0.18)
+  }
   const groups = sides.map((s) => {
     const limb = works.instance(prefix + ' ' + s, () => {
       const m = new Model()
-      m.rail(civic ? canvas : c, [s * 0.093, 0.04, 0], [s * 0.13, -0.81, 0.01], 0.108, 7, 0.064)
+      m.rail(
+        civic ? canvas : person.local ? shade(weave(v), 0.76) : c,
+        [s * 0.093, 0.04, 0],
+        [s * 0.13, -0.81, 0.01],
+        0.108,
+        7,
+        0.064,
+      )
       m.box(belt, s * 0.132, -0.825, 0.044, 0.128, 0.171, 0.231)
       if (!person.local) m.rail(signal, [s * 0.215, 0.437, 0], [s * 0.221, 0.38, 0.01], 0.098, 7)
       m.rail(c, [s * 0.217, 0.493, 0], [s * 0.29, -0.076, 0.064], 0.086, 7, 0.047)
@@ -188,5 +206,10 @@ export function distant(person: Person, works: Works) {
       limb.scaling.y = 1 - 0.22 * f.drop * live
     }
   }
-  return { parts: [body, ...groups], move, dispose: () => body.dispose(false, false), far: true }
+  return {
+    parts: mantle ? [body, mantle, ...groups] : [body, ...groups],
+    move,
+    dispose: () => body.dispose(false, false),
+    far: true,
+  }
 }

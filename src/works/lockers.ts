@@ -9,18 +9,55 @@ import { Model, iron, steel, brass, lamp, hazard, rubber, shell, sides, type Pai
 import { crate } from './salvage.ts'
 import { weapon } from './arms.ts'
 import type { Works } from './scene.ts'
+import { drape, night, pipe, carbon } from '../people/cloth.ts'
 import { displayJacket } from '../outfit.ts'
 
 const amber: Paint = [1.39, 0.65, 0.14, 3]
 const mint: Paint = [0.38, 1.29, 1.2, 3]
+// A suit dries upright, with an illuminated water insignia visible from
+// the entryway. The empty stand remains once the player has dressed.
+function fittingStand() {
+  const m = new Model()
+  m.box(iron, 0, 0.106, 0, 1.48, 0.229, 0.862, 0.071)
+  m.box(steel, 0, 0.233, 0, 1.409, 0.058, 0.799, 0.025)
+  m.box(iron, 0, 1.3, 0.371, 1.246, 2.22, 0.107, 0.05)
+  m.box([0.13, 0.261, 0.262], 0, 1.254, 0.301, 1.189, 1.936, 0.039, 0.019)
+  m.box(steel, 0, 2.31, 0.19, 1.458, 0.152, 0.529, 0.047)
+  m.box(mint, 0, 2.24, 0.034, 0.83, 0.036, 0.051)
+  for (const s of sides) {
+    m.box(iron, 0.635 * s, 1.197, 0.206, 0.128, 2.326, 0.387, 0.029)
+    m.box(mint, 0.627 * s, 1.276, 0.001, 0.039, 1.885, 0.024, 0.008)
+    m.box(brass, 0.646 * s, 0.491, -0.008, 0.126, 0.111, 0.047, 0.009)
+    m.rail(steel, [0.638 * s, 0.184, -0.35], [0.638 * s, 0.943, 0.102], 0.035, 8)
+    m.rail(steel, [0, 2.04, 0.082], [0.252 * s, 1.912, 0.054], 0.026, 8)
+    pipe(
+      m,
+      mint,
+      [
+        [0, 2.888, 0.144],
+        [s * 0.161, 2.618, 0.144],
+        [s * 0.152, 2.528, 0.144],
+        [s * 0.083, 2.464, 0.144],
+        [0, 2.445, 0.144],
+      ],
+      0.016,
+      8,
+    )
+  }
+  m.post(brass, 0, 2.01, 0.078, 0.031, 0.255)
+  m.box(rubber, 0, 2.581, 0.226, 0.502, 0.628, 0.141, 0.067)
+  m.oval(mint, 0, 2.59, 0.14, 0.083, 0.084, 0.012)
+  return m
+}
 function rack(gear: Supply) {
+  if (gear === 'stillsuit') return fittingStand()
   const m = new Model()
   crate(m, 0, -0.12, 0, iron)
   m.box(rubber, 0, 0.837, 0, 1.22, 0.069, 0.842, 0.053)
   m.box(steel, 0, 1.238, 0.446, 1.398, 0.872, 0.126, 0.085)
   m.box(rubber, 0, 1.238, 0.368, 1.217, 0.723, 0.056, 0.049)
   m.box(iron, 0, 1.692, 0.389, 1.405, 0.086, 0.293, 0.037)
-  m.box(gear === 'stillsuit' || gear === 'handbook' ? mint : amber, 0, 1.68, 0.235, 0.909, 0.022, 0.037)
+  m.box(gear === 'handbook' ? mint : amber, 0, 1.68, 0.235, 0.909, 0.022, 0.037)
   for (const s of sides) {
     m.box(steel, 0.671 * s, 1.264, 0.408, 0.047, 0.673, 0.11, 0.012)
     m.box(amber, 0.32 * s, 0.67, -0.473, 0.143, 0.017, 0.014)
@@ -28,7 +65,7 @@ function rack(gear: Supply) {
     m.rail(iron, [0.628 * s, 0.816, -0.41], [0.616 * s, 1.211, 0.386], 0.016)
   }
   m.post(iron, 0.638, 0.758, 0.415, 0.024, 1.485)
-  m.post(gear === 'stillsuit' || gear === 'handbook' ? mint : amber, 0.638, 1.98, 0.415, 0.025, 0.29, 8)
+  m.post(gear === 'handbook' ? mint : amber, 0.638, 1.98, 0.415, 0.025, 0.29, 8)
   return m
 }
 function hangingSuit() {
@@ -42,11 +79,44 @@ function hangingSuit() {
     m.colors = garment.colors
     for (let k = 3; k < m.colors.length; k += 4) m.colors[k] = m.colors[k] === 0 ? 4 : 0
   })
-  // Packed leggings beneath the jacket, and a breathing line clipped
-  // back into the collar until the suit is fitted.
-  m.box(rubber, 0, -0.129, 0, 0.36, 0.081, 0.323, 0.034)
+  // Hang each leg from the waist of the same pattern worn by the player.
   for (const s of sides) {
-    m.box(steel, 0.11 * s, -0.129, -0.165, 0.033, 0.074, 0.014, 0.007)
+    m.place([s * 0.118, -0.008, 0.01], [0, 0, 0.03 * s], () => {
+      drape(
+        m,
+        night,
+        [
+          [-0.909, 0.069, 0.066],
+          [-0.86, 0.077, 0.084],
+          [-0.685, 0.087, 0.093],
+          [-0.51, 0.08, 0.088],
+          [-0.47, 0.093, 0.087],
+          [-0.305, 0.104, 0.106],
+          [-0.115, 0.112, 0.117],
+          [-0.05, 0.098, 0.106],
+        ],
+        0.026,
+        20,
+      )
+      for (let i = 0; i < 4; i++) m.post(carbon, 0, -0.49 + i * 0.036, 0, 0.102, 0.021, 16)
+      m.box(iron, 0, -0.467, -0.08, 0.128, 0.161, 0.06, 0.028)
+      m.post(rubber, 0, -0.898, 0, 0.083, 0.052, 18)
+      pipe(
+        m,
+        rubber,
+        [
+          [s * 0.046, -0.88, -0.067],
+          [s * 0.063, -0.607, -0.061],
+          [s * 0.116, -0.446, 0],
+          [s * 0.112, -0.237, -0.053],
+          [s * 0.103, -0.105, -0.129],
+          [s * 0.077, 0.105, -0.1],
+        ],
+        0.011,
+        10,
+      )
+      m.box(brass, s * 0.051, -0.857, -0.063, 0.028, 0.04, 0.027)
+    })
     m.box(iron, 0.108 * s, 0.442, -0.101, 0.085, 0.088, 0.06, 0.026)
     m.post(brass, 0.132 * s, 0.411, -0.108, 0.015, 0.029)
   }
@@ -130,9 +200,10 @@ export class Lockers {
         const base = this.works.instance('rack ' + id, () => lit(rack(id), 2))
         base.position.set(item.x, this.terrain.sample(item.x, item.z), item.z)
         if (chamber(item.x, item.z)?.turn === -1) base.rotation.y = Math.PI
+        if (id === 'stillsuit') base.rotation.y -= 0.44
         const gear = this.works.instance('supply ' + id, () => lit(object(id), 1))
         gear.parent = base
-        gear.position.set(0, id === 'stillsuit' ? 1.04 : 1.234, 0.02)
+        gear.position.set(0, id === 'stillsuit' ? 1.455 : 1.234, 0.02)
         if (Object.hasOwn(weapons, id)) {
           if (blade(id as Weapon)) {
             gear.rotation.z = -1.22
@@ -141,7 +212,11 @@ export class Lockers {
             gear.rotation.y = 1.57
             gear.position.x = -0.214
           }
-          gear.scaling.setAll(0.798)
+          if (id === 'cutter') {
+            gear.scaling.setAll(0.535)
+            gear.position.x = -0.412
+            gear.rotation.z = 0.035
+          } else gear.scaling.setAll(0.798)
         }
         this.nearby.set(key, { ...item, gear, base })
       }

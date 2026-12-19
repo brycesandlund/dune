@@ -1,20 +1,47 @@
-import { type Target, targets } from './journey.ts'
+import { targetPoint, type Target, scarRadius } from './strikes.ts'
 import type { createWorld } from './world.ts'
 import { clamp, smooth } from './geography.ts'
 import type { Flash } from './combat.ts'
 import type { Player } from './player.ts'
 import { stormAt } from './storm.ts'
 import type { heavens } from './cycle.ts'
+import type { Terrain } from './terrain.ts'
+import { burrows } from './landmarks.ts'
 
-export const targetNames: Record<Target, string> = {
-  city: 'Arrakeen',
-  harvester: 'Spice field',
-  refinery: 'Broken tower',
+const opening = 2.24,
+  duration = 17.8
+// Survey several sight lines once the actual target tile is resident. A
+// valley wall between the observer and the mark must not hide the event.
+export function outlook(terrain: Pick<Terrain, 'sample' | 'canopy'>, target: Target) {
+  const p = targetPoint(target)
+  let y = terrain.sample(p.x, p.z)
+  if (burrows.some((b) => Math.hypot(b.x - p.x, b.z - p.z) < 130))
+    y = Math.max(y, terrain.canopy(p.x, p.z))
+  const preferred = target === 'city' ? 1.48 : target === 'harvester' ? 2.55 : 2.23
+  const span = 986
+  let best = { height: Infinity, angle: preferred, span, y }
+  for (let i = 0; i < 16; i++) {
+    const angle = preferred + ((i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI) / 8
+    let height = 428
+    for (let j = 1; j <= 12; j++) {
+      const f = j / 12
+      for (const a of [angle - 0.13, angle, angle + 0.13]) {
+        const h = terrain.sample(p.x + span * f * Math.sin(a), p.z + span * f * Math.cos(a)) - y
+        height = Math.max(height, (h + 93 * f - 12) / f)
+      }
+    }
+    if (height < best.height) best = { height, angle, span, y }
+    if (height <= 429) break
+  }
+  best.height = Math.min(best.height, 1250)
+  return best
 }
 export class Relay {
   time = 0
   target?: Target
   private flash?: Flash
+  private orbit?: ReturnType<typeof outlook>
+  private sounded = false
   private thud: (f: Flash) => void
   constructor(thud: (f: Flash) => void) {
     this.thud = thud
@@ -22,8 +49,9 @@ export class Relay {
   start(target: Target) {
     this.target = target
     this.time = 0
+    this.sounded = false
     document.body.classList.add('transmission')
-    document.getElementById('relay')!.textContent = 'Relay   /   ' + targetNames[target]
+    document.getElementById('relay')!.textContent = 'Relay   /   ' + targetPoint(target).label
   }
   // The observer is a remote camera only. Keep survival, movement,
   // exploration, worm pursuit and the server checkpoint in the vault.
@@ -33,6 +61,7 @@ export class Relay {
     dt: number,
     time: number,
     clock: number,
+    windTime: number,
     wind: number,
     sky: ReturnType<typeof heavens>,
   ) {
@@ -40,16 +69,13 @@ export class Relay {
     if (!k) return false
     const t = this.time
     const fade = document.getElementById('blackout')!
-    const end = t >= 10.4
-    const q = targets[k]
-    const span = k === 'city' ? 689 : k === 'refinery' ? 348 : 385
-    const angle = k === 'city' ? 1.488 : k === 'harvester' ? 2.55 : 2.23
-    const x = q.x + Math.sin(angle) * span,
-      z = q.z + Math.cos(angle) * span
-    const status = world.advance(end ? player.x : x, end ? player.z : z, sky)
+    const end = t >= opening + duration
+    const q = targetPoint(k)
+    const status = world.advance(end ? player.x : q.x, end ? player.z : q.z, sky)
     if ((end && status === 'ready') || status === 'error') {
-      this.target = this.flash = undefined
+      this.target = this.flash = this.orbit = undefined
       world.works.delayed = false
+      world.burst.update([], world.camera.position)
       fade.style.opacity = ''
       fade.style.background = ''
       document.body.classList.remove('transmission')
@@ -61,40 +87,51 @@ export class Relay {
       return true
     }
     this.time += dt
-    const age = t - 1.87
-    const size = k === 'city' ? 413 : 185
+    const age = t - opening
     const { camera, terrain } = world
-    const y = terrain.sample(q.x, q.z)
+    const { angle, span, height, y } = (this.orbit ??= outlook(terrain, k))
     if (!this.flash) {
-      const point = { ...q, y: y + 0.47 * size }
+      const point = { x: q.x, z: q.z, y }
       this.flash = {
         kind: 'atomic',
         from: point,
         to: point,
-        size,
+        size: scarRadius,
         mine: true,
-        duration: 8.74,
-        remaining: 8.74,
+        duration,
+        remaining: duration,
       }
     }
-    const a = angle + (0.5 - smooth(clamp(t / 10.4))) * 0.163
-    const roll = Math.sin(age * 49) * 0.008 * Math.exp(-Math.abs(age - 0.42) * 2.22)
-    camera.position.set(q.x + Math.sin(a) * span, y + span * 0.496, q.z + Math.cos(a) * span)
-    camera.rotation.set(0.396 - 0.236 * smooth(clamp(age / 5.6)) + roll, a - Math.PI, roll * 0.46)
-    camera.fov = 1.06
+    const rise = smooth(clamp(age / 15.2))
+    const a = angle + 0.116 - 0.232 * smooth(clamp(t / (duration + opening)))
+    const kick = Math.max(0, age - 1.26)
+    const roll = age > 1.26 ? 0.0068 * Math.sin(kick * 35) * Math.exp(-kick * 1.56) : 0
+    const distance = span * (1 + 0.191 * rise)
+    const altitude = height + 106 * rise
+    const z = q.z + Math.cos(a) * distance
+    camera.position.set(q.x + Math.sin(a) * distance, y + altitude, z)
+    camera.rotation.set(
+      Math.atan2(altitude - 86 - 384 * rise, distance) + roll,
+      a - Math.PI,
+      roll * 0.53,
+    )
+    camera.fov = 1.032 + 0.153 * rise
     world.works.delayed = age < 0
-    this.flash.remaining = this.flash.duration - Math.max(0, age)
-    if (age < dt && age >= 0) this.thud(this.flash)
-    world.burst.update(age >= 0 ? [this.flash] : [], camera.position)
-    world.animate(player, clock, 0, clock, wind, true)
+    this.flash.remaining = duration - age
+    if (age >= 0 && !this.sounded) {
+      this.thud(this.flash)
+      this.sounded = true
+    }
+    world.burst.update([this.flash], camera.position)
+    world.animate(player, clock, 0, windTime, wind, true)
     world.worms.update(new Map())
-    world.render(clock, wind, 0.4, time, 0.14, stormAt(terrain.seed, time, z))
-    const white = age > 0 && age < 1.6
+    world.render(windTime + wind * t, wind, 0.4, time + t, 0.14, stormAt(terrain.seed, time + t, z))
+    const white = age >= 0 && age < 2.4
     fade.style.background = white ? '#fff4d6' : '#080605'
     fade.style.opacity = String(
       white
-        ? Math.exp(-age * 3.14)
-        : Math.max(1 - smooth(clamp(t / 0.51)), smooth(clamp((t - 9.1) / 1.2))),
+        ? 0.965 * Math.exp(-age * 2.38)
+        : Math.max(1 - smooth(clamp(t / 0.53)), smooth(clamp((age - duration + 1.39) / 1.24))),
     )
     return true
   }

@@ -51,6 +51,77 @@ export function atBasin(site: Pick<Basin, 'x' | 'z' | 'cos' | 'sin'>, x: number,
   return { x: site.x + site.cos * x - site.sin * z, z: site.z + site.sin * x + site.cos * z }
 }
 
+// Extents of the six tracks and the intake in metres, relative to the
+// deck pivot. The thumper and both kinds of bite use the same footprint.
+export const crawler = { centre: 3, halfLength: 56.7, halfWidth: 20, clearance: 10, minRadius: 24 }
+
+type Machine = {
+  site: Pick<Basin, 'x' | 'z' | 'cos' | 'sin'>
+  offset: number
+  stopped: boolean
+  grounded: boolean
+}
+
+type Point = { x: number; z: number }
+function cutterAt(site: Machine['site'], time: number, offset: number, t: number) {
+  // Stay on the sand under the load if the carry-all wins the race.
+  const nextLift = t >= 182 ? haulCycle + pickup : pickup
+  return (seconds: number) => {
+    const lead = clamp(seconds, 0, Math.max(0, nextLift - t))
+    return atBasin(site, operation(time + lead, offset).x + crawler.centre, 0)
+  }
+}
+
+// The running cutter drowns out footsteps across its basin. Parked,
+// lifted or wrecked machines are quiet, even if a crew is still there.
+export function cuttingSignal(machines: readonly Machine[], p: Point, time: number) {
+  let best = 0,
+    signal: ReturnType<typeof cutterAt> | undefined
+  for (const { site, offset, stopped, grounded } of machines) {
+    if (stopped || grounded) continue
+    const job = operation(time, offset)
+    if (job.cutting <= 0) continue
+    const pos = atBasin(site, job.x + crawler.centre, 0)
+    const strength = job.cutting - (Math.hypot(pos.x - p.x, pos.z - p.z) / 640) ** 2
+    if (strength <= best) continue
+    signal = cutterAt(site, time, offset, job.t)
+    best = strength
+  }
+  return signal
+}
+
+// A heading across a working crawler can carry a worm past the stake.
+// Aim in plan view so looking up at the deck or down at the tracks works.
+export function thumperTarget(
+  machines: readonly Machine[],
+  p: { x: number; z: number; yaw: number },
+  time: number,
+) {
+  const dx = Math.sin(p.yaw),
+    dz = Math.cos(p.yaw)
+  let target: { range: number; at: (seconds: number) => { x: number; z: number } } | undefined
+  for (const { site, offset, stopped, grounded } of machines) {
+    if (stopped || grounded) continue
+    const job = operation(time, offset)
+    if (job.elevation > crawler.clearance) continue
+    const centre = atBasin(site, job.x + crawler.centre, 0)
+    const x = centre.x - p.x,
+      z = centre.z - p.z
+    const range = Math.hypot(x, z)
+    if (range > 450 || x * dx + z * dz <= 0 || (target && range >= target.range)) continue
+    const halfSpan =
+      crawler.halfLength * Math.abs(site.cos * dz - site.sin * dx) +
+      crawler.halfWidth * Math.abs(site.sin * dz + site.cos * dx)
+    // Allow a player to lead the tracks by sight. Test the entire
+    // remaining cut in the signed cross-track direction, not just the current hull.
+    const cross = x * dz - z * dx
+    const end = cross + (cutLength / 2 - job.x) * (site.cos * dz - site.sin * dx)
+    if (Math.min(cross, end) > halfSpan || Math.max(cross, end) < -halfSpan) continue
+    target = { range, at: cutterAt(site, time, offset, job.t) }
+  }
+  return target
+}
+
 // Freeze the cut exactly where power was lost. A carried load falls
 // out of the sling and the surviving pilot climbs clear. Rebuilding
 // from the recorded second keeps a disabled machine where it fell.

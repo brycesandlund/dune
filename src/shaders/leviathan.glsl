@@ -36,7 +36,7 @@ void main(){
   // Cast and receive from the same animated plates, crawler and hoist.
   // Even the translucent enamel loses its warm backlight in their shade.
   float shade=skyLight.z>.001?castAt(point,n):0.;
-  float lit=skyLight.z*sat(dot(n,sun))*(1.-.57*dustShade(point))*(1.-shade);
+  float lit=skyLight.z*stormBeam(point)*sat(dot(n,sun))*(1.-.57*dustShade(point))*(1.-shade);
   float sky=sat(.52+.49*n.y);
   float rim=pow(sat(1.+dot(n,rd)),3.);
   vec3 bounce=vec3(.32,.22,.16)+sky*vec3(.14,.15,.19);
@@ -63,5 +63,5 @@ void main(){
   vec3 result=surfaceLight(col);
   result+=skyLight.x*(.042*sky*rim+.054*step(1.5,tissue.x)*occlusion)*vec3(.76,.87,1.);
   result*=mix(1.,.12,skyLight.x*smoothstep(.3,1.45,depth)*step(.5,tissue.x));
-  gl_FragColor=vec4(finish(sandFlow(mix(result,air(rd),fog),rd,length(point-eye))),1.);
+  gl_FragColor=vec4(finish(sandFlow(mix(result,aerialLight(rd),fog),rd,length(point-eye))),1.);
 }

@@ -263,8 +263,9 @@ export class Company {
         }
         continue
       }
-      const resident = p.post.role === 'keeper' || p.post.role === 'artisan'
-      const far = d > Math.min(205, (resident ? (model?.far ? 16 : 21) : model?.far ? 28 : 36) * zoom)
+      // Keep an entire cavern in one outfit LOD. Beyond that distance
+      // the reduced rig uses the same cuts and fabrics at fewer segments.
+      const far = d > Math.min(294, (model?.far ? 61 : 72) * zoom)
       if (!model || model.far !== far) {
         model?.dispose()
         model = far ? distant(p, this.works) : rig(p, this.works)

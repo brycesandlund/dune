@@ -1,7 +1,7 @@
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { CreateCylinderVertexData } from '@babylonjs/core/Meshes/Builders/cylinderBuilder.pure'
 import { groundRise } from './works/disturbance.ts'
-import type { Charge, WormView } from './worm.ts'
+import { stakeDistance, type Charge, type WormView } from './worm.ts'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Scene } from '@babylonjs/core/scene'
@@ -253,7 +253,8 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
     closestStake = undefined
     let distance = Infinity
     for (const w of views.keys()) {
-      if (!w.thumper || w.dive || w.remaining <= 0) continue
+      const metres = stakeDistance(w)
+      if (!w.thumper || w.dive || w.hooks || metres <= 0) continue
       const slot = strikes.size
       if (!devices[slot]) {
         const stake = post(scene, material, false, 'thumper', 'stake')
@@ -262,8 +263,8 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
         devices.push({ stake, hammer })
       }
       const { stake, hammer } = devices[slot]
-      const x = w.x + w.dx * w.remaining,
-        z = w.z + w.dz * w.remaining
+      const x = w.x + w.dx * metres,
+        z = w.z + w.dz * metres
       const y = terrain.sample(x, z) + groundRise(waves, terrain, x, z)
       stake.position.set(x, y, z)
       stake.setEnabled(true)

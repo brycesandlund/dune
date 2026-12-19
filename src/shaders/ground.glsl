@@ -67,9 +67,7 @@ void main(){
     float cover=1.-smoothstep(.045,.09+.014*length(localBeacon),shaft);
     shadow*=1.-cover*smoothstep(-.08,.03,-dot(localBeacon,sun));
   }
-  // The wall cuts off the direct beam as it overtakes each ridge.
-  float inside=point.z-sandstorm.x;
-  shadow*=1.-.9*smoothstep(-135.,50.,min(inside,sandstorm.y-inside));
+  shadow*=stormBeam(point);
   float day=smoothstep(.06,.58,solar.y);
   float a=noise(p*.22), b=noise(p*.67);
   vec2 track=vec2(0.);
@@ -208,10 +206,9 @@ void main(){
   col=mix(col,vec3(1.,.72,.43),dust*sandWind*driftAmount);
   // Thinner dust above the basin keeps the lit and shadowed sides of
   // distant cliffs distinct. Keep the stronger haze in low, grazing light.
-  float optical=dist*(.00132+.00041*wind)*exp(-max(0.,point.y)*.00245);
-  optical*=1.-.33*day;
-  vec3 haze=air(rd);
-  vec3 exposed=streetlight(surfaceLight(col),vec3(.591,.449,.32),n);
+  float optical=terrainDepth(dist);
+  vec3 haze=aerialLight(rd);
+  vec3 exposed=streetlight(surfaceLight(glassField(col)),vec3(.591,.449,.32),n);
   if(hall.w!=0.){
     float span=max(length(dx),length(dy));
     vec3 floorCoat=vec3(.38,.276,.166)*(.84+.3*rockNoise(point.xz*.78,span));

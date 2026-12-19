@@ -671,7 +671,7 @@ test('a thumper needs deep sand and a clear approach even during another call', 
     assert.match(worm.plant({ ...ground, conditions: () => bed }, p, 100), /deep sand/)
   }
   assert.match(worm.plant(ground, { ...p, airborne: true }, 100), /on foot/)
-  const blocked = { ...ground, conditions: (_x, z) => (z > 35 ? rock : sand) }
+  const blocked = { ...ground, conditions: (_x, z) => (z < -35 ? rock : sand) }
   assert.match(worm.plant(blocked, p, 100), /bearing/)
   assert.deepEqual(worm.state, { pressure: 0.37, count: 0, charges: [] })
   assert.equal(worm.plant(ground, p, 100), undefined)
@@ -783,7 +783,8 @@ test('thumper calls vary around the requested size and bearing without following
     worm.plant(ground, p, 100)
     const w = worm.state.charges[0]
     assert.ok(w.thumper && w.radius >= 42 && w.radius <= 58)
-    const offset = Math.atan2(-w.dx, -w.dz) - p.yaw
+    const offset = Math.atan2(w.dx, w.dz) - p.yaw
+    assert.ok((w.x - anchor.x) * Math.sin(p.yaw) + (w.z - anchor.z) * Math.cos(p.yaw) < 0)
     assert.ok(Math.cos(offset) >= Math.cos(Math.PI / 12))
     if (Math.sin(offset) < 0) left++
     if (w.radius < 50) small++
@@ -894,7 +895,7 @@ test('every thumper size reaches the beacon across a save and an observer taking
 })
 
 test('a constrained approach cannot spend minutes crawling the last few metres before a charge', () => {
-  const canyon = { ...ground, conditions: (_x, z) => (z > 1000 ? rock : sand) }
+  const canyon = { ...ground, conditions: (_x, z) => (z < -1000 ? rock : sand) }
   const worm = new Worm(7109)
   const p = person()
   assert.equal(worm.plant(canyon, p, 450), undefined)

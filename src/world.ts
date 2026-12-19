@@ -1,6 +1,8 @@
+import { insideValley } from './plateau.ts'
 import { Flight } from './flight.ts'
 import { shields } from './works/shields.ts'
 import { hangar } from './works/wings.ts'
+import { scarRadius } from './strikes.ts'
 import { Burst } from './works/plume.ts'
 import stone from './shaders/stone.glsl?raw'
 import { burrows, shelter, city, cityLevel } from './landmarks.ts'
@@ -80,12 +82,17 @@ export async function createEngine(canvas: HTMLCanvasElement) {
       const gpu = new WebGPUEngine(canvas, {
         antialias: !new URLSearchParams(location.search).has('noaa'),
         audioEngine: false,
+        // A 24-bit fixed depth buffer loses metres of separation at the
+        // skyline with a 5 cm near plane. No passes use stencil. Request
+        // depth32float and keep precision where the distant cliffs meet.
+        stencil: false,
       })
       await gpu.initAsync(
         { jsPath: glslangJS, wasmPath: glslangWasm },
         { jsPath: twgslJS, wasmPath: twgslWasm },
       )
       await gpu.prepareGlslangAndTintAsync()
+      gpu.useReverseDepthBuffer = true
       return gpu
     } catch (e) {
       console.warn('Trying WebGL 2', e)
@@ -112,7 +119,9 @@ export async function createWorld(
   )
   const { terrain } = source
   const camera = new FreeCamera('eyes', Vector3.Zero(), scene)
-  camera.minZ = 0.05
+  // WebGL's default window depth is fixed point. Keep the near clip just
+  // in front of the eye for additional precision there.
+  camera.minZ = engine.useReverseDepthBuffer ? 0.05 : 0.15
   camera.maxZ = 4400
   camera.fov = 1.08
   const random = rand(856)
@@ -168,6 +177,8 @@ export async function createWorld(
   const daylight = [
     'sun',
     'solar',
+    'firelight',
+    'scorch',
     'skyLight',
     'sandstorm',
     'extraction',
@@ -246,7 +257,11 @@ export async function createWorld(
       void main(){
         point=position+eye;
         gl_Position=worldViewProjection*vec4(position,1.);
+#ifdef USE_REVERSE_DEPTHBUFFER
+        gl_Position.z=0.;
+#else
         gl_Position.z=gl_Position.w;
+#endif
       }`
     const mat = new ShaderMaterial(
       name,
@@ -613,7 +628,7 @@ export async function createWorld(
     const contacts = company.footprints(camera.position)
     const reach =
       journey.equipped && !player.footing.down
-        ? { maula: 0.33, lasgun: 0.88, cutter: 0.98, launcher: 1, crysknife: -0.28, sword: -0.86 }[
+        ? { maula: 0.33, lasgun: 0.88, cutter: 1.73, launcher: 1, crysknife: -0.28, sword: -0.86 }[
             journey.equipped
           ]
         : 0
@@ -634,6 +649,8 @@ export async function createWorld(
   }
   const focus = new Vector2()
   const buried = new Vector3(0, -1000, 0)
+  const burst = new Burst(scene, grain, terrain, sun, lighting)
+  const scorch = new Vector4()
   function render(
     time: number,
     wind: number,
@@ -678,14 +695,19 @@ export async function createWorld(
     storm.set(weather.front, weather.width, seconds, weather.height)
     dust.setFloat('altitude', sheltered > 0.01 ? 900 : camera.position.y - groundLevel)
     works.update(seconds, camera.position, time)
-    capital.w = Number(Math.abs(camera.position.x - city.x) < 1560 && !works.destroyed(city.x, city.z))
+    capital.w = Number(insideValley(camera.position.x, camera.position.z, 2140))
     works.dust(camera.position, extraction, downwash, pan, sweep)
     for (const mat of [sand, ripples, prints]) {
       mat.setVector4('pan', pan)
       mat.setVector4('sweep', sweep)
     }
     disperse(camera, seconds, extraction, downwash)
+    const crater = works.crater
+    if (crater) scorch.set(crater.x, crater.z, scarRadius, burst.progress)
+    else scorch.z = 0
     for (const mat of [air, dust, far, fields.material, ...lit, ...worms.materials]) {
+      mat.setVector4('firelight', burst.light)
+      mat.setVector4('scorch', scorch)
       mat.setVector4('hall', hall)
       mat.setFloat('underCover', sheltered)
       mat.setVector4('capital', capital)
@@ -722,7 +744,7 @@ export async function createWorld(
     lockers,
     flight,
     fields,
-    burst: new Burst(scene, grain),
+    burst,
     worms,
     scene,
     render,

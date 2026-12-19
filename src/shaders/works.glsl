@@ -61,7 +61,8 @@ vec3 finishMetal(vec3 n,vec3 rd, float dist, float shine){
   albedo*=1.+.14*detail*(rib+1.21*(fibre.r-.5))+.17*cloth*(speck.g-.5);
   float dust=detail*smoothstep(.41,.69,flake.r*.5+speck.g*.4+fibre.g*.1);
   albedo+=dust*vec3(.061,.039,.014)*(.24+faceUp);
-  n=normalize(n+(.036+.17*worn)*(flake-.5)+.069*(speck-.5));
+  float finishScale=kind>12.5&&kind<13.5?.05:1.;
+  n=normalize(n+finishScale*((.036+.17*worn)*(flake-.5)+.069*(speck-.5)));
   float incidence=sat(dot(sun,n));
   float skylight=sat(.51+.49*n.y);
   float bounce=sat(.56-.45*n.y);
@@ -89,7 +90,17 @@ vec3 finishMetal(vec3 n,vec3 rd, float dist, float shine){
     float sky=smoothstep(ridge-.015,ridge+.035,reflection.y);
     vec3 env=mix(vec3(.34,.196,.084)*sat(.93+reflection.y),air(reflection)*vec3(.48,.537,.649),sky);
     col=base*(.66+.62*shine)+env*(.18+.58*fres)+shine*sunGlare;
-    if(kind>11.5) {
+    if(kind>12.5 && kind<13.5){
+      // A polarised amber coating and a rolling highlight over the
+      // physical cabin. Pick up wind-driven scratches near the seals.
+      vec3 tint=mix(vec3(.823,.427,.04),vec3(1.19,.861,.206),sky*.56+.41*fres);
+      float grit=smoothstep(.57,.74,dot(fibre+flake,vec3(.15,.2,.15)));
+      float etch=smoothstep(.28,.67,streak)*grit*(1.-smoothstep(2.7,16.,dist));
+      float belt=1.-smoothstep(.031,.169,abs(reflection.y+.081));
+      col=tint*(env*(.94+.53*fres+.27*shine)+.465+.18*belt+.11*etch);
+      col+=vec3(.521,.322,.081)*pow(sat(dot(sun,reflection)),13.)*shine;
+      col+=1.47*shine*sunGlare;
+    }else if(kind>11.5) {
       // Copper interference coating on the guard's polarised visor.
       // The reflected sun and sand line move independently of the head.
       float edgeFade=smoothstep(.098,.123,p.y)*(1.-smoothstep(.15,.17,p.y));
@@ -107,14 +118,30 @@ void main(){
   vec3 rd=delta/dist;
   vec3 n=normalize(norm);
   if(dot(rd,n)>0.)n=-n;
+  bool cityBlock=rack>3.5;
+  float edge=cityBlock?(rack>4.5?smoothstep(314.,474.,dist):smoothstep(2500.,3250.,dist)):smoothstep(1310.,1610.,dist);
+  if(edge>randomPixel(gl_FragCoord.xy))discard;
   float near=1.-smoothstep(804.,937.,length(delta.xz));
   float lit=mix(1.,visibility(point.xz),near)*skyLight.z;
   vec2 occlusion=combinedShade(point);
-  lit*=occlusion.x;
+  lit*=occlusion.x*stormBeam(point);
   if(lit>.001)lit*=1.-castAt(point,n);
   float span=max(length(dFdx(point)),length(dFdy(point)));
   vec3 col=surfaceLight(finishMetal(n,rd,dist,lit));
-  if(paint.a>9.5&&paint.a<10.5)col=surfaceLight(sandstone(n,span,dist,lit));
+  if(cityBlock && paint.a>4.5 && paint.a<5.5 && abs(n.y)<.57){
+    // Deep narrow slots in the stone rather than a fully glazed facade.
+    vec2 elevation=vec2(abs(n.x)>.71?point.z:point.x,rawPos.y);
+    vec2 bay=elevation/vec2(4.836,4.313);
+    vec2 brick=floor(bay);
+    float cell=skyNoise(brick+floor((abs(n.x)>.71?point.x:point.z)/96.));
+    float row=smoothstep(3.2,5.2,rawPos.y)*smoothstep(.26,.37,cell);
+    vec2 pane=abs(fract(bay)-vec2(.5,.65));
+    float aperture=(1.-smoothstep(.178,.218+span*.16,pane.x))*(1.-smoothstep(.079,.12+span*.14,pane.y));
+    float light=smoothstep(.64,.77,cell)*skyLight.x;
+    col=mix(col,col*.217+light*vec3(.89,.393,.083),row*aperture*(1.-smoothstep(.48,2.22,span)));
+  }
+  bool cliff=paint.a>9.5&&paint.a<10.5;
+  if(cliff)col=surfaceLight(glassField(sandstone(n,span,dist,lit)));
   col=streetlight(col,paint.rgb,n);
   if(hall.w!=0.){
     vec2 surface=rawPos.xz+vec2(.43,1.24)*rawPos.y;
@@ -124,7 +151,16 @@ void main(){
     float grainTone=.514+.32*cloth.x+.28*grit.y+.26*layer;
     col=insideLight(col,paint.rgb*grainTone,n);
   }
-  if(rack>.5){
+  if(rack>2.5 && rack<3.5){
+    // Two braziers flank the pool. A cool shaft from the opening above
+    // catches the raised metalwork and the shoulders of the mantle.
+    vec3 b=normalize(vec3(.68,.82,eye.z>point.z?.78:-.78));
+    float key=.23+.58*sat(dot(n,b))+.22*sat(n.y);
+    col*=.59;
+    float reflectance=pow(sat(dot(b,reflect(rd,n))),29.);
+    col+=paint.rgb*key*vec3(1.,.94,.84)+vec3(.041,.064,.089)*sat(n.y);
+    col+=mix(vec3(.28,.20,.099),vec3(.019),step(.5,paint.a))*reflectance;
+  }else if(rack>.5&&rack<2.5){
     // Each salvage case has its own short inspection lamp.
     float surface=rack<1.5?1.:.6*sat(rawPos.y-.58);
     float strip=1.-smoothstep(.4,.74,abs(rawPos.x));
@@ -138,12 +174,37 @@ void main(){
     float glitter=skyNoise(p*40.+vec2(-sandstorm.z*1.71,swell*2.18));
     col=vec3(.018,.302,.64)*(.34+.97*swell)+vec3(.23,.61,.811)*pow(glitter,5.);
   }
+  if(paint.a>14.5){
+    vec3 refl=reflect(rd,n);
+    float rim=pow(1.-sat(dot(-rd,n)),3.);
+    float cell=skyNoise(rawPos.xy*49.+vec2(rawPos.z*46.,clockTime*.32));
+    float h=n.y-.048+.035*(cell-.5);
+    float fluid=1.-smoothstep(-.025,.019,h);
+    vec3 water=mix(vec3(.012,.10,.61),vec3(.0,.51,1.36),cell*.71+rim*.64);
+    vec3 vessel=mix(vec3(.145,.11,.078),vec3(.68,.635,.508),.55*sat(refl.y)+rim);
+    col=mix(vessel,water,fluid);
+    col+=vec3(.33,.74,.99)*(.48*exp(-abs(h)*43.)+.43*rim);
+    col+=vec3(1.02,.91,.74)*(pow(sat(dot(normalize(vec2(refl.x,refl.y)),vec2(.66,.751))),31.)*.64
+        +.7*pow(sat(1.-abs(refl.x+.74)),63.))*sat(1.+n.y);
+  }
   col+=fieldLight(n,rd);
   float haze=1.-exp(-dist*.00128*exp(-.0024*max(0.,point.y)));
-  float edge=smoothstep(1310.,1610.,dist);
-  if(edge>randomPixel(gl_FragCoord.xy))discard;
-  col=mix(col,air(rd),haze*(1.-underCover*0.954));
+  if(cityBlock){
+    // Keep the profile of the city distinct through the haze, with
+    // deeper occlusion at street level below the far shadow cascade.
+    float high=smoothstep(3.,64.,rawPos.y);
+    col*=mix(.71+.29*high,1.,sat(n.y))*(.89+.11*high);
+    haze=1.-exp(-dist*.00063*exp(-.0016*max(0.,point.y)));
+  }
+  if(cliff)haze=1.-exp(-terrainDepth(dist));
+  col=mix(col,aerialLight(rd),haze*(1.-underCover*0.954));
   vec3 finalCol=finish(sandFlow(col*occlusion.y,rd,dist));
   if(paint.a>7.5&&paint.a<9.5)finalCol=mix(finalCol,col,(1.-smoothstep(1.,18.,dist))*.8);
-  gl_FragColor=vec4(finalCol,1.);
+  float opacity=1.;
+  if(paint.a>12.5&&paint.a<13.5){
+    float rim=pow(1.-sat(dot(-rd,n)),2.74);
+    float glint=pow(sat(dot(sun,reflect(rd,n))),43.)*lit;
+    opacity=mix(sat(.395+.47*rim+.48*glint+.105*sat(n.y)),1.,smoothstep(16.,80.,dist));
+  }
+  gl_FragColor=vec4(finalCol,opacity);
 }

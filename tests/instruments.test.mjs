@@ -174,4 +174,15 @@ test('a planted call needs the recovered device and resumes at the same point af
   const planted = save({ ...acquired, seq: 2, worm: worm.state })
   assert.ok(planted)
   assert.deepEqual(save().worm, worm.state)
+  // A second call can carry beyond its stake. Both anchors must survive.
+  const p = { ...acquired, yaw: Math.PI / 2 }
+  assert.equal(
+    worm.plant(terrain, p, 100, () => ({ x: p.x + 170, z: p.z })),
+    undefined,
+  )
+  const [first, second] = worm.state.charges
+  assert.equal(first.runout, undefined)
+  assert.ok(second.runout > 160)
+  assert.ok(save({ ...planted, seq: 3, worm: worm.state }))
+  assert.deepEqual(save().worm, worm.state)
 })

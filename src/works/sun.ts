@@ -23,6 +23,11 @@ void main(){
   vec3 clip=(beam*world*vec4(position,1.)).xyz;
   depth=clip.z;
   gl_Position=vec4(clip.xy*2.-1.,depth,1.);
+#ifdef USE_REVERSE_DEPTHBUFFER
+  // Only reverse the hardware test. Receivers still compare distance
+  // along the light ray against the forward depth in the colour map.
+  gl_Position.z=1.-depth;
+#endif
 }`
 const fragmentSource = `
 precision highp float;

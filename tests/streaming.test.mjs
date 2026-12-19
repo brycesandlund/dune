@@ -142,13 +142,15 @@ test('streaming diagonal strips, eviction and revisiting agree with cold generat
 test('long-range wormsign samples real dunes, flats and rock shelves before tiles arrive', () => {
   const terrain = new Terrain(7109, undefined, 0, 320)
   const probes = []
+  // Cross the southern edge of the city into the open fields. The old
+  // strip from 0 to 1440 now falls almost entirely on the urban plateau.
   for (let x = -2560; x <= -1360; x += 55) {
-    for (let z = 0; z < 1440; z += 40) {
+    for (let z = -2240; z < -800; z += 40) {
       const { worm, flat } = terrain.conditions(x, z)
       probes.push({ x, z, worm, flat, h: terrain.sample(x, z) })
     }
   }
-  terrain.shift(-1920, 640)
+  terrain.shift(-1920, -1440)
   let sand = 0,
     shelf = 0,
     basin = 0

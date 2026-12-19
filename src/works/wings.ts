@@ -1,3 +1,4 @@
+import { scout, scoutGlass, landingGear, hinge } from './skimmer.ts'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -201,14 +202,27 @@ function wing(s: number, order: number, enemy: boolean) {
           ? enemy
             ? orange
             : ceramic
-          : k === 0
-            ? iron
-            : shade(alloy, 0.6 + ((j + 1) % 3) * 0.116)
+          : !enemy
+            ? shade(
+                k < 1 ? iron : tar,
+                0.64 + 0.27 * (1 + Math.cos(j * 0.776)) + 0.37 * (k === 4 ? 1 : 0),
+              )
+            : k === 0
+              ? iron
+              : shade(alloy, 0.6 + ((j + 1) % 3) * 0.116)
       m.face(c, point(a, u), point(b, u), point(b, v), point(a, v))
     }
     m.rail(wire, point(a, 1), point(b, 1), 0.042, 6, 0.039)
     m.rail(tar, point(a, 0.61), point(b, 0.61), 0.069 - 0.039 * a, 6)
     if (j % 2 === 1) m.rail(steel, point(a, -1), point(b, 0.64), 0.022, 5)
+  }
+  if (!enemy) {
+    for (let i = 0; i < 2; i++) {
+      const y = i === 0 ? 0.12 : -0.171
+      m.rail(i === 0 ? alloy : steel, [0, y, 0.13], point(0.161, 0.242), 0.167, 8, 0.129)
+      m.rail(rubber, [0, y, -0.228], point(0.235, -0.71), 0.136, 8, 0.064)
+    }
+    m.rail(steel, point(0.015, -0.09), point(0.144, 0.664), 0.111, 10, 0.087)
   }
   m.rail(iron, [0, 0, 0], point(0.19, 0.25), 0.164, 10, 0.067)
   m.rail(tar, [0, 0, -0.34], point(0.18, -0.71), 0.082, 8, 0.044)
@@ -229,8 +243,11 @@ function aircraft(scene: Scene, works: Works, state?: Flight) {
     meshes.push(part)
     return part
   }
-  const cabin = mount('cabin ' + enemy, () => fuselage(enemy))
-  const lens = mount('glazing', canopy)
+  const cabin = mount('cabin ' + enemy, () => (enemy ? fuselage(true) : scout()))
+  const legs = enemy ? undefined : mount('legs', landingGear)
+  const lens = mount('glazing ' + enemy, enemy ? canopy : scoutGlass)
+  // Only the scout has a cabin behind the panes. Sort its glass after the interior.
+  lens.hasVertexAlpha = !enemy
   const pilot = enemy ? null : mount('instrument panel', cockpit)
   if (pilot) {
     // A gimballed observation seat can sight the ground underneath a
@@ -241,7 +258,8 @@ function aircraft(scene: Scene, works: Works, state?: Flight) {
   const foils = sides.flatMap((s) =>
     Array.from({ length: 4 }, (_, i) => {
       const mesh = mount('foil ' + enemy + ' ' + s + ' ' + i, () => wing(s, i, enemy))
-      mesh.position.set(s * (1.41 + 0.126 * i), 3.44 - i * 0.17, -1.48 - i * 1.42)
+      if (!enemy) mesh.position.set(...hinge(s, i))
+      else mesh.position.set(s * (1.41 + 0.126 * i), 3.44 - i * 0.17, -1.48 - i * 1.42)
       return { mesh, s, i, length: span[i] }
     }),
   )
@@ -257,6 +275,7 @@ function aircraft(scene: Scene, works: Works, state?: Flight) {
     inside: boolean,
     look = 0,
   ) {
+    legs?.setEnabled(!inside)
     cabin.setEnabled(!inside)
     lens.setEnabled(!inside)
     pilot?.setEnabled(inside)
@@ -273,11 +292,12 @@ function aircraft(scene: Scene, works: Works, state?: Flight) {
     for (const { s, i, mesh } of foils) {
       const phase = t * 26.4 - i * 1.426
       const flap = Math.sin(phase) + 0.148 * Math.sin(2 * phase)
-      const sweep = (1 - open) * (1.12 - i * 0.176) + open * (-0.328 + i * 0.197)
+      const folded = enemy ? 1.12 - i * 0.176 : 1.22 + (i % 2) * 0.144 + (i >= 2 ? 0.053 : 0)
+      const sweep = (1 - open) * folded + open * (-0.328 + i * 0.197)
       mesh.rotation.set(
-        0.16 * open * Math.cos(phase),
+        0.16 * open * Math.cos(phase) + (enemy ? 0 : (1 - open) * (i >= 2 ? -0.069 : -0.147)),
         s * sweep,
-        s * (open * (0.095 + 0.282 * flap) - 0.064),
+        s * (open * (0.031 + 0.282 * flap) - (1 - open) * (enemy ? 0.064 : 0.025)),
       )
     }
     for (const m of meshes) if (m !== pilot) works.casters.push(m)
@@ -289,7 +309,25 @@ export function hangar(scene: Scene, works: Works, state: Flight) {
     patrol = aircraft(scene, works)
   function update(seconds: number, look: number) {
     const { sentry, ship, active, blades, pitch, bank } = state
-    mine.pose(ship.x, ship.y, ship.z, ship.yaw, pitch, bank, blades, seconds, active, look)
+    const lost = state.wrecked && !works.delayed
+    mine.pose(
+      ship.x,
+      ship.y - (lost ? 2.42 : 0),
+      ship.z,
+      ship.yaw,
+      lost ? 0.18 : pitch,
+      lost ? -0.47 : bank,
+      lost ? 0 : blades,
+      seconds,
+      active,
+      look,
+    )
+    if (lost) {
+      for (const { mesh, i } of mine.foils) {
+        mesh.rotation.z += ((i % 3) - 1) * 0.39
+        mesh.rotation.y *= 0.57 + 0.157 * i
+      }
+    }
     patrol.pose(
       sentry.x,
       works.destroyed(-173, 348) ? -888 : sentry.y,

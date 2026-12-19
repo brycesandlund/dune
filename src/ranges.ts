@@ -1,3 +1,4 @@
+import { insideValley } from './plateau.ts'
 import { type Basin, cellSeed, clamp, noiseSeed, rand, sandSea, smooth } from './geography.ts'
 
 export type Rock = [number, number, number, number, number]
@@ -31,6 +32,18 @@ const start: Rock[] = [
   [892, -255, 82, 78, 151],
   [-1172, -375, 125, 167, 342],
   [-1292, -254, 173, 205, 477],
+  // The western tableland rises in tiers behind the high citadel.
+  [-4895, 164, 218, 410, 674],
+  [-5070, 469, 304, 331, 875],
+  [-4910, 776, 199, 309, 501],
+  [-5010, -510, 321, 457, 796],
+  [-4690, -1023, 387, 254, 648],
+  [-4421, 1576, 422, 238, 710],
+  [-4020, 1546, 349, 175, 456],
+  [-3457, 1712, 395, 333, 659],
+  [-2980, 1570, 242, 207, 490],
+  [-3816, -1088, 307, 247, 628],
+  [-2721, -1141, 354, 296, 672],
 ]
 
 // The halo covers the maximum offset of a subsidiary crag, its full
@@ -79,6 +92,7 @@ export function formations(
         ]
         const apron = 1.47 * Math.max(rock[2], rock[3]) + 31
         if (
+          !insideValley(rock[0], rock[1], apron * 0.46) &&
           !sites.some(
             (site) => Math.hypot(rock[0] - site.x, rock[1] - site.z) < site.length * 0.66 + apron,
           )

@@ -43,10 +43,12 @@ vec3 sandRoll(vec3 behind, vec3 rd, float end, float slot){
     if(bed.g<.007 || h>.94 || h<-.19)continue;
     // Grain velocity fans away from the moving nose. The ridged folds
     // have the same nested, advected eddies as the approaching storm.
-    float outflow=abs(p.x)-.37*max(0.,-p.z);
+    // One continuous current across the bow. A hard flip of either the
+    // noise seed or lighting at the centre draws a line up the plume.
+    float outflow=sqrt(p.x*p.x+.012)-.37*max(0.,-p.z);
     vec2 feed=vec2(outflow-drift*(.53+.33*bed.b),p.z+.66*drift);
     if(ring)feed=p.xz-normalize(p.xz+vec2(.001))*eruption.w*.198;
-    vec3 wave=eddies(feed*3.5+vec2(2.3*h,p.x>.0?27.:0.));
+    vec3 wave=eddies(feed*3.5+vec2(2.3*h,1.87*p.x));
     vec2 curtain=vec2(2.1*p.x+p.z*4.+drift*3.,7.*h-1.94*drift);
     vec3 roll=eddies(curtain+wave.bg*2.8+feed*1.73);
     vec3 fold=eddies(feed*vec2(13.,19.)+roll.rg*2.2+wave.bg+vec2(h*7.,-clock));
@@ -61,7 +63,7 @@ vec3 sandRoll(vec3 behind, vec3 rd, float end, float slot){
     float opacity=1.-exp(-sigma*stepSize*4.55*eruption.y*scale);
     if(opacity<.001)continue;
     float contrast=smoothstep(-.1,.52,h);
-    float sunward=dot(right,sun)*sign(p.x)*.16+dot(along,sun)*bed.a*.16;
+    float sunward=dot(right,sun)*(.32*smoothstep(-.46,.46,p.x)-.16)+dot(along,sun)*bed.a*.16;
     float light=(.34+.41*contrast+.35*churn+sunward)*(ring?.71+.58*contrast:1.-.79*(1.-exp(-dustDepth(rayStart+rd*t))));
     vec3 dust=vec3(.244,.155,.107)*(.77+.23*contrast)+vec3(.94,.67,.41)*light*skyLight.z;
     dust*=.81+.38*fold.g+.16*(filament-.5);

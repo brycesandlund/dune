@@ -2,7 +2,9 @@ import { type Basin, basinsIn, noiseSeed, smooth, clamp } from './geography.ts'
 import { type Weapon, weapons } from './arms.ts'
 import { atBasin } from './works/operation.ts'
 
-export const city = { x: -1940, z: 255, radius: 680 }
+import { city, wards } from './plateau.ts'
+export { city }
+export const pad = { x: 210, z: -281, yaw: -1.1 }
 export const burrows = [
   { x: 272, z: 372, turn: 1, level: 2, vault: false, name: 'Sietch Tabr' },
   { x: 432, z: -770, turn: -1, level: 4, vault: false, name: 'Sietch Rih' },
@@ -47,7 +49,7 @@ export function buriedLoot(): Find[] {
   return burrows
     .filter((b) => !b.vault)
     .flatMap((b) => [
-      { id: 'stillsuit' as const, ...under(b, -9, -19) },
+      { id: 'stillsuit' as const, ...under(b, -7.8, -16) },
       { id: 'crysknife' as const, ...under(b, 10, -14) },
     ])
 }
@@ -85,8 +87,8 @@ export const cityLevel = 9
 export function urbanFoundation(x: number, z: number) {
   const u = x - city.x,
     v = Math.abs(z - city.z)
-  if (Math.abs(u) > 802 || v > 447) return 0
+  if (u < wards.left - 158 || u > wards.right + 308 || v > wards.side + 158) return 0
   const road = 1 - smooth(clamp((v - 27) / 48))
-  const edge = Math.max(Math.abs(u) - 547 - (u > 0 ? 138 * road : 0), v - 351)
+  const edge = Math.max(wards.left - u - 40, u - wards.right - 45 - 138 * road, v - wards.side - 38)
   return 1 - smooth(clamp(edge / 96))
 }

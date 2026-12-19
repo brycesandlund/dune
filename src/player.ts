@@ -1,4 +1,4 @@
-import { footfall, gait, stepSpan, strideRise } from './gait.ts'
+import { footfall, gait, sandPace, stepSpan, strideRise } from './gait.ts'
 import { Terrain, clamp, mix } from './terrain.ts'
 import { Footing } from './footing.ts'
 import type { WormView } from './worm.ts'
@@ -36,7 +36,7 @@ export class Player {
   mounted = false
   private vy = 0
   airborne = false
-  readonly footing = new Footing()
+  readonly footing = new Footing(true)
   readonly ground: Terrain
   constructor(ground: Terrain) {
     this.ground = ground
@@ -102,13 +102,19 @@ export class Player {
     this.arrowLook(dt, keys, zoom)
     const sin = Math.sin(this.yaw),
       cos = Math.cos(this.yaw)
-    const shuffle = sandwalk && crouch && !this.free && !this.airborne
+    const shuffle = sandwalk && !crouch && !this.free && !this.airborne && !this.footing.down
     this.shuffle = mix(this.shuffle, Number(shuffle), 1 - Math.exp(-dt * 12))
-    // Bunch two or three short steps between slower weight transfers.
-    const paceLow = shuffle
-      ? 1.59 + 0.38 * Math.sin(this.phase * 2.086) - 0.18 * Math.cos(this.phase * 0.837)
-      : 1.55
-    const speed = this.free ? (run ? 44 : 12) : crouch ? paceLow : run ? 6.6 * pace : 3.05
+    const speed = this.free
+      ? run
+        ? 44
+        : 12
+      : shuffle
+        ? sandPace(this.phase)
+        : crouch
+          ? 1.55
+          : run
+            ? 6.6 * pace
+            : 3.05
     const f = speed / Math.max(1, Math.hypot(strafe, walk))
     const smooth = 1 - Math.exp(-dt * 10)
     const forward = walk * (this.free ? Math.cos(this.pitch) : 1)
@@ -147,7 +153,7 @@ export class Player {
     this.z = z
     const bed = g.sample(x, z)
     const h = bed + this.footing.height
-    this.stance = mix(this.stance, crouch && !this.free ? 1.02 : 1.7, smooth)
+    this.stance = mix(this.stance, crouch && !this.free ? 1.02 : shuffle ? 1.47 : 1.7, smooth)
     // Bring both feet under the hips before landing resets the phase,
     // then ease back into the stride. Prints and skin use the same weight.
     this.strideWeight = clamp(this.strideWeight + dt * (this.airborne ? -4 : 6))
@@ -204,7 +210,8 @@ export class Player {
     )
     this.roll = mix(
       this.roll,
-      (Math.sin(this.phase * Math.PI) * 0.007 * effort + strafe * 0.013) * motion,
+      (Math.sin(this.phase * Math.PI) * (0.007 + 0.018 * this.shuffle) * effort + strafe * 0.013) *
+        motion,
       smooth,
     )
     this.sprint = mix(this.sprint, stride.run * effort, 1 - Math.exp(-dt * 6))

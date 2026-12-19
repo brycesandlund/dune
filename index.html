@@ -99,10 +99,47 @@
     </aside>
     <aside id="reserve" hidden aria-label="Family reserve">
       <header>Family reserve <button id="cancel" aria-label="Close">×</button></header>
-      <div id="destinations"></div>
-      <p id="seals"></p>
-      <button id="unseal" hidden>Confirm strike</button>
+      <div class="orders">
+        <div>
+          <div class="surveyViewport">
+            <canvas
+              id="survey"
+              width="1140"
+              height="784"
+              aria-label="Regional survey. Select a point here or enter grid coordinates."
+            ></canvas>
+          </div>
+          <div class="scaleBar">
+            <button data-lens="1.44" aria-label="Zoom out">−</button>
+            <button data-lens=".694" aria-label="Zoom in">+</button>
+            <button id="surveyHome">Reset</button>
+            <small>Drag to pan · Click to mark</small>
+          </div>
+        </div>
+        <div class="locations">
+          <h3>Known positions</h3>
+          <div id="destinations"></div>
+          <h3>Grid position <small>m</small></h3>
+          <div class="gridPair">
+            <label>X <input id="gridX" type="number" min="-1000000" max="1000000" step="1" /></label>
+            <label>Z <input id="gridZ" type="number" min="-1000000" max="1000000" step="1" /></label>
+          </div>
+          <p id="seals" role="status"></p>
+          <button id="unseal" disabled>Confirm strike</button>
+        </div>
+      </div>
     </aside>
+    <section id="rite" aria-label="Water of life" hidden>
+      <div id="trance"></div>
+      <div id="offering" hidden>
+        <h2>Water of Life</h2>
+        <p role="status" id="vow"></p>
+        <div>
+          <button id="sip"><kbd>E</kbd> Drink</button>
+          <button id="withdraw"><kbd>R</kbd> Step away</button>
+        </div>
+      </div>
+    </section>
     <div id="relay" class="mono"></div>
     <form id="talk" hidden autocomplete="off" aria-label="Conversation">
       <header>
@@ -136,11 +173,11 @@
       <div class="mono">Thumper</div>
       <div class="tunerValues">
         <div><small>Diameter</small><output id="diameter"></output></div>
-        <div><small>Approach from</small><output id="bearing"></output></div>
+        <div><small>Worm heading</small><output id="bearing"></output></div>
       </div>
       <span id="tuneGuide"
-        >Look to aim &nbsp; · &nbsp; Scroll to size &nbsp; · &nbsp; Enter to plant &nbsp; · &nbsp; T to
-        cancel</span
+        >Face your target &nbsp; · &nbsp; Scroll to size &nbsp; · &nbsp; Enter to plant &nbsp; · &nbsp; T
+        to cancel</span
       >
     </div>
     <div id="fieldKeys" hidden>
@@ -325,31 +362,33 @@
           <dd>Mouse / arrows</dd>
           <dt>Sprint</dt>
           <dd>Shift</dd>
-          <dt>Jump</dt>
+          <dt>Jump / get up</dt>
           <dd>Space</dd>
           <dt>Crouch</dt>
           <dd>C</dd>
           <dt>Recover / talk / use</dt>
           <dd>E</dd>
-          <dt>Field notes</dt>
+          <dt>Equipment / field notes</dt>
           <dd>Tab</dd>
           <dt>Talk / Voice command</dt>
           <dd>Enter</dd>
           <dt>Sandwalk after training</dt>
-          <dd>Hold C</dd>
+          <dd>Hold X</dd>
           <dt>Draw / holster</dt>
           <dd>1 – 6 / 0</dd>
-          <dt>Strike / rifle scope</dt>
+          <dt>Fire / rifle scope</dt>
           <dd>Left / hold right</dd>
+          <dt>Slice / stab</dt>
+          <dd>Left / right</dd>
           <dt>Board / leave on ground</dt>
           <dd>E</dd>
           <dt>Lift / descend</dt>
           <dd>Space / C</dd>
           <dt>Flight weapons</dt>
           <dd>3 / 6</dd>
-          <dt>Mount after training</dt>
+          <dt>Throw hooks near flank</dt>
           <dd>Jump then E</dd>
-          <dt>Balance / dismount</dt>
+          <dt>Lean to turn / release</dt>
           <dd>A D / E</dd>
           <dt>Shield belt</dt>
           <dd>H</dd>
@@ -384,8 +423,9 @@
           Travel in shade or by moonlight to conserve water. An empty silhouette ends your run. Orange
           flags mark water and a thermometer. Look for double stripes on the other flags to find a
           chronometer (gold), paracompass (teal), hydration monitor (blue), scope (white) or thumper
-          (red). Face the direction you want a worm to come from and scroll to choose its size. Both are
-          approximate. Get clear of the thumper once planted.
+          (red). Face where you want the worm to go and scroll to choose its size. For a harvester,
+          choose Ø 60 m or larger and aim ahead of its tracks. Plant, then move sideways to clear the
+          path.
         </p>
       </section>
       <button class="enter" id="back">Done</button>

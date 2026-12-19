@@ -1,5 +1,5 @@
 import { validAirframe } from './src/flight.ts'
-import { newJourney, verifyJourney } from './src/journey.ts'
+import { newJourney, verifyJourney, hooksDrawn } from './src/journey.ts'
 import { openRidge } from './src/terrain.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, randomInt } from 'node:crypto'
@@ -109,7 +109,10 @@ export function runStore(path) {
           run.journey = change.journey
           extra += credit
         }
-        if (mount(change.worm) && (!run.journey?.marks.includes('ride') || run.journey.flight?.piloted))
+        if (
+          mount(change.worm) &&
+          (!run.journey || !hooksDrawn(run.journey) || run.journey.flight?.piloted)
+        )
           return null
         if (water > run.water + extra + 1e-10) return null
         // Overlapping keepalive requests may repeat unacknowledged cells.

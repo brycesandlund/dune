@@ -58,7 +58,7 @@ void main(){
   float rough=1.+.21*wear+.27*nap+.18*(fibre.b-.5)+linen;
   n=normalize(n+.095*(fibre.rgb-.5));
   float diffuse=sat((dot(n,sun)+.13)*.885);
-  float light=skyLight.z*visibility(point.xz);
+  float light=skyLight.z*stormBeam(point)*visibility(point.xz);
   float shade=max(blocker(1,2,.151),blocker(3,3,.115));
   for(int k=4;k<18;k+=7){
     shade=max(shade,blocker(1,k,.084));

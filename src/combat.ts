@@ -1,5 +1,6 @@
 import type { Direction as Point } from './cycle.ts'
 import { clamp } from './geography.ts'
+import { contact } from './melee.ts'
 import { blade, weapons, type Weapon } from './arms.ts'
 import { award, has, fallen, recordFall, type Journey } from './journey.ts'
 import { yawDelta, type Person } from './people/patrol.ts'
@@ -152,6 +153,14 @@ export class Battle {
   injury = 0
   hitMarker = 0
   attack = 0
+  stab = false
+  private edge?: Weapon
+  private burn?: { beam: Flash; hit: Set<Person | Hull>; sight?: { position: Point; rotation: Point } }
+  cancelAttack() {
+    this.edge = undefined
+    if (this.burn) this.burn.beam.remaining = 0
+    this.burn = undefined
+  }
   hot = 0
   private warning = 0
   private count = 0
@@ -172,6 +181,7 @@ export class Battle {
     const event = { kind, from, to, mine, duration, remaining: duration, field }
     this.flashes.push(event)
     this.sound(event)
+    return event
   }
   wound(amount: number, p: Point, close = false, shield = this.j.shield, source?: Point) {
     if (shield && !close) {
@@ -220,34 +230,82 @@ export class Battle {
     this.hitMarker = 0.22
     if (remaining <= 0) {
       award(this.j, key + '@' + hull.time.toFixed(3))
-      this.flash('crash', at, at, 2.8)
+      this.flash('crash', at, at, 4.75)
       this.tell(hull.title + ' disabled', 2300)
       this.save()
     } else {
       this.damage.set(key, remaining)
-      this.flash('blast', at, at, 1.1)
+      this.flash('blast', at, at, 2.18)
     }
   }
-  shoot(p: Walker, gun = this.j.equipped, sight?: { position: Point; rotation: Point }) {
+  shoot(p: Walker, gun = this.j.equipped, sight?: { position: Point; rotation: Point }, stab = false) {
     if (!gun || this.cooldown > 0 || this.j.defeat) return
     const w = weapons[gun],
       edged = blade(gun),
       master = edged && has(this.j, 'blade')
     this.cooldown = w.period * (master ? 0.74 : 1)
     this.attack = this.cooldown
+    this.stab = edged && stab
+    if (edged) {
+      this.edge = gun
+      return
+    }
     // Fire along the sight line the player actually saw, including neck
     // lean, breath and motion. A flash keeps the eye position at release.
     const eye = sight ? up(sight.position, 0) : up(p, p.eye + p.bob)
     const aim = sight ? reticle(sight.rotation.y, sight.rotation.x) : reticle(p.yaw, p.pitch)
-    const shot = traceShot(this.world, eye, aim, w.range, edged ? (master ? 0.63 : 0.39) : 0)
+    if (gun === 'cutter') {
+      const beam = this.flash(gun, eye, offset(eye, aim, w.range), 0.91, true)
+      this.burn = { beam, hit: new Set(), sight }
+      this.cut(p)
+      return
+    }
+    const shot = traceShot(this.world, eye, aim, w.range)
     const { person, hull, head, point } = shot
     if (gun === 'launcher') this.rockets.push({ tip: eye, aim, range: w.range })
-    this.flash(gun, eye, point, edged ? 0.31 : gun === 'cutter' ? 0.248 : 0.105, true)
+    this.flash(gun, eye, point, 0.105, true)
     if (gun === 'launcher') return
-    if (person) this.hurt(person, w.power * (master ? 1.85 : 1) * (head && !edged ? 1.8 : 1))
-    else if (hull && !edged) this.strikeHull(hull, gun, point, shot.contact)
-    if (!person && !hull?.shield && shot.range < w.range && !edged)
-      this.flash('impact', point, point, 0.25)
+    if (person) this.hurt(person, w.power * (head ? 1.8 : 1))
+    else if (hull) this.strikeHull(hull, gun, point, shot.contact)
+    if (!person && !hull?.shield && shot.range < w.range) this.flash('impact', point, point, 0.25)
+  }
+
+  private swing(p: Walker, gun: Weapon) {
+    const w = weapons[gun],
+      trained = has(this.j, 'blade')
+    const eye = up(p, p.eye + p.bob)
+    const sweep = (trained ? 0.63 : 0.39) * (this.stab ? 0.55 : 1)
+    const shot = traceShot(
+      this.world,
+      eye,
+      reticle(p.yaw, p.pitch),
+      w.range + (this.stab ? 0.29 : 0),
+      sweep,
+    )
+    this.flash(gun, eye, shot.point, 0.23, true)
+    if (shot.person) this.hurt(shot.person, w.power * (trained ? 1.85 : 1) * (this.stab ? 1.23 : 1))
+  }
+  // Sweep the live beam over the scene. Each target absorbs at most one
+  // pulse, regardless of frame rate or time spent over a shield.
+  private cut(p: Walker) {
+    if (!this.burn) return
+    const { beam, sight, hit } = this.burn
+    if (beam.remaining <= 0) {
+      this.burn = undefined
+      return
+    }
+    const eye = sight ? up(sight.position, 0) : up(p, p.eye + p.bob)
+    const aim = sight ? reticle(sight.rotation.y, sight.rotation.x) : reticle(p.yaw, p.pitch)
+    const shot = traceShot(this.world, eye, aim, weapons.cutter.range)
+    const { person, hull, point } = shot
+    beam.from = eye
+    beam.to = point
+    const target = person ?? hull
+    if (target && !hit.has(target)) {
+      hit.add(target)
+      if (person) this.hurt(person, weapons.cutter.power * (shot.head ? 1.8 : 1))
+      else if (hull) this.strikeHull(hull, 'cutter', point, shot.contact)
+    }
   }
   private advanceRockets(dt: number, p: Walker) {
     for (let i = this.rockets.length - 1; i >= 0; i--) {
@@ -259,7 +317,7 @@ export class Battle {
       if (h.range >= next && r.range > 0) continue
       this.rockets.splice(i, 1)
       const at = h.point
-      this.flash('blast', at, at, 1.06)
+      this.flash('blast', at, at, 2.18)
       for (const who of this.world.people.values()) {
         const d = distance(at, up(who, 1))
         if (d < 12) this.hurt(who, 1.75 * (1 - d / 12))
@@ -330,6 +388,11 @@ export class Battle {
     this.hot = Math.max(0, this.hot - dt)
     this.hitMarker = Math.max(0, this.hitMarker - dt)
     if (this.recovery <= 0) this.injury = Math.max(0, this.injury - 0.326 * dt)
+    if (this.edge && this.cooldown <= this.attack * (1 - contact)) {
+      this.swing(p, this.edge)
+      this.edge = undefined
+    }
+    if (dt > 0 && this.burn) this.cut(p)
     this.advanceRockets(dt, p)
     for (const who of this.world.people.values()) {
       if (who.local || who.hp <= 0 || who.duty) continue

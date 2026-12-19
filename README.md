@@ -18,18 +18,20 @@ Open the local URL printed by Vite. Choose **Enter desert** to start the soundsc
 | W A S D | Walk |
 | Mouse or arrow keys | Look |
 | Shift | Sprint |
-| Space | Jump |
-| C | Crouch |
+| Space | Jump or get up after a fall. Let the impact finish, then press once |
+| C | Crouch or brace against a passing worm |
+| Hold X after training | Sandwalk with an irregular stride and pauses. C takes priority |
 | Esc | Pause and release the mouse |
 | E | Talk, recover supplies, get into the parked ornithopter or use a nearby device |
-| Tab | Field notes with bearings relative to your view, training and equipment |
+| Tab | Open field notes to check bearings or change gear. Click an item, or use the arrow keys and Enter |
 | Enter | Speak to someone in front of you. Once trained, type `V: Drop your weapon` to compel a guard. With ancestral memory you can also ask a question when alone |
 | H | Switch a recovered personal shield on or off |
 | 1–6 / 0 | Crysknife, maula, lasgun, long blade, siege laser, rocket tube / holster |
-| Left / right mouse | Attack / hold to aim through the lasgun or siege laser sight. Both start at 4× |
+| Left / right mouse | Fire / hold to aim the lasgun or siege laser. With a blade, left slices and right thrusts |
+| Space, then E or left mouse | Jump beside a passing worm and cast the equipped hooks. Lean with A and D to turn. Press E to release |
 | Space / C in an ornithopter | Climb / descend. Use WASD to fly, Shift to boost, 3 or 6 to change weapons, the right mouse button for 2.5× targeting and E to exit on the ground |
 | Q | Raise or lower a recovered field scope |
-| T | Set or cancel a recovered thumper. Face the incoming bearing, then press Enter to plant |
+| T | Set or cancel a recovered thumper. Face your target, then press Enter to plant |
 | Scroll wheel or trackpad | With a sight or field scope raised, switch between 2×, 4× and 8×. Otherwise adjust the thumper or zoom the paracompass |
 | Page Up / Page Down | Change magnification or thumper diameter. The rifle and field scope remember separate magnifications until you reload |
 | G | Bring in a sandstorm in a test world |
@@ -54,7 +56,7 @@ Watch for a plume of sand rising above distant ridges. Smaller worms start about
 - **Forward charge** — Get to rock early or crouch and slip quietly across the path on loose sand. After the first boom, listen for the rolling grind of the head cutting across the dunes. Small worms can be dodged with a sideways sprint after the head rises. Some giants charge at nearly 64 m/s. If you’re still on their line when they surface, even a full sprint may be too late.
 - **Strike from below** — When the plume disappears, watch for the ground to ripple and listen for a dry rattle underfoot. Sprint out of the ring before the floor opens. The centre stays fixed, even if you keep making noise.
 
-The sand carries everyone on it as a worm passes. A steep, fast-moving crest or a collapsing rim can knock you and nearby people onto your hands and knees. Crouching **before** the wave hits can keep you upright near its edge. If you fall, you can still look around. You regain your footing automatically, and the fall alone costs no health. Bedrock stays firm.
+The sand carries everyone on it as a worm passes. A steep, fast-moving crest or a collapsing rim can knock you and nearby people onto your hands and knees. Crouching **before** the wave hits can keep you upright near its edge. You can still look around while you’re down. When the prompt appears, press **Space** or **E**, or tap **Get up**. Nearby people stand up on their own. The knockdown itself costs no health. Bedrock stays firm.
 
 Camera shake starts only within 42 m of the rim, so use the sand and sound as your warning. Jumping cannot clear a mouth. A hit ends the run even with full water. A near miss can still leave another worm on your trail.
 
@@ -88,9 +90,13 @@ Look for double-striped flags roughly 55–86 m around the first orange post. Tu
 | Teal | Paracompass | A north-up terrain map spanning 90–540 m (180 m by default), with your position and heading at the center. Black areas are unexplored. Colored diamonds mark unclaimed flags on revealed ground. |
 | Blue | Hydration monitor | Water percentage, estimated play time left at the current loss rate, and percentage points lost per real minute. Changes in exertion, shade and temperature affect the estimate. |
 | White | Field scope | Press **Q** to look through the wide field lens. Scroll or use **Page Up / Page Down** to switch between 2×, 4× and 8×. The scope remembers its last setting until you reload. |
-| Red | Thumper | On deep sand press **T**, face where you want the worm to come from and scroll to set the target diameter. Press **Enter** and get clear. |
+| Red | Thumper | On deep sand press **T**, face where you want the worm to go and scroll to set its diameter. Press **Enter** and move sideways. |
 
-[Herbert’s glossary](https://andrejjh.github.io/duneToI.html) describes a rhythmic stake planted in sand to call a worm. In this game any worm territory works, including ordinary deep sand. A clear sandy approach must exist within 15° of the chosen bearing. Actual diameter varies by up to 16% within the species limits. The worm targets the planted stake even if you run, but crossing its path is still lethal. Both types of strike are possible. Plant again immediately to draw a worm from a different bearing. You can have up to five thumper calls active within the six-worm limit. That leaves room for movement to attract a worm even with all five stakes planted.
+[Herbert’s glossary](https://andrejjh.github.io/duneToI.html) describes a rhythmic stake planted in sand to call a worm. In this game any worm territory works, including ordinary deep sand. The worm approaches from behind you and travels along the displayed heading, with up to 15° of variation. It needs a clear path through sand. Actual diameter varies by up to 16% within the species limits. The stake stays where you planted it, even if you move. Both types of strike are possible. Plant again immediately to send another worm on a different heading. Up to five thumpers can be active at once, leaving room for movement to attract a sixth worm.
+
+To hit a harvester, face a grounded crawler within 450 m and choose **Ø 60 m or larger**. Aim where the tracks will be when the worm gets there. The worm aims beyond the stake, allowing for the crawler’s movement along its cut. It commits at planting. A late call can miss the tracks or arrive after the carry-all has lifted the load. Get well clear of the line between the stake and the machine. The heading stays visible as you aim. You have to judge the lead yourself.
+
+Movement still attracts worms while the harvester works. During a full cut, the machine drowns out footsteps up to 640 m away. An approaching worm can switch to that signal until it commits to a strike. Worms called by a thumper keep their course. When cutting stops, your footsteps can draw attention again.
 
 Scroll up to zoom in or down to zoom out. A distance scale appears briefly while zooming. On foot, you reveal roughly 50 m around your route, including travel before you find the paracompass. Free flight does not reveal terrain. Starting a new run clears all instruments and exploration.
 
@@ -121,19 +127,22 @@ In diagnostics or an unsaved world, press Esc and choose **Field visits**. Set t
 | [Broken tower](http://localhost:5173/?region=ruins) and [courier](http://localhost:5173/?region=wreck) | Inspect open cases at the wreck and around the yard. The handbook teaches sandwalking. The yard also holds the maula, siphon, long blade and siege laser. |
 | [Freight wreck](http://localhost:5173/?region=derelict&hour=15) and [wind traps](http://localhost:5173/?region=traps&hour=12) | Walk under the torn fan or watch the last working condenser spin. Listen for the metal straining in the wind. These visits use two distant sites on the test seed. |
 | [Harvester](http://localhost:5173/?region=harvester) and [carry-all](http://localhost:5173/?region=carryall) | Look for six moving tracks, the tread marks and cleared spice left behind the cutter, and a four-point lift. The crawler covers 106 m in 98 seconds. The full cut, pickup, carry and return take 280 seconds. A worm can interrupt the cycle. |
+| [Thumper at the spice field](http://localhost:5173/?region=harvester&instruments) | Press T and Enter with the default 100 m setting. Sprint right with Shift + D for about 14 seconds, then look left toward the crawler. The first call takes about 50 seconds at 1×. |
 | [Late pickup](http://localhost:5173/?region=extraction) and [rescue](http://localhost:5173/?region=rescue) | Watch the same attack at two different times in the lift. At 1× the worm reaches the harvester after 15 seconds. Its jaws take about 4.3 seconds to close. The machine's ground clearance determines the outcome. |
-| [On the rim](http://localhost:5173/?region=footing) | Watch the failed pickup on foot beside two scouts. Stand still for about 14 seconds. Try it again holding C to brace before the wave arrives. |
+| [On the rim](http://localhost:5173/?region=footing) | Watch the failed pickup on foot beside two scouts. Stand still for about 14 seconds. Wait for the get-up prompt, then press Space. Try it again holding C to brace before the wave arrives. |
 | [Fremen](http://localhost:5173/?region=fremen) and [Harkonnen](http://localhost:5173/?region=harkonnen&kit=gear) | Press E next to Nima and ask how to cross without being heard. At the spice field, watch for sentries. Look for a shield, a scoped lasgun and a rocket tube. |
 | [Gunship shields](http://localhost:5173/?region=shields) | Press H to charge your shield. Hold the right mouse button and scroll to zoom the lasgun. Fire at the fuselage or wings. A blue wave follows the impact. Press 6 to switch to rockets and watch the field flare orange as they break through. |
-| [Pilot](http://localhost:5173/?region=pilot) | Press E to board. Take off with Space. Hold C to land clear of buildings. Come to a stop before leaving. The left dial reads km/h and the right dial shows metres above terrain. The central compass matches the paracompass. Watch for a shielded gunship over the spice field. |
-| [Arrakeen](http://localhost:5173/?region=city), [palace](http://localhost:5173/?region=palace), [Captain Varro](http://localhost:5173/?region=marshal) | Follow the eastern avenue to the palace, then turn left before its doors. Ask Varro about blade work or the family secret. Check Tab for the reserve entrance. |
-| [Canyon](http://localhost:5173/?region=entrance), [Tabr](http://localhost:5173/?region=sietch), [Rih](http://localhost:5173/?region=rih) | Walk through the passage under the mountain. Look left for a stillsuit and right for a crysknife. Tabr houses the teachers. Rih has a condensation workshop. |
-| [Sister Elya](http://localhost:5173/?region=adept) and [Hadir](http://localhost:5173/?region=rider) | Ask Elya how to compel obedience, then use E at the illuminated basin. Drinking before learning the Voice kills you. Ask Hadir to explain how to mount a maker. |
-| [Riding practice](http://localhost:5173/?region=hooks) | The visit grants hook training. Wait until the mouth passes and jump with Space, then press E to grab the flank. Tap A and D against the lean. Hold W and look where you want to turn. Release with E. Falling can kill you. |
-| [Hidden reserve](http://localhost:5173/?region=vault) | Walk up to the console and use E. Choose a destination and confirm the single strike. A confirmed strike permanently destroys that place for the run. |
+| [Parked scout](http://localhost:5173/?region=ornithopter) and [pilot](http://localhost:5173/?region=pilot) | Press E to board. Take off with Space. Hold C to land clear of buildings. Come to a stop before leaving. The left dial reads km/h and the right dial shows metres above terrain. The central compass matches the paracompass. Watch for a shielded gunship over the spice field. |
+| [Arrakeen from above](http://localhost:5173/?region=arrakeen&hour=8.7) | Fly west along the avenue to see the outer wards and the high palace. The walls span 3.2 km by 2.13 km. |
+| [East gate](http://localhost:5173/?region=city), [palace](http://localhost:5173/?region=palace), [Captain Varro](http://localhost:5173/?region=marshal) | Follow the eastern avenue to the palace, then turn left before its doors. Ask Varro about blade work or the family secret. Check Tab for the reserve entrance. |
+| [Canyon](http://localhost:5173/?region=entrance), [Tabr](http://localhost:5173/?region=sietch), [Rih](http://localhost:5173/?region=rih) | Walk through the passage under the mountain. On the left, look for a [stillsuit](http://localhost:5173/?region=suit) under a turquoise water drop. Press E to put it on. A crysknife is on the right. Tabr houses the teachers. Rih has a condensation workshop. |
+| [Sister Elya](http://localhost:5173/?region=adept) and [Hadir](http://localhost:5173/?region=rider) | Ask Elya how to compel obedience. Ask Hadir to teach you to ride a maker. He gives you a pair of hooks and puts them in your hands. You can draw them again with Tab. |
+| [Water of Life](http://localhost:5173/?region=ritual) | Press E by the basin. Wait for the keeper to present the flask, then press E to drink or R to withdraw. The visit grants the Voice. Add `&untrained` to see the lethal outcome without it. |
+| [Riding practice](http://localhost:5173/?region=hooks) | Wait for the jaws to pass. Jump with Space and throw with E or left click. Lean with A or D to steer and counterbalance before you tip. Look around freely. Release with E. A missed throw near the jaws or a fall can kill you on any worm. The larger the worm, the higher the risk. |
+| [Hidden reserve](http://localhost:5173/?region=vault) and [console](http://localhost:5173/?region=reserve) | Use E at the console. Drag and zoom the relief map, then click a point, pick a landmark or enter X and Z in whole metres. Confirm to spend the single charge. The remote view follows the blast. Buildings and equipment in the marked area stay damaged for the run. |
 | [Defend the gate](http://localhost:5173/?region=gate) and [defend the pass](http://localhost:5173/?region=pass) | These encounters exist only in test worlds. Talk to the watch with E and ask them to join you. Esc closes the conversation. R begins the fight alone. Defeat both columns before they hold the lights for seven seconds. Use R to replay a completed battle. |
 
-The lesson teachers and their dialogue are original. Hold C to use learned sandwalking. Your steps vary in length and rhythm and you hear a softer scrape. Nearby patrols and allies have directional footfalls that follow their gait. An active shield broadcasts a vibration on worm territory even while standing still. Landing from a jump still makes noise. Shields stop distant fire but leave you vulnerable to up-close strikes. An injury begins to heal after four seconds without damage. Use the siege laser or rockets against machines, and rockets against shielded aircraft.
+The lesson teachers and their dialogue are original. Hold X to use learned sandwalking. Your steps vary in length and rhythm and you hear a softer scrape. Nearby patrols and allies have directional footfalls that follow their gait. An active shield broadcasts a vibration on worm territory even while standing still. Landing from a jump still makes noise. Shields stop distant fire but leave you vulnerable to up-close strikes. An injury begins to heal after four seconds without damage. Use the siege laser or rockets against machines, and rockets against shielded aircraft.
 
 ### Local dialogue
 

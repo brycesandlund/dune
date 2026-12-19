@@ -1,11 +1,24 @@
 import type { Defence } from './defence.ts'
-import { targetNames } from './reserve.ts'
-import { released, type Target } from './journey.ts'
+import { targets, targetPoint, struck, type Target, type Landmark } from './strikes.ts'
+import type { Terrain } from './terrain.ts'
+import { survey } from './survey.ts'
 import './field.css'
-import { slots, weapons } from './arms.ts'
+import { slots, weapons, type Weapon } from './arms.ts'
 import { bearingLabel } from './fieldTools.ts'
-import { has, award, skills, type Journey, type Skill } from './journey.ts'
-import { supplies, burrows, city, under, type Supply } from './landmarks.ts'
+import type { Equipment } from './sites.ts'
+import {
+  has,
+  released,
+  hitsAircraft,
+  releaseReserve,
+  award,
+  draw,
+  hooksDrawn,
+  skills,
+  type Journey,
+  type Skill,
+} from './journey.ts'
+import { supplies, burrows, city, under, pad, type Supply } from './landmarks.ts'
 import { answer, direction, greeting, type Partner } from './people/lessons.ts'
 import type { Person, Point } from './people/patrol.ts'
 import type { Player } from './player.ts'
@@ -28,6 +41,9 @@ export function field(
   resume: () => void,
   quiet: () => void,
   ignite: (k: Target) => void,
+  equipment: () => Equipment,
+  chosen: (tool?: 'scope' | 'thumper') => void,
+  terrain: Terrain,
   defence?: Defence,
 ) {
   const form = $('talk') as HTMLFormElement
@@ -69,37 +85,39 @@ export function field(
   }
   const bay = $('reserve')
   let armed: Target | undefined
-  const dests = Object.keys(targetNames) as Target[]
+  const list = $('destinations')
+  const unseal = $('unseal') as HTMLButtonElement
+  const map = survey(terrain, (order) => {
+    armed = order
+    unseal.disabled = !order
+    $('seals').textContent = order
+      ? targetPoint(order).label +
+        '  ·  ' +
+        (hitsAircraft(j, order)
+          ? 'Your parked ornithopter is inside the area. Releasing will destroy it.'
+          : 'One charge. Damage in the marked area is permanent for this run.')
+      : 'One charge remains. Mark a position or enter whole metres on both axes.'
+    for (const b of list.querySelectorAll('button'))
+      b.setAttribute('aria-pressed', String(b.value === order))
+  })
+  for (const [i, k] of (Object.keys(targets) as Landmark[]).entries()) {
+    const button = document.createElement('button')
+    button.value = k
+    add(button, 'small', '0' + (i + 1))
+    add(button, 'span', targets[k].label)
+    add(button, 'span', '↗')
+    button.onclick = () => map.focus(k)
+    list.append(button)
+  }
   function reserve() {
     if (visible() || released(j)) return
     bay.hidden = false
     quiet()
-    armed = undefined
-    const list = $('destinations')
-    const change = (choice: Target) => {
-      armed = choice
-      $('seals').textContent = targetNames[choice] + ' will be destroyed for the rest of this run.'
-      for (const b of list.querySelectorAll('button'))
-        b.setAttribute('aria-pressed', String(b.value === choice))
-      $('unseal').hidden = false
-    }
-    list.replaceChildren()
-    $('seals').textContent = 'One charge remains. Choose a location to inspect the order.'
-    $('unseal').hidden = true
-    for (const [i, k] of dests.entries()) {
-      const button = document.createElement('button')
-      button.value = k
-      add(button, 'small', '0' + (i + 1))
-      add(button, 'span', targetNames[k])
-      add(button, 'span', '↗')
-      button.onclick = () => change(k)
-      list.append(button)
-    }
+    map.reset()
   }
   $('cancel').onclick = () => close()
   $('unseal').onclick = () => {
-    if (bay.hidden || !armed || released(j)) return
-    award(j, 'strike/' + armed)
+    if (bay.hidden || !armed || !releaseReserve(j, armed)) return
     save()
     close()
     ignite(armed)
@@ -111,7 +129,7 @@ export function field(
     const out = $('notes')
     out.replaceChildren()
     const title = (t: string) => add(out, 'h3', t)
-    const route = (where: string, pt: Point) => {
+    const route = (where: string, pt: Point, aircraft = false) => {
       const a = pt.x - p.x,
         b = pt.z - p.z,
         heading = Math.atan2(a, b)
@@ -119,12 +137,53 @@ export function field(
       const arrow = add(row, 'span', '↑', 'bearing')
       arrow.style.transform = 'rotate(' + (heading - p.yaw) + 'rad)'
       const lost = released(j)
-      add(row, 'span', where + (lost && targetNames[lost] === where ? '  ·  Ruins' : ''))
+      add(
+        row,
+        'span',
+        where +
+          (aircraft
+            ? j.marks.includes('wreck/scout')
+              ? '  ·  Wreck'
+              : ''
+            : struck(lost, pt.x, pt.z)
+              ? '  ·  Ruins'
+              : ''),
+      )
       add(row, 'small', Math.round(Math.hypot(a, b)) + ' m  ·  ' + bearingLabel(heading))
+    }
+    sheet.scrollTop = 0
+    const kit = equipment()
+    const canDraw = !p.mounted && !p.free && !p.footing.down
+    if (canDraw && (has(j, 'ride') || kit.scope || kit.thumper || slots.some((w) => has(j, w)))) {
+      title('In hand')
+      const grid = add(out, 'div', '', 'loadout')
+      const held = hooksDrawn(j) ? 'hooks' : j.equipped
+      function choice(
+        item: Weapon | 'hooks' | 'scope' | 'thumper' | undefined,
+        name: string,
+        use: string,
+      ) {
+        const b = add(grid, 'button', '')
+        add(b, 'span', name)
+        add(b, 'small', use)
+        b.setAttribute('aria-pressed', String(held === item))
+        b.onclick = () => {
+          const tool = item === 'scope' || item === 'thumper' ? item : undefined
+          if (item !== 'scope' && item !== 'thumper') draw(j, item)
+          close()
+          chosen(tool)
+          save()
+        }
+      }
+      choice(undefined, 'Empty hands', 'Holster')
+      if (has(j, 'ride')) choice('hooks', 'Maker hooks', 'Leap + throw')
+      if (kit.thumper) choice('thumper', 'Thumper', 'Set bearing')
+      if (kit.scope) choice('scope', 'Field scope', '2 / 4 / 8×')
+      for (const w of slots) if (has(j, w)) choice(w, weapons[w].title, weapons[w].range + ' m')
     }
     title('Landmarks')
     route('Broken tower', { x: 226, z: -252 })
-    route('Ornithopter', j.flight ?? { x: 210, z: -281 })
+    route('Ornithopter', j.flight ?? pad, true)
     route('Spice field', { x: -124, z: 274 })
     route(burrows[0].name, northGate)
     route(burrows[1].name, under(burrows[1], 0, -148))
@@ -141,23 +200,21 @@ export function field(
         ? items.map((i) => supplies[i]).join('  ·  ')
         : 'Look for the glow of a field case near wrecks and machinery.',
     )
+    if (!has(j, 'stillsuit'))
+      add(
+        out,
+        'p',
+        'Find a stillsuit beneath the turquoise water mark on the left as you enter either sietch.',
+      )
     const training = (Object.keys(skills) as Skill[]).filter((k) => has(j, k))
     if (training.length) {
       title('Training')
       add(out, 'p', training.map((k) => skills[k]).join('  ·  '))
     }
-    if (j.marks.some((k) => Object.hasOwn(weapons, k))) {
-      title('Weapons')
-      for (const [i, w] of slots.entries())
-        if (has(j, w)) {
-          const row = add(out, 'div', i + 1 + '  ·  ' + weapons[w].title, 'way')
-          add(row, 'small', j.equipped === w ? 'DRAWN' : weapons[w].range + ' m')
-        }
-    }
     title('In the field')
     add(out, 'p', 'Travel by night. Orange flags hold water. Use E to talk or collect supplies.')
     if (has(j, 'step'))
-      add(out, 'p', 'Hold C to break your rhythm. Jumping and shields still draw worms.')
+      add(out, 'p', 'Hold X to break your rhythm. Jumping and shields still draw worms.')
     if (has(j, 'shield')) add(out, 'p', 'H switches the shield. Keep it off on deep sand.')
     if (has(j, 'memory')) add(out, 'p', 'Enter calls ancestral memory when nobody is within earshot.')
   }
@@ -260,7 +317,10 @@ export function field(
     const learn = response.teach
     if (learn) {
       award(j, learn)
-      line(skills[learn] + ' learned', 'lesson')
+      if (learn === 'ride') {
+        draw(j, 'hooks')
+        line('Maker hooks drawn  ·  Tab to change gear', 'lesson')
+      } else line(skills[learn] + ' learned', 'lesson')
       save()
     }
     // Never replace a concrete lesson, warning or control with improvised
@@ -289,11 +349,35 @@ export function field(
     reserve,
     key: (e: KeyboardEvent) => {
       if (!visible()) return false
-      if (!bay.hidden && /^Digit[1-3]$/.test(e.code))
-        bay.querySelectorAll('button')[Number(e.code.slice(-1))]?.click()
-      if (!bay.hidden && e.code === 'Enter' && !e.repeat) {
+      if (
+        !sheet.hidden &&
+        sheet.querySelector('.loadout') &&
+        /^Arrow(Left|Right|Up|Down)$/.test(e.code)
+      ) {
         e.preventDefault()
-        $('unseal').click()
+        const choices = Array.from(sheet.querySelectorAll<HTMLButtonElement>('.loadout button'))
+        const pos = choices.findIndex((b) => b === document.activeElement)
+        const delta =
+          e.code === 'ArrowLeft' ? -1 : e.code === 'ArrowRight' ? 1 : e.code === 'ArrowUp' ? -2 : 2
+        choices[pos < 0 ? 0 : (pos + delta + choices.length) % choices.length].focus()
+        return true
+      }
+      if (!bay.hidden) {
+        if (e.code === 'Escape') {
+          e.preventDefault()
+          close()
+        } else if (!(e.target instanceof HTMLInputElement)) {
+          if (/^Digit[1-3]$/.test(e.code))
+            list.querySelectorAll('button')[Number(e.code.slice(-1)) - 1]?.click()
+          if (e.code === 'Enter' && !e.repeat && e.target === document.body) {
+            e.preventDefault()
+            unseal.click()
+          }
+        } else if (e.code === 'Enter') {
+          e.preventDefault()
+          if (!unseal.disabled) unseal.focus()
+        }
+        return true
       }
       if (e.code === 'Escape' || e.code === 'Tab') {
         e.preventDefault()

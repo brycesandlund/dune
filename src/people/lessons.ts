@@ -115,11 +115,15 @@ export function answer(role: Partner, raw: string, j: Journey, prior = ''): Less
     !ask(/water of life|suck|draw|reclaim|extract|fallen|dead|body/)
   )
     return say(
-      'Rest in the shade. Orange flags mark water. A fitted suit waits inside either sietch, on the left as you enter.',
+      'Rest in the shade. Orange flags mark water. Look to your left as you enter either sietch. The turquoise drop marks the stillsuit stand.',
     )
   if (ask(/suck|reclaim|extract|draw water|fallen|dead (?:foe|guard|enemy)|(?:moisture|water).*body/))
     return say(
       'The crew left a water extractor near the broken tower. Stand by a fallen sentinel and use E. You can only draw once.',
+    )
+  if (ask(/thumper/) || (ask(/worm/) && ask(/harvester|crawler/)))
+    return say(
+      'Face the crawler while it’s still cutting. Plant the thumper on deep sand and run sideways. The worm will come from behind you. Call a big one if you want it to take the machine.',
     )
   if (
     ask(
@@ -148,7 +152,7 @@ export function answer(role: Partner, raw: string, j: Journey, prior = ''): Less
   if (role === 'guide' && (sand || (yes && /sand|cross/.test(prior))))
     return teach(
       'step',
-      'Two short, one long. Interrupt yourself. Hold C while you move and I will count the gaps with you. Never jump on drum sand.',
+      'Two short, one long. Interrupt yourself. Hold X while you move and I will count the gaps with you. Never jump on drum sand.',
     )
   if (
     role === 'adept' &&
@@ -163,7 +167,7 @@ export function answer(role: Partner, raw: string, j: Journey, prior = ''): Less
   if (role === 'rider' && (ride || (ask(/worm/) && !sand) || (yes && /hook|worm/.test(prior))))
     return teach(
       'ride',
-      'Let the mouth pass. Leap onto the flank, press E to set your hooks. A and D balance you. Hold W to steer where you look. E releases you.',
+      'Take my hooks. Let the mouth pass, jump beside the flank and press E to cast. Lean with A and D to steer. Pull back before you lose your balance. E releases both lines.',
     )
   if (role === 'marshal' && yes && /blade/.test(prior) && /secret/.test(prior))
     return say('Which would you hear first? How to handle a blade, or the family secret?')

@@ -981,12 +981,69 @@ export class Soundscape {
       env.connect(pan)
       source.stop(at + span)
     }
-    if (blast) {
-      const size = k === 'atomic' ? 3 : k === 'crash' ? 1.72 : 1
+    if (k === 'atomic') {
+      // The camera sees the flash first. The pressure front arrives with
+      // the kick in the relay view. Successively darker echoes spread
+      // left and right, leaving a bed of tumbling debris under the cloud.
+      band(2400, 390, 0.76, 0.49, 0.51)
+      band(109, 45, 0.81, 1.23, 3.3)
+      const impact = 1.26
+      band(1720, 86, 0.59, 1.93, 1.72, false, impact)
+      band(267, 41, 0.74, 7.93, 4.14, false, impact)
+      band(103, 28, 1, 0.533, 3.1, true, impact)
+      band(54, 27, 1, 0.374, 4.2, true, impact + 0.087)
+      band(737, 190, 0.66, 0.84, 4.22, false, impact + 0.322)
+      for (const side of [-1, 1]) {
+        const bubbles = ctx.createStereoPanner()
+        bubbles.pan.value = 0.52 * side
+        bubbles.connect(this.bus)
+        for (const [delay, frequency, end, width, level, duration] of [
+          [0, 84, 39, 0.75, 4.56, 10.3],
+          [0.12, 231, 70, 0.88, 2.32, 8.43],
+          [0.42, 975, 187, 0.71, 0.389, 6.28],
+          [1.13, 168, 56, 0.62, 1.68, 9.9],
+          [3.42, 101, 36, 0.65, 1.55, 9.84],
+          [5.71, 171, 53, 0.96, 0.83, 8.65],
+        ]) {
+          const at = t + impact + delay + (side > 0 ? 0.07 : 0) + 0.08 * Math.random()
+          const noise = ctx.createBufferSource(),
+            filter = ctx.createBiquadFilter(),
+            env = ctx.createGain()
+          noise.buffer = this.buffer
+          noise.loop = true
+          noise.playbackRate.value = side < 0 ? 0.79 : 1.16
+          filter.type = 'bandpass'
+          filter.Q.value = width
+          filter.frequency.setValueAtTime(frequency, at)
+          filter.frequency.exponentialRampToValueAtTime(end, at + duration)
+          const a = gain * level
+          env.gain.setValueAtTime(0, at)
+          env.gain.linearRampToValueAtTime(a, at + 0.16 + delay * 0.145)
+          env.gain.exponentialRampToValueAtTime(a * 0.39, at + duration * 0.34)
+          env.gain.exponentialRampToValueAtTime(0.0001, at + duration)
+          noise.connect(filter).connect(env).connect(bubbles)
+          noise.start(at, Math.random() * 6)
+          noise.stop(at + duration)
+        }
+      }
+    } else if (blast) {
+      const size = k === 'crash' ? 1.72 : 1
       band(149, 36, 1, 4.26, 1.6 * size)
       band(92, 28, 1, 0.51, 1.6 * size, true)
       band(1470, 85, 0.81, 0.68, 0.922)
       band(692, 149, 0.98, 0.35, 1.5 * size, false, 0.138)
+      // Short reflected crack and debris, still panned to the impact.
+      band(85, 43, 0.71, 2.84, 2.39 * size, false, 0.174)
+      for (let i = 0; i < (k === 'crash' ? 13 : 6); i++)
+        band(
+          500 + 2900 * Math.random(),
+          241,
+          0.83,
+          0.11 + 0.21 * Math.random(),
+          0.13 + 0.28 * Math.random(),
+          false,
+          0.15 + (i + Math.random()) * 0.14,
+        )
     } else if (k === 'order') {
       for (let n = 0; n < 2; n++) band(657, 487, 1, 0.066, 0.34, true, 0.21 * n)
     } else if (k === 'shield') {
@@ -1000,15 +1057,37 @@ export class Soundscape {
       }
     } else if (k === 'impact') {
       band(2760, 431, 0.72, 0.49, 0.245)
+    } else if (k === 'cutter') {
+      // Deep switch-on clack, sustained beating harmonics, then a brief
+      // discharge as the emitter goes dark.
+      band(254, 68, 1.5, 2.61, 0.52)
+      band(1660, 442, 1.25, 0.76, 0.25)
+      for (const hz of [68, 70.6, 136, 273, 488]) {
+        const osc = ctx.createOscillator(),
+          env = ctx.createGain()
+        osc.frequency.setValueAtTime(hz * 1.26, t)
+        osc.frequency.exponentialRampToValueAtTime(hz, t + 0.11)
+        osc.frequency.setValueAtTime(hz, t + 0.815)
+        osc.frequency.exponentialRampToValueAtTime(hz * 0.48, t + 1.07)
+        env.gain.setValueAtTime(0, t)
+        env.gain.linearRampToValueAtTime((hz < 100 ? 0.142 : 0.056) * gain, t + 0.067)
+        env.gain.linearRampToValueAtTime((hz < 100 ? 0.109 : 0.039) * gain, t + 0.86)
+        env.gain.exponentialRampToValueAtTime(0.0001, t + 1.144)
+        osc.connect(env).connect(pan)
+        osc.start(t)
+        osc.stop(t + 1.15)
+      }
+      band(741, 1880, 3.7, 0.76, 1.45)
+      band(596, 86, 1.07, 0.75, 0.49, false, 0.872)
     } else if (blade) {
       band(423, 2310, 1.12, 0.616, 0.47)
       band(2300, 1670, 3, 0.042, 0.22, true, 0.14)
     } else {
-      const scale = k === 'cutter' ? 1.47 : k === 'maula' ? 0.39 : 1
+      const scale = k === 'maula' ? 0.39 : 1
       band(231, 59, 1.28, 1.65 * scale, 0.53 * scale)
       band(157, 59, 1, 0.161 * scale, 0.55 * scale, true)
       band(2473, 610, 0.83, 0.376, 0.216)
-      if (k === 'lasgun' || k === 'cutter') {
+      if (k === 'lasgun') {
         band(1085 / scale, 57, 1, 0.126, 0.43 * scale, true)
         band(1679 / scale, 282, 10, 1.64, 0.71 * scale)
       }

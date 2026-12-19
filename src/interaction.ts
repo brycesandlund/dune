@@ -1,6 +1,15 @@
 import type { createWorld } from './world.ts'
-import { has, award, type Journey, launch, released, recovered, well as wellPoint } from './journey.ts'
-import { supplies, burrows } from './landmarks.ts'
+import {
+  has,
+  award,
+  draw,
+  type Journey,
+  launch,
+  released,
+  recovered,
+  well as wellPoint,
+} from './journey.ts'
+import { supplies, burrows, type Burrow } from './landmarks.ts'
 import { weapons, type Weapon } from './arms.ts'
 import type { Survival } from './cycle.ts'
 import type { Player } from './player.ts'
@@ -19,6 +28,7 @@ export function interaction(
   save: () => void,
   message: (line: string, ms?: number) => void,
   pickup: (kind: 'flask' | 'clasp') => void,
+  offer: (b: Burrow) => void,
 ) {
   function nearest(p: Player, reach = 3.25) {
     let best = reach,
@@ -58,16 +68,22 @@ export function interaction(
             life.stillsuit = true
             hint = '  ·  Water recovery active'
           }
-          if (item.id === 'handbook') hint = '  ·  Sandwalk learned  ·  Hold C'
+          if (item.id === 'handbook') hint = '  ·  Sandwalk learned  ·  Hold X'
           if (item.id === 'shield') hint = '  ·  Press H away from deep sand'
           if (Object.hasOwn(weapons, item.id)) {
-            j.equipped = item.id as Weapon
+            draw(j, item.id as Weapon)
             hint = '  ·  Click to attack  ·  0 to holster'
           }
           save()
           message(supplies[item.id] + hint, 3500)
         },
       }
+    for (const b of burrows) {
+      if (b.vault || has(j, 'memory') || world.works.destroyed(b.x, b.z)) continue
+      const a = wellPoint(b)
+      if (Math.hypot(p.x - a.x, p.z - a.z, p.y - b.level) < 4.18)
+        return { label: 'Approach the water keeper', run: () => offer(b) }
+    }
     const person = nearest(p)
     if (person)
       return {
@@ -94,23 +110,6 @@ export function interaction(
             save()
           },
         }
-      }
-    for (const b of burrows)
-      if (!b.vault) {
-        const a = wellPoint(b)
-        if (Math.hypot(p.x - a.x, p.z - a.z, p.y - b.level) < 3.85 && !has(j, 'memory'))
-          return {
-            label: has(j, 'voice') ? 'Drink the water of life' : 'Drink the water of life  ·  Poison',
-            run: () => {
-              if (!has(j, 'voice')) j.defeat = 'water of life'
-              else {
-                award(j, 'memory')
-                pickup('flask')
-                message('Ancestral memory  ·  Press Enter to listen', 5400)
-                save()
-              }
-            },
-          }
       }
   }
   return { nearby, nearest }

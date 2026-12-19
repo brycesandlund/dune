@@ -1,12 +1,13 @@
+import { isTarget, struck, type Target } from './strikes.ts'
 import type { Airframe } from './flight.ts'
 import {
   burrows,
+  pad,
   buriedLoot,
   under,
   localBasins,
   camp,
   mentors,
-  city,
   supplies,
   type Supply,
 } from './landmarks.ts'
@@ -25,16 +26,12 @@ export type Skill = keyof typeof skills
 export type Reward = Skill | Supply
 export const recovered = 0.183
 export type Defeat = 'combat' | 'water of life' | 'fall' | 'blast'
-export type Target = 'city' | 'refinery' | 'harvester'
-export const targets: Record<Target, Point> = {
-  city,
-  refinery: { x: 224, z: -193 },
-  harvester: { x: -173, z: 348 },
-}
 export interface Journey {
   flight?: Airframe
   marks: string[]
   equipped?: Weapon
+  // A rider from an older checkpoint already owns the pair from the lesson.
+  hooks?: boolean
   shield: boolean
   defeat?: Defeat
 }
@@ -44,9 +41,30 @@ export function newJourney(): Journey {
 export function has(j: Journey, what: Reward) {
   return j.marks.includes(what) || (what === 'step' && j.marks.includes('handbook'))
 }
+export function hooksDrawn(j: Journey) {
+  return !j.equipped && j.hooks !== false && has(j, 'ride')
+}
+export function draw(j: Journey, item?: Weapon | 'hooks') {
+  if (item && !has(j, item === 'hooks' ? 'ride' : item)) return false
+  j.equipped = item === 'hooks' ? undefined : item
+  if (has(j, 'ride')) j.hooks = item === 'hooks'
+  return true
+}
 export function award(j: Journey, what: string) {
   if (j.marks.includes(what)) return false
   j.marks.push(what)
+  return true
+}
+export function hitsAircraft(j: Journey, k: Target) {
+  const location = j.flight ?? pad
+  return struck(k, location.x, location.z)
+}
+// Store damage at the instant of release. Flying into the ruins later
+// must not destroy an aircraft that was elsewhere during the strike.
+export function releaseReserve(j: Journey, k: Target) {
+  if (released(j) || j.flight?.piloted || !isTarget(k)) return false
+  award(j, 'strike/' + k)
+  if (hitsAircraft(j, k)) award(j, 'wreck/scout')
   return true
 }
 export const well = (b: (typeof burrows)[number]) => under(b, 0, 27)
@@ -66,10 +84,15 @@ export function verifyJourney(previous: Journey, j: Journey, seed: number, p: Po
     previous.marks.some((key, i) => j.marks[i] !== key) ||
     typeof j.shield !== 'boolean' ||
     (j.shield && !j.marks.includes('shield')) ||
+    (j.flight?.piloted && j.marks.includes('wreck/scout')) ||
+    (j.hooks !== undefined &&
+      (typeof j.hooks !== 'boolean' ||
+        !j.marks.includes('ride') ||
+        (j.hooks && j.equipped !== undefined))) ||
     (j.equipped !== undefined &&
       (!Object.hasOwn(weapons, j.equipped) || !j.marks.includes(j.equipped))) ||
     (j.defeat !== undefined && !['combat', 'water of life', 'fall', 'blast'].includes(j.defeat)) ||
-    Object.keys(j).some((k) => !['marks', 'shield', 'equipped', 'defeat', 'flight'].includes(k))
+    Object.keys(j).some((k) => !['marks', 'shield', 'equipped', 'hooks', 'defeat', 'flight'].includes(k))
   )
     return null
   let water = 0
@@ -96,12 +119,18 @@ export function verifyJourney(previous: Journey, j: Journey, seed: number, p: Po
       if (!checked.has('voice') || !burrows.some((b) => !b.vault && distance(p, well(b)) < 4.4))
         return null
     } else if (fact.startsWith('strike/')) {
+      const order = fact.slice(7)
       if (
-        !Object.hasOwn(targets, fact.slice(7)) ||
+        !isTarget(order) ||
+        j.flight?.piloted ||
+        hitsAircraft(j, order) !== (j.marks[i + 1] === 'wreck/scout') ||
         distance(p, launch()) > 5 ||
         [...checked].some((k) => k.startsWith('strike/'))
       )
         return null
+      if (j.marks[i + 1] === 'wreck/scout') {
+        checked.add(j.marks[++i])
+      }
     } else if (fact.startsWith('lost/')) {
       const id = fact.slice(5)
       const [x, z] = id.split('/')[0].split(',').map(Number)

@@ -419,14 +419,16 @@ export function sleeve(local: boolean, lower: boolean, s: number, v: number) {
 }
 
 // Pivot at the shoulder wrap so the hem can hang loose when kneeling.
-export function cloak(v: number) {
+export function cloak(v: number, distant = false) {
   const m = new Model()
   // A travel cloak is cut away at the arms. Tight flutes widen and
   // twist towards an uneven lower hem swept behind the legs.
-  const rings = Array.from({ length: 25 }, (_, j) => {
-    const t = j / 24
-    return Array.from({ length: 36 }, (_, i): [number, number, number] => {
-      const a = (i / 35 - 0.5) * Math.PI * (1.32 - 0.35 * t),
+  const rows = distant ? 5 : 24,
+    cols = distant ? 14 : 35
+  const rings = Array.from({ length: rows + 1 }, (_, j) => {
+    const t = j / rows
+    return Array.from({ length: cols + 1 }, (_, i): [number, number, number] => {
+      const a = (i / cols - 0.5) * Math.PI * (1.32 - 0.35 * t),
         s = Math.sin(a)
       const fold = 0.021 * Math.sin(a * 14 + 0.37 * t) + 0.013 * Math.cos(a * 21 - 1.93 * t)
       const width = 0.243 + 0.043 * t + 0.178 * t * t + fold
@@ -443,6 +445,7 @@ export function cloak(v: number) {
     return [c[0], c[1], c[2], 14]
   }
   m.join(mantle(weave(v)), rings, true, false)
+  if (distant) return m
   for (const idx of [0, 2, 33, 35])
     pipe(
       m,

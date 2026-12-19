@@ -70,9 +70,11 @@ export class Pose {
     const rise = strideRise(p.phase, run) * effort
     // Transfer weight onto the supporting leg. The pelvis leads the
     // advancing knee and the shoulders turn against it, slightly later.
-    const sway = (0.029 - 0.012 * run) * effort * Math.sin(beat + 0.39)
+    const balance = p.shuffle * effort
+    const sway =
+      (0.029 - 0.012 * run) * effort * Math.sin(beat + 0.39) + 0.086 * balance * Math.cos(beat - 0.57)
     const hipTurn = 0.019 * drive * Math.cos(beat + 0.15)
-    const twist = (0.12 + 0.06 * run) * drive * Math.cos(beat - 0.14)
+    const twist = (0.12 + 0.06 * run + 0.087 * balance) * drive * Math.cos(beat - 0.14)
     const hips = new V(
       sway,
       0.941 - 0.475 * crouch - (0.034 + 0.028 * run) * effort * (1 - crouch) + rise,
@@ -138,13 +140,23 @@ export class Pose {
         -0.15 + (0.34 + 0.24 * run) * swing - 0.18 * run + 0.21 * jump + 0.54 * crouch + 0.018 * idle
       const b =
         0.33 + (0.39 + 0.27 * run) * follow + 0.72 * run + 0.62 * crouch + 0.71 * jump + 0.021 * idle
-      const spread = 0.205 + 0.23 * crouch + 0.32 * jump + run * (0.086 - 0.065 * swing)
+      const spread =
+        balance * (0.68 + sign * sway * 2.7) +
+        0.205 +
+        0.23 * crouch +
+        0.32 * jump +
+        run * (0.086 - 0.065 * swing)
       function reach(start: V, length: number, angle: number, side: number) {
         return start.add(new V(sign * side, -Math.cos(angle), Math.sin(angle)).normalize().scale(length))
       }
       const elbow = reach(shoulder, upperArm, a, spread)
       const inward = (0.086 + 0.063 * run) * follow + 0.098 * run
-      const wrist = reach(elbow, forearm, b, 0.065 + 0.13 * crouch - inward + 0.021 * idle)
+      const wrist = reach(
+        elbow,
+        forearm,
+        b,
+        0.065 + 0.48 * balance + 0.13 * crouch - inward + 0.021 * idle,
+      )
       const hand = reach(wrist, 0.157, b - 0.17 + 0.11 * (follow - swing), -0.06 - inward)
       if (brace) {
         // Catch the fall with an open hand on either side, then push off

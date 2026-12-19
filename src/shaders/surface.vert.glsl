@@ -107,6 +107,8 @@ void main(){
   }
 #endif
   gl_Position=worldViewProjection*vec4(point,1.);
-  float haze=smoothstep(85.,470.,gl_Position.w);
+  // Keep the mirage on the desert floor. Moving individual vertices on a
+  // steep face aliases the narrow crevices and high-contrast silhouettes.
+  float haze=smoothstep(85.,470.,gl_Position.w)*(1.-smoothstep(32.,98.,point.y));
   gl_Position.y+=gl_Position.w*.00032*heat*localRelief*haze*sin(.62*point.x+clockTime*4.5+sin(point.z*.24-clockTime*1.75));
 }

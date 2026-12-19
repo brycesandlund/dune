@@ -1,10 +1,10 @@
 uniform vec4 capital;
 vec3 paving(vec3 original,float span,float shadow){
   vec2 p=point.xz-capital.xz;
-  if(capital.w<.5 || abs(p.x)>587. || abs(p.y)>342.)return original;
+  if(capital.w<.5 || p.x>559. || p.x< -2750. || abs(p.y)>1116.)return original;
   vec2 lane=abs(p);
   float spill=rockNoise(p*.231,span);
-  float street=1.-smoothstep(5.,11.,max(lane.x-510.,lane.y-313.)+13.*spill);
+  float street=1.-smoothstep(5.,11.,max(max(p.x-510.,-p.x-2700.),lane.y-1065.)+13.*spill);
   if(street<.002)return original;
   vec2 slabs=p/vec2(2.04,1.13);
   slabs.x+=step(.5,fract(slabs.y*.5))*.5;
@@ -40,6 +40,8 @@ vec3 streetlight(vec3 col,vec3 albedo,vec3 n){
   if(capital.w<.5)return col;
   vec3 p=point-capital.xyz;
   if(abs(p.z)>135.||p.x< -86.||p.x>570.||p.y>36.)return col;
+  // A hit on the court leaves the distant wards and their paving intact.
+  if(scorch.z>0. && length(point.xz-scorch.xy)<scorch.z)return col;
   float s=p.z>.0?1.:-1.;
   float x=12.+24.5*clamp(floor((p.x-12.)/24.5+.5),0.,20.);
   float lamp=lantern(vec3(x,7.32,s*19.14)-p,n,4.75);

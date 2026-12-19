@@ -1,11 +1,15 @@
 import { START } from '../cycle.ts'
-import { chassis, engulfing, groundRise } from './disturbance.ts'
+import { chassis, catchesHarvester, groundRise } from './disturbance.ts'
 import { award } from '../journey.ts'
 import type { WormView, Worm } from '../worm.ts'
-import { remains } from './aftermath.ts'
-import { released, type Target } from '../journey.ts'
+import { collapse, remains } from './aftermath.ts'
+import { released } from '../journey.ts'
+import { targetPoint, scarRadius, type Target } from '../strikes.ts'
 import type { Hull } from '../combat.ts'
 import type { Journey } from '../journey.ts'
+import { boroughs, citadelX } from '../boroughs.ts'
+import { insideValley } from '../plateau.ts'
+import { stonework, streets, walls, citadel } from './boroughs.ts'
 import { districtPlan } from './metropolis.ts'
 import { city, cityLevel, burrows, type Burrow } from '../landmarks.ts'
 import { precinct, lid, gallery } from './caverns.ts'
@@ -20,7 +24,15 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Terrain } from '../terrain.ts'
 import { type Basin, cellSeed, clamp, smooth } from '../geography.ts'
-import { atBasin, cutEnds, disabledOperation, haulCycle, operation, sweptBed } from './operation.ts'
+import {
+  atBasin,
+  crawler,
+  cutEnds,
+  disabledOperation,
+  haulCycle,
+  operation,
+  sweptBed,
+} from './operation.ts'
 import { carryall, rotor, hoist } from './carrier.ts'
 import { harvester, cutter } from './crawler.ts'
 import { sides, type Model } from './model.ts'
@@ -65,21 +77,34 @@ export class Works {
       const call = cutEnds - 3 - 42
       if (t < call || t >= call + dt) continue
       const dice = Math.abs(cellSeed(this.terrain.seed + cycle, m.site.x, m.site.z))
-      if (dice % 5 === 0)
+      if (dice % 5 < 2)
         worm.extraction(this.terrain, atBasin(m.site, 53, 0), 42 + (dice % 52), 57 + (dice % 40))
     }
   }
+  private losses(id: string) {
+    const when = (key: string) =>
+      Number(this.j.marks.find((k) => k.startsWith(key + '@'))?.split('@')[1] ?? Infinity)
+    const swallowed = when('swallowed/' + id)
+    const lost = Math.min(when('wreck/' + id), swallowed)
+    const crash = when('wreck/' + id.replace('crawler', 'carrier'))
+    return { swallowed, lost, crash }
+  }
   strike(time: number) {
+    if (!this.waves.some((w) => w.bites && w.r >= crawler.minRadius)) return false
+    let struck = false
     for (const m of this.sounds) {
-      const id = 'swallowed/' + m.id + '@'
-      if (this.j.marks.some((k) => k.startsWith(id))) continue
-      if (!this.waves.some((w) => w.bites && w.r >= 24 && engulfing(w, m.x, m.z, 9))) continue
-      const op = operation(time, m.offset)
-      if (op.elevation > 10 && !m.stopped && !m.grounded) continue
-      award(this.j, id + time.toFixed(3))
+      const { swallowed, lost, crash } = this.losses(m.id)
+      if (swallowed < Infinity) continue
+      // The render transform can trail by several physics steps at 8×.
+      const op = disabledOperation(time, m.offset, lost, crash)
+      if (!this.waves.some((w) => catchesHarvester(w, m.site, op))) continue
+      award(this.j, 'swallowed/' + m.id + '@' + time.toFixed(3))
+      struck = true
     }
+    return struck
   }
   private scar?: Target
+  crater?: ReturnType<typeof targetPoint>
   private streets: Block[][] = []
   private plants = new Map<string, Plant>()
   private models = new Map<string, Mesh>()
@@ -190,13 +215,7 @@ export class Works {
     boxes.push(...aircraft.boxes)
     const update = (seconds: number, eye: Vector3) => {
       truck.time = aircraft.time = seconds
-      const wreck = (m: Hull) =>
-        Number(this.j.marks.find((k) => k.startsWith('wreck/' + m.id + '@'))?.split('@')[1] ?? Infinity)
-      const swallowed = Number(
-        this.j.marks.find((k) => k.startsWith('swallowed/' + truck.id + '@'))?.split('@')[1] ?? Infinity,
-      )
-      const lost = Math.min(wreck(truck), swallowed),
-        crash = wreck(aircraft)
+      const { swallowed, lost, crash } = this.losses(truck.id)
       const failed = lost < Infinity,
         grounded = crash < Infinity
       const op = disabledOperation(seconds, timeOffset, lost, crash)
@@ -317,11 +336,15 @@ export class Works {
   }
   private capital(): Plant {
     const meshes: Mesh[] = []
+    const blast = this.crater
+    const hit = blast && Math.hypot(blast.x - city.x, blast.z - city.z) < 1100
     for (let i = 0; i < 7; i++) {
-      const district = this.instance('Arrakeen ' + i, () => {
+      const district = this.instance((hit ? 'Devastated court ' : 'Arrakeen ') + i, () => {
         const design = districtPlan(i)
         this.streets[i] = design.boxes
-        return design.model
+        const m = stonework(design.model)
+        if (hit) collapse(m, design.boxes, blast.x - city.x, blast.z - city.z)
+        return m
       })
       district.position.set(city.x, cityLevel, city.z)
       meshes.push(district)
@@ -334,28 +357,70 @@ export class Works {
       update: () => {},
     }
   }
-  private ruins(k: Target, site: Structure['site'], level: number): Plant {
-    const { model, boxes } = remains(k, level)
-    const block = this.instance('remains ' + k, () => model)
+  // Geometry on this scale is streamed as city blocks. Buildings exist
+  // once, with their own collision and shadows. The second layer contains
+  // only small facade details and fades away well before it is unloaded.
+  private districts(keep: Set<string>) {
+    if (!insideValley(this.cx, this.cz, 3650)) return
+    const add = (
+      key: string,
+      u: number,
+      v: number,
+      reach: number,
+      make: () => ReturnType<typeof streets>,
+      range: number,
+    ) => {
+      const x = city.x + u,
+        z = city.z + v
+      if (Math.hypot(x - this.cx, z - this.cz) > range + reach + 300) return
+      keep.add(key)
+      if (this.plants.has(key)) return
+      const { model, boxes } = make()
+      if (!model.indices.length) return
+      if (this.crater && (key === 'High palace' || key === 'Walls'))
+        collapse(model, boxes, this.crater.x - x, this.crater.z - z)
+      const mesh = model.mesh(this.scene, this.material, key)
+      mesh.position.set(x, cityLevel, z)
+      this.plants.set(key, {
+        site: { x, z, cos: 1, sin: 0 },
+        reach,
+        meshes: [mesh],
+        boxes,
+        update: () => {},
+      })
+    }
+    add('Walls', 0, 0, 2950, walls, 3250)
+    add('High palace', citadelX, 0, 670, citadel, 3250)
+    for (const b of boroughs) {
+      const hit = this.crater
+        ? (x: number, z: number) => this.destroyed(city.x + b.x + x, city.z + b.z + z)
+        : undefined
+      add(b.key, b.x, b.z, 230, () => streets(b, false, hit), 3250)
+      add(b.key + ' fittings', b.x, b.z, 230, () => streets(b, true, hit), 474)
+    }
+  }
+  private ruins(site: Structure['site'], level: number): Plant {
+    const { model, boxes } = remains(level)
+    const block = this.instance('remains', () => model)
     block.position.set(site.x, level, site.z)
     block.rotation.y = Math.atan2(-site.sin, site.cos)
     return { site, reach: 620, meshes: [block], boxes, update: () => {} }
   }
   destroyed(x: number, z: number) {
-    return this.scar === 'city'
-      ? Math.abs(x - city.x) < 560 && Math.abs(z - city.z) < 331
-      : this.scar === 'harvester'
-        ? Math.hypot(x + 173, z - 348) < 151
-        : this.scar === 'refinery' && Math.hypot(x - 224, z + 193) < 144
+    return !!this.crater && (x - this.crater.x) ** 2 + (z - this.crater.z) ** 2 <= scarRadius ** 2
   }
   private refresh() {
     const { terrain } = this
     const scar = this.delayed ? undefined : released(this.j)
     if (scar !== this.scar) {
       this.scar = scar
+      this.crater = scar ? targetPoint(scar) : undefined
       this.cx = Infinity
       for (const [id, p] of this.plants)
-        if (this.destroyed(p.site.x, p.site.z)) {
+        if (
+          this.crater &&
+          Math.hypot(this.crater.x - p.site.x, this.crater.z - p.site.z) < scarRadius + p.reach
+        ) {
           for (const mesh of p.meshes) mesh.dispose(true, false)
           this.plants.delete(id)
         }
@@ -364,13 +429,10 @@ export class Works {
     this.cx = terrain.cx
     this.cz = terrain.cz
     const keep = new Set<string>()
-    if (Math.hypot(city.x - this.cx, city.z - this.cz) < 2300) {
+    this.districts(keep)
+    if (Math.hypot(city.x - this.cx, city.z - this.cz) < 4200) {
       keep.add('city')
-      if (!this.plants.has('city'))
-        this.plants.set(
-          'city',
-          scar === 'city' ? this.ruins(scar, { ...city, cos: 1, sin: 0 }, cityLevel) : this.capital(),
-        )
+      if (!this.plants.has('city')) this.plants.set('city', this.capital())
     }
     for (const b of burrows) {
       if (Math.hypot(b.x - this.cx, b.z - this.cz) > 1530) continue
@@ -385,7 +447,7 @@ export class Works {
         this.plants.set(
           key,
           scar && this.destroyed(b.x, b.z)
-            ? this.ruins(scar, b, b.level)
+            ? this.ruins(b, b.level)
             : b.rich
               ? this.extraction(b)
               : this.abandoned(b),

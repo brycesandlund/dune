@@ -1,6 +1,6 @@
 import type { WormView } from '../worm.ts'
 import { groundRise } from '../wake.ts'
-import { atBasin } from './operation.ts'
+import { atBasin, crawler, type operation } from './operation.ts'
 import type { FieldSite } from './space.ts'
 import type { Terrain } from '../terrain.ts'
 import { clamp, smooth } from '../geography.ts'
@@ -8,6 +8,49 @@ import { clamp, smooth } from '../geography.ts'
 type Ground = Pick<Terrain, 'sandWeight'>
 
 export { groundRise }
+
+const mouthWidth = 0.94,
+  behind = 0.49,
+  ahead = 0.08
+
+// Test the actual span of the tracks and intake. A sinkhole is round,
+// while a lateral bite is a short strip across the moving mouth.
+function overlapsDeck(w: WormView, site: FieldSite, travel: number) {
+  const { halfLength: a, halfWidth: b } = crawler
+  const x = w.x - site.x,
+    z = w.z - site.z
+  const u = x * site.cos + z * site.sin - travel - crawler.centre
+  const v = z * site.cos - x * site.sin
+  const width = mouthWidth * w.r
+  if (w.radial) return Math.hypot(Math.max(0, Math.abs(u) - a), Math.max(0, Math.abs(v) - b)) < width
+
+  // Project the active strip from engulfing() onto the two axes of each box.
+  const dx = w.dx * site.cos + w.dz * site.sin
+  const dz = w.dz * site.cos - w.dx * site.sin
+  const c = Math.abs(dx),
+    s = Math.abs(dz)
+  const back = (behind - ahead) * 0.5 * w.r,
+    depth = (behind + ahead) * 0.5 * w.r
+  return (
+    Math.abs(u - back * dx) < a + depth * c + width * s &&
+    Math.abs(v - back * dz) < b + depth * s + width * c &&
+    Math.abs(u * dx + v * dz - back) < depth + a * c + b * s &&
+    Math.abs(u * dz - v * dx) < width + a * s + b * c
+  )
+}
+
+export function catchesHarvester(
+  w: WormView,
+  site: FieldSite,
+  op: Pick<ReturnType<typeof operation>, 'x' | 'elevation'>,
+) {
+  return (
+    w.bites &&
+    w.r >= crawler.minRadius &&
+    op.elevation <= crawler.clearance &&
+    overlapsDeck(w, site, op.x)
+  )
+}
 
 // Fit the rigid chassis to the average of its six track contacts. The
 // hoist takes its load progressively as the crawler clears the ground.
@@ -23,7 +66,6 @@ export function chassis(
   // Roll the cutter down first, leaving the rear bogies above the rim
   // as the lip folds over. An ambush follows the actual swallowing stroke
   // through the same checkpoint, even with a second worm passing nearby.
-  const centre = atBasin(site, x, 0)
   const mouth =
     age >= 0
       ? waves.find(
@@ -32,7 +74,8 @@ export function chassis(
             w.elapsed >= 0 &&
             w.elapsed >= age - 1 &&
             w.stroke < 1.25 &&
-            Math.hypot(w.x - centre.x, w.z - centre.z) < 0.94 * w.r + 9,
+            w.r >= crawler.minRadius &&
+            overlapsDeck(w, site, x),
         )
       : undefined
   const sink = mouth ? clamp(mouth.stroke / 1.23) : smooth(clamp(age / 1.48))
@@ -62,12 +105,12 @@ export function engulfing(w: WormView, x: number, z: number, radius = 0) {
   if (!w.bites) return false
   const dx = x - w.x,
     dz = z - w.z
-  const reach = 0.94 * w.r + radius
+  const reach = mouthWidth * w.r + radius
   if (w.radial) return Math.hypot(dx, dz) < reach
   const forward = dx * w.dx + dz * w.dz
   return (
-    forward >= -0.49 * w.r - radius &&
-    forward <= 0.08 * w.r + radius &&
+    forward >= -behind * w.r - radius &&
+    forward <= ahead * w.r + radius &&
     Math.abs(dx * w.dz - dz * w.dx) < reach
   )
 }

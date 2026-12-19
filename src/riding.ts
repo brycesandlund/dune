@@ -1,9 +1,9 @@
 import { clamp, mix, smooth } from './geography.ts'
-import { wormView, type Charge, type Hooks, type Worm } from './worm.ts'
+import { riderPitch, wormView, type Charge, type Hooks, type Worm } from './worm.ts'
 import { hookPoint } from './leviathan.ts'
 import { sandShift } from './wake.ts'
 import type { Player } from './player.ts'
-import { has, type Journey } from './journey.ts'
+import { has, hooksDrawn, type Journey } from './journey.ts'
 
 export function flank(w: Charge, p: Pick<Player, 'x' | 'z'>) {
   if (!w.locked || w.below || w.dive || w.hooks || w.age >= 292 || w.remaining < -1.69 * w.radius)
@@ -22,6 +22,29 @@ export function flank(w: Charge, p: Pick<Player, 'x' | 'z'>) {
   return Math.sign(across)
 }
 
+// A missed cast near the jaws is dangerous too. Keep the danger zone
+// tight so jumping at a pickup or using E on empty sand is always safe.
+function nearCast(w: Charge, p: Player) {
+  if (!w.locked || w.below || w.dive || w.hooks || w.age >= 292 || w.remaining < -2.2 * w.radius)
+    return false
+  const x = p.x - w.x,
+    z = p.z - w.z
+  const back = -x * w.dx - z * w.dz,
+    side = Math.abs(x * w.dz - z * w.dx)
+  return (
+    back >= -0.55 * w.radius &&
+    back <= 2.1 * w.radius &&
+    side > 0.86 * w.radius &&
+    side < 1.56 * w.radius + 3
+  )
+}
+
+// An early throw spends less time on the flank than losing both lines at speed.
+export function fallRisk(radius: number, riding: boolean) {
+  const scale = Math.sqrt(clamp((radius - 8) / 217))
+  return riding ? mix(0.42, 0.97, scale) : mix(0.16, 0.87, scale)
+}
+
 // An unstable balance with damping and changing load. A sustained pull
 // in either direction is as dangerous as failing to correct a slip.
 export function lean(h: Hooks, dt: number, correction: number, seed: number) {
@@ -37,6 +60,7 @@ const pickup = (w: Charge, time: number) =>
   smooth(clamp(time / (1.07 + Math.min(1.6, w.radius * 0.014))))
 export class Riding {
   active?: Charge
+  private fate: () => number
   private j: Journey
   private save: () => void
   private tell: (line: string, ms?: number) => void
@@ -46,7 +70,9 @@ export class Riding {
     j: Journey,
     save: () => void,
     tell: (line: string, ms?: number) => void,
+    fate: () => number = Math.random,
   ) {
+    this.fate = fate
     this.j = j
     this.save = save
     this.tell = tell
@@ -59,7 +85,8 @@ export class Riding {
   prompt(worm: Worm, p: Player) {
     if (!has(this.j, 'ride') || p.free || p.mounted) return
     for (const w of worm.state.charges) {
-      if (flank(w, p)) return p.airborne ? 'Set the hooks' : 'Leap and set hooks  ·  Space then E'
+      if (flank(w, p) && hooksDrawn(this.j))
+        return p.airborne ? 'Throw hooks' : 'Jump, then throw  ·  Space + E'
     }
   }
   use(worm: Worm, p: Player) {
@@ -68,7 +95,7 @@ export class Riding {
       if (!hooks.exit) hooks.exit = 0.001
       return true
     }
-    if (!p.airborne || p.mounted || !has(this.j, 'ride')) return false
+    if (!p.airborne || p.mounted || p.free || !hooksDrawn(this.j)) return false
     for (const w of worm.state.charges) {
       const side = flank(w, p)
       if (!side) continue
@@ -87,7 +114,7 @@ export class Riding {
         back: -x * w.dx - z * w.dz,
         height: p.y + p.eye + p.bob - 1.7,
         turn: Math.atan2(Math.sin(turn), Math.cos(turn)),
-        tilt: 0.125 - p.pitch,
+        tilt: riderPitch - p.pitch,
       }
       this.active = w
       p.airborne = false
@@ -98,10 +125,21 @@ export class Riding {
       this.j.shield = false
       this.pose(w, p)
       this.save()
-      this.tell('A and D to balance  ·  E to release', 2110)
+      this.tell('Cast both lines  ·  Lean to turn  ·  E to release', 2110)
       return true
     }
-    return false
+    const missed = worm.state.charges.find((w) => nearCast(w, p))
+    if (!missed) return false
+    const side = Math.sign((p.x - missed.x) * missed.dz - (p.z - missed.z) * missed.dx)
+    if (this.fate() < fallRisk(missed.radius, false)) this.j.defeat = 'fall'
+    else {
+      p.airborne = false
+      p.vx = p.vz = 0
+      p.footing.topple(side)
+      this.tell('The hooks slipped free', 1200)
+    }
+    this.save()
+    return true
   }
   private pose(w: Charge, p: Player) {
     const h = w.hooks!
@@ -134,17 +172,27 @@ export class Riding {
     h.time += dt
     const steer = Number(keys.has('KeyD')) - Number(keys.has('KeyA'))
     if (!h.exit && h.time > 0.63 && lean(h, dt, steer, w.radius)) {
-      this.j.defeat = 'fall'
-      delete w.hooks
-      this.active = undefined
-      return
+      if (this.fate() < fallRisk(w.radius, true)) {
+        this.j.defeat = 'fall'
+        delete w.hooks
+        this.active = undefined
+        p.mounted = false
+        return
+      }
+      h.side = Math.sign(h.roll)
+      h.spilled = true
+      h.exit = 0.001
+      this.tell('Lost your grip', 1100)
     }
-    if (!h.exit && keys.has('KeyW')) {
-      const yaw = Math.atan2(w.dx, w.dz)
-      const turn = Math.atan2(Math.sin(p.yaw - yaw), Math.cos(p.yaw - yaw))
-      const angle = yaw + dt * clamp(turn, -0.261, 0.261)
+    if (!h.exit) {
+      // Pull the inside rope by shifting weight. Counter-steering checks
+      // the lean. Free look is relative to the changing heading.
+      const pressure = Math.sign(h.roll) * clamp((Math.abs(h.roll) - 0.07) / 0.62)
+      const turn = pressure * dt * clamp(0.51 * Math.sqrt(36 / w.radius), 0.18, 0.65) * pickup(w, h.time)
+      const angle = Math.atan2(w.dx, w.dz) + turn
       w.dx = Math.sin(angle)
       w.dz = Math.cos(angle)
+      p.yaw += turn
     }
     if (h.time > 29 && h.time - dt <= 29 && !h.exit)
       this.tell('The rings are closing  ·  Release with E', 1300)
@@ -158,7 +206,8 @@ export class Riding {
       p.roll = p.bob = 0
       w.dive = Math.max(0.001, w.dive)
       this.active = undefined
-      this.tell('Hooks free', 1080)
+      if (h.spilled) p.footing.topple(h.side)
+      else this.tell('Hooks free', 1080)
       this.save()
     }
   }

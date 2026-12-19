@@ -3,6 +3,8 @@ uniform vec3 eye;
 // sun is the dominant light for surface shading, solar the actual star.
 uniform vec3 sun;
 uniform vec3 solar;
+uniform vec4 firelight; // position and reach of the brightest flash
+uniform vec4 scorch; // ground zero, burned radius and age
 uniform vec3 skyLight; // night adaptation, moonlight, directional visibility
 uniform float clockTime;
 uniform float wind;
@@ -70,14 +72,79 @@ float nightSkyFill(vec3 n){
   float dark=skyLight.x*(1.-smoothstep(.0,.48,skyLight.z));
   return dark*sat(.45+.46*n.y+.51*dot(n.xz,solar.xz));
 }
+// The front is opaque well before it reaches a sunlit slope. Project the
+// path to the light up to the rolling roof. The shadow retreats up cliffs
+// as the storm passes and falls on the other side at sunrise.
+float stormBeam(vec3 p){
+  float depth=p.z-sandstorm.x;
+  float travel=sun.z*clamp((sandstorm.w-p.y)/max(.16,sun.y),0.,2400.);
+  float shade=min(depth+max(0.,travel),sandstorm.y-depth-min(0.,travel));
+  float feather=116.+abs(travel)*.19;
+  float intercepted=smoothstep(-feather,feather,shade)
+                   *(1.-smoothstep(sandstorm.w-146.,sandstorm.w+92.,p.y));
+  return 1.-.91*intercepted;
+}
+float stormCover(float z){
+  float depth=z-sandstorm.x;
+  return smoothstep(-2150.,-92.,depth)*(1.-smoothstep(sandstorm.y-120.,sandstorm.y+460.,depth));
+}
+// Air between the observer and the mountain shares the same shade. Using
+// the clear midday horizon here left luminous cut-outs against the front.
+vec3 aerialLight(vec3 rd){
+  float shade=(.35*stormCover(eye.z)+.65*stormCover(point.z))*(1.-skyLight.x);
+  vec3 sky=air(rd)*mix(vec3(1.),vec3(.391,.403,.448),shade);
+  // Airborne dust catches the large flash, including in moonlight.
+  if(firelight.w>90.){
+    vec3 offset=firelight.xyz-eye;
+    float path=clamp(dot(rd,offset),.0,distance(eye,point));
+    float glow=1.-smoothstep(.0,firelight.w*.89,length(offset-rd*path));
+    sky+=vec3(.369,.171,.051)*glow*glow;
+  }
+  return sky;
+}
+// One optical depth for the near terrain, the horizon and the stone
+// skin over a tunnel. Each must fade into the same air.
+float terrainDepth(float d){
+  return d*(.00132+.00041*wind)*exp(-max(0.,point.y)*.00245)
+         *(1.-.33*smoothstep(.06,.58,solar.y));
+}
+vec3 glassField(vec3 col){
+  if(scorch.z<=0.)return col;
+  vec2 d=point.xz-scorch.xy;
+  float radius=length(d)/scorch.z;
+  if(radius>1.41)return col;
+  float r=radius+(.54*skyNoise(d*.024)+.29*skyNoise(d*.107)+.17*skyNoise(d*.49)-.5)*.36;
+  float reach=1.-exp(-6.05*scorch.w);
+  float dark=1.-smoothstep(reach*.41,reach*1.26+.026,r);
+  vec2 u=d/max(2.,length(d));
+  float streak=skyNoise(u*80.+r*3.84);
+  float sand=.51*skyNoise(d*.18)+.29*skyNoise(d*.81)+.2*skyNoise(d*3.1);
+  float radial=.16*streak+.43*sand+.21*skyNoise(d*.053+streak)+.19*smoothstep(.12,.67,r);
+  vec3 ash=vec3(.38,.327,.306)*(.36+.49*col)*radial+vec3(.049,.052,.049);
+  return mix(col,ash,dark);
+}
 vec3 surfaceLight(vec3 col){
-  float depth=point.z-sandstorm.x;
-  float shade=smoothstep(-2150.,-92.,depth)*(1.-smoothstep(sandstorm.y-120.,sandstorm.y+460.,depth));
+  float shade=stormCover(point.z);
   col*=mix(vec3(1.),vec3(.55,.58,.656),shade*(1.-skyLight.x));
   float lum=dot(col,vec3(.3,.56,.14));
   vec3 dusk=mix(vec3(.55,.50,.66),vec3(1.),smoothstep(-.12,.06,solar.y));
   vec3 silver=vec3(.73,.811,.957)*(.052+lum*(.26+.31*min(1.,skyLight.y)));
-  return mix(col*dusk,silver,skyLight.x);
+  col=mix(col*dusk,silver,skyLight.x);
+  if(firelight.w>.0){
+    float flash=1.-smoothstep(.0,firelight.w,length(point-firelight.xyz));
+    col+=vec3(1.,.489,.136)*(col+.38)*flash*flash*(1.07+skyLight.x);
+  }
+  if(scorch.z>0. && scorch.w<1.){
+    float age=scorch.w*17.8;
+    float r=length(point.xz-scorch.xy)/scorch.z;
+    float front=r-1.71*(1.-exp(-age*.48));
+    float impact=exp(-front*front*461.)*smoothstep(.0,.36,age)*exp(-age*.68);
+    col+=vec3(.98,.67,.38)*impact;
+    vec2 delta=point.xz-scorch.xy+sun.xz*(scorch.w*710.);
+    float penumbra=1.-smoothstep(101.,493.,length(delta));
+    col*=1.-penumbra*smoothstep(.08,.61,scorch.w)*.58;
+  }
+  return col;
 }
 // Bleached sandstone in direct light, slate in open shade. Grade the
 // combined light so that the sky, atmosphere and surfaces stay in balance.

@@ -103,11 +103,14 @@ test('a shield stops ranged hits but guards advance to blade range and can kill 
   const duel = scene()
   duel.guard.z = 1.3
   duel.battle.shoot(p, 'sword')
-  assert.ok(duel.guard.hp > 0)
+  duel.run(19)
+  assert.ok(duel.guard.hp > 0 && duel.guard.hp < 1)
   const trained = scene()
   trained.guard.z = 1.3
   trained.j.marks.push('blade')
   trained.battle.shoot(p, 'crysknife')
+  assert.equal(trained.guard.hp, 1)
+  trained.run(10)
   assert.ok(trained.guard.hp <= 0)
 })
 test('the personal field points to the attacker even after turning, and never flashes for a blade', () => {
@@ -284,4 +287,49 @@ test('a fleeing sentinel lengthens their stride to keep plausible cadence across
     assert.ok(npc.z > 24 && npc.z < 27)
     assert.ok(npc.stride > 12 && npc.stride < 16)
   }
+})
+
+test('a live cutting beam tracks the aim and delivers only one pulse per target', () => {
+  const { p, map, guard, battle, run, j } = scene()
+  p.yaw = Math.PI * 0.5
+  guard.z = 12
+  map.hulls = [
+    {
+      site: { x: 0, z: 41, sin: 0, cos: 1 },
+      boxes: [{ x: 0, z: 0, a: 3, b: 2, low: 0, high: 5 }],
+      reach: 18,
+      id: 'crawler',
+      time: 12,
+      strength: 2,
+    },
+  ]
+  battle.shoot(p, 'cutter')
+  const beam = battle.flashes[0]
+  assert.ok(beam.to.x > 1450 && beam.duration > 0.8)
+  run(8)
+  p.yaw = 0
+  run(3)
+  assert.ok(guard.hp <= 0 && beam.to.z > 36)
+  run(29)
+  assert.ok(!j.marks.some((k) => k.startsWith('wreck/')))
+  run(46)
+  assert.ok(!battle.flashes.includes(beam))
+  battle.shoot(p, 'cutter')
+  assert.ok(j.marks.some((k) => k.startsWith('wreck/')))
+})
+test('a thrust reaches farther and resolves on contact, a holstered swing cancels', () => {
+  const { p, battle, guard, run } = scene()
+  guard.z = 2.7
+  battle.shoot(p, 'crysknife')
+  run(28)
+  assert.equal(guard.hp, 1)
+  battle.shoot(p, 'crysknife', undefined, true)
+  battle.cancelAttack()
+  run(28)
+  assert.equal(guard.hp, 1)
+  battle.shoot(p, 'crysknife', undefined, true)
+  run(4)
+  assert.equal(guard.hp, 1)
+  run(9)
+  assert.ok(guard.hp < 1)
 })

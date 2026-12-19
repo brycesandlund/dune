@@ -72,7 +72,10 @@ test('rock, shallow sand, deep dunes and spice fields have distinct substrate re
 })
 
 test('a generated deposit survives a diagonal shift and returns from eviction with identical terrain and dust', () => {
-  const site = ground.sites.find((b) => b.rich && b.x < -1200)
+  // The western deposit is now part of the city. Probe a seeded outlying
+  // field rather than either of the two fixed starting basins.
+  const site = ground.sites.find((b) => b.rich && Math.abs(b.x) > 1200)
+  assert.ok(site)
   const cx = Math.round(site.x / METRES) * METRES,
     cz = Math.round(site.z / METRES) * METRES
   const t = new Terrain(7109, undefined, cx, cz)

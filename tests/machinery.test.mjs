@@ -12,7 +12,7 @@ import {
   pickupVisit,
   extractionLead,
 } from '../src/works/operation.ts'
-import { chassis, groundRise, escape, engulfing } from '../src/works/disturbance.ts'
+import { catchesHarvester, chassis, groundRise, escape, engulfing } from '../src/works/disturbance.ts'
 import { foundation, resolve, obstruction } from '../src/works/space.ts'
 import { section, surgeSlice } from '../src/surge.ts'
 
@@ -91,11 +91,8 @@ test('the same rising mouth encloses the late crawler and misses the high load',
         const time = start + frame / fps
         const mouth = wormView(worm.state.charges[0], desert, observer)
         const op = disabledOperation(time, 0, lost, Infinity)
-        const pos = atBasin(basin, op.x, 0)
-        if (engulfing(mouth, pos.x, pos.z, 9)) {
-          seen = true
-          if (op.elevation <= 10) lost = Math.min(time, lost)
-        }
+        if (catchesHarvester(mouth, basin, { ...op, elevation: 0 })) seen = true
+        if (catchesHarvester(mouth, basin, op)) lost = Math.min(time, lost)
         const truck = chassis(basin, op.x, op.elevation, time - lost, [mouth], desert)
         if (rescued) assert.equal(truck.hidden, false)
         else if (Number.isFinite(lost)) {

@@ -79,6 +79,10 @@ test('the same breach sweeps the rim, topples its occupants in order, and leaves
     }
     assert.deepEqual(events, ['guard', 'slip', 'land'])
     assert.ok(peak > 7 && !worm.caught)
+    assert.ok(player.footing.waiting && player.footing.down)
+    player.footing.rise()
+    assert.ok(!player.footing.waiting)
+    for (let i = 0; i < fps * 1.2; i++) player.rideSand(dt, [], [])
     assert.equal(player.footing.down, false)
     assert.equal(player.eye, 1.7)
     assert.equal(player.y, 0)
@@ -104,6 +108,7 @@ test('a giant passing sideways causes one fall per crossing, and a riding-practi
           const before = waves
           waves = [at(p, i / fps, radius, speed)]
           if (p.rideSand(1 / fps, before, waves) === 'slip') slips++
+          if (p.footing.waiting) p.footing.rise()
         }
         assert.equal(slips, pass * expected)
         assert.equal(p.footing.down, false)

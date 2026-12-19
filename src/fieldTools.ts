@@ -3,6 +3,8 @@ import { northRotation } from './paracompass.ts'
 import type { Equipment } from './sites.ts'
 
 const diameters = [24, 40, 60, 80, 100, 125, 150, 180, 220, 260, 300, 350, 400, 450]
+// First setting whose smallest possible roll clears the crawler's 24 m bite radius.
+export const firstCrawlerSize = 60
 export const powers = [2, 4, 8] as const
 const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
 export function bearingLabel(yaw: number) {
@@ -28,7 +30,7 @@ export function fieldTools(
     size = 4,
     wheel = 0
   let mode: 'scope' | 'thumper' | 'rifle' | undefined
-  if (touch) el('tuneGuide').textContent = 'Look to aim · Adjust size with − / +'
+  if (touch) el('tuneGuide').textContent = 'Face your target · Adjust size with − / +'
   function showPower() {
     zoomLabel.textContent = powers[power] + '×'
     zoomLabel.animate([{ opacity: 1 }, { opacity: 1, offset: 0.62 }, { opacity: 0 }], { duration: 1650 })
@@ -82,6 +84,9 @@ export function fieldTools(
     },
     get handsFree() {
       return !mode || mode === 'rifle'
+    },
+    get settingThumper() {
+      return mode === 'thumper'
     },
     get zoom() {
       return mode === 'scope' ? powers[power] : 1

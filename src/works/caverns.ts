@@ -236,7 +236,10 @@ export function precinct(b: Burrow) {
     }
   }
   if (b.vault) solid(0, 11, 4.61, 1.48, 1.24)
-  else solid(0, 27, 3.55, 3.55, 1.28)
+  else {
+    solid(0, 27, 3.55, 3.55, 1.28)
+    solid(0, 24.48, 0.7, 0.62, 1.88)
+  }
   return boxes
 }
 export function gallery(b: Burrow) {
@@ -429,6 +432,7 @@ export function gallery(b: Burrow) {
     m.post(water, 0, 0.928, 27, 1.69, 0.029, 48)
     for (let j = 0; j < 18; j++) {
       const a = (tau * j) / 18
+      if (Math.sin(a) < -0.96) continue
       lantern(m, 2.44 * Math.cos(a), 0.33, 27 + 2.44 * Math.sin(a), fire, 0.438)
     }
     for (const s of sides) {
