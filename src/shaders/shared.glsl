@@ -5,6 +5,7 @@ uniform vec3 sun;
 uniform vec3 solar;
 uniform vec4 firelight; // position and reach of the brightest flash
 uniform vec2 pulse; // pressure radius in scar units, survey camera + coarse bed blend
+uniform vec4 canopy; // centre height, radius, turnover and wind offset in scar units
 uniform vec4 scorch; // ground zero, burned radius and age
 uniform vec3 skyLight; // night adaptation, moonlight, directional visibility
 uniform float clockTime;
@@ -126,17 +127,31 @@ vec3 glassField(vec3 col){
   vec3 ash=vec3(.38,.327,.306)*(.36+.49*col)*radial+vec3(.049,.052,.049);
   return mix(col,ash,dark);
 }
-// Visible long before the boom reaches the street. The hot cap lights
-// the upper storeys first and illuminates the intervening desert air.
-vec3 fireGlow(float phase){
-  float heat=exp(-phase*12.)+.39*(1.-smoothstep(.089,.478,phase));
-  heat+=.067*(1.-smoothstep(.24,.791,phase));
-  // Even as direct flame disappears into the cap, the night scene
-  // picks up a dull orange bounce from the underside of the cloud.
-  heat+=skyLight.x*.28*smoothstep(.072,.366,phase)*(1.-smoothstep(.44,.786,phase));
-  return heat*mix(vec3(1.,.81,.56),vec3(1.,.377,.077),smoothstep(.0,.143,phase));
+// Project the crown onto a receiver along the key light. The projection
+// stretches down-sun, narrows as the torus flattens, and follows the
+// upper wind independently of the column's foot.
+float plumeShadow(vec3 p){
+  float height=canopy.x-p.y/scorch.z;
+  if(height<=0.||sun.y<.014)return 0.;
+  vec2 delta=(p.xz-scorch.xy)/scorch.z;
+  vec2 axis=normalize(sun.xz+vec2(.000001));
+  vec2 hit=delta+sun.xz*(height/sun.y)-canopy.w*vec2(1.,.32);
+  float stretch=length(vec2(1.,(.89-.54*canopy.z)*length(sun.xz)/sun.y));
+  vec2 uv=vec2(dot(hit,axis)/stretch,dot(hit,vec2(-axis.y,axis.x)))/canopy.y;
+  float edge=length(uv);
+  if(edge>1.6)return 0.;
+  float fringe=.134*(skyNoise(uv*4.33)-.5)+.083*(skyNoise(uv*11.3)-.5);
+  return (1.-smoothstep(.68,1.21,edge+fringe))*smoothstep(.02,.24,sun.y)
+    *smoothstep(.056,.42,scorch.w)*(1.-smoothstep(1.5,5.,scorch.w));
 }
-vec3 surfaceLight(vec3 col){
+vec3 fireGlow(float phase){
+  float age=phase*28.;
+  float heat=1.57*exp(-age*1.46)+.37*exp(-age*.38);
+  heat+=(.217+.137*skyLight.x)*(1.-smoothstep(.031,.472,phase));
+  heat+=skyLight.x*.117*smoothstep(.095,.304,phase)*(1.-smoothstep(.33,.719,phase));
+  return heat*mix(vec3(1.,.886,.61),vec3(1.,.334,.057),smoothstep(.001,.164,phase));
+}
+vec3 surfaceLight(vec3 col,vec3 receiver){
   float shade=stormCover(point.z);
   col*=mix(vec3(1.),vec3(.55,.58,.656),shade*(1.-skyLight.x));
   float lum=dot(col,vec3(.3,.56,.14));
@@ -145,26 +160,28 @@ vec3 surfaceLight(vec3 col){
   col=mix(col*dusk,silver,skyLight.x);
   if(firelight.w>.0){
     float flash=1.-smoothstep(.0,firelight.w,length(point-firelight.xyz));
-    float bounce=pulse.y>.5?.56+.76*exp(-scorch.w*38.):1.;
-    col+=vec3(1.,.489,.136)*(col+.38)*flash*flash*(1.07+skyLight.x)*bounce;
+    col+=vec3(1.,.489,.136)*(col+.38)*flash*flash*(1.07+skyLight.x);
   }
-  if(scorch.z>0. && scorch.w<2.){
-    float r=length(point.xz-scorch.xy)/scorch.z;
-    float front=(r-pulse.x)*131.;
-    float impact=exp(-front*front)*smoothstep(.0,.05,pulse.x)*(1.-smoothstep(.04,.63,scorch.w));
-    col+=vec3(.94,.799,.625)*impact*(pulse.y<.5?1.14:.63);
-    if(pulse.y<.5 && scorch.w<.8){
-      float over=smoothstep(.0,62.,point.y);
-      float ambient=.135+.148*over+.34*lum;
-      col+=fireGlow(scorch.w)*ambient*(1.-smoothstep(.55,2.08,r))*(.69+.81*skyLight.x);
+  if(scorch.z>0. && scorch.w<5.){
+    col*=1.-vec3(.51,.482,.393)*plumeShadow(point)*skyLight.z;
+    vec3 beam=vec3(scorch.x,canopy.x*scorch.z,scorch.y)-point;
+    float r=length(beam.xz)/scorch.z;
+    if(scorch.w<.8){
+      // Turned faces and rooflines catch light from the rising core.
+      // Let the sand reflect a weaker amber fill under the edges.
+      float normalLight=sat(dot(receiver,normalize(beam)));
+      float facing=.092+.854*normalLight+.135*sat(receiver.y+.23);
+      float power=1./(1.+dot(beam,beam)*3.12/(scorch.z*scorch.z));
+      vec3 reflected=fireGlow(scorch.w)*facing*(.36+.886*lum+skyLight.x*.461);
+      col+=reflected*power*(1.28+skyLight.x*.705);
+      float shock=(r-pulse.x)*151.;
+      float impact=exp(-shock*shock)*smoothstep(.0,.09,pulse.x)*(1.-smoothstep(.13,.57,scorch.w));
+      col+=vec3(.72,.573,.443)*impact*(pulse.y<.5?.52:.294)*(.42+.58*normalLight);
     }
-    float stage=sat(scorch.w);
-    vec2 delta=point.xz-scorch.xy+sun.xz*scorch.z*(1.44*stage);
-    float penumbra=1.-smoothstep(.28,1.26,length(delta)/scorch.z);
-    col*=1.-penumbra*smoothstep(.04,.56,stage)*.54*(1.-smoothstep(1.,2.,scorch.w));
   }
   return col;
 }
+vec3 surfaceLight(vec3 col){return surfaceLight(col,vec3(.0,1.,.0));}
 // Bleached sandstone in direct light, slate in open shade. Grade the
 // combined light so that the sky, atmosphere and surfaces stay in balance.
 vec3 desertGrade(vec3 col){
@@ -388,17 +405,29 @@ vec3 finishAt(vec3 col,float d){
     col+=lanternMist(d);
   }
 #endif
-  if(pulse.y<.5 && scorch.z>0. && scorch.w>=.0 && scorch.w<2.13 && d>clear){
+  if(scorch.z>0. && scorch.w<2.13 && d>clear){
     vec3 rd=normalize(point-eye);
-    if(scorch.w<.8){
-      float altitude=scorch.z*(.036+.725*scorch.w+.947*smoothstep(.0,1.,scorch.w));
-      vec3 offset=vec3(scorch.x,altitude,scorch.y)-eye;
-      float reach=length(offset);
-      float back=sat(dot(rd,offset)/max(1.,reach));
-      float halo=pow(back,6.)*(1.-smoothstep(5000.,12400.,reach));
-      col+=fireGlow(scorch.w)*halo*(1.-exp(-.0024*(d-clear)))*(.52+.46*night);
+    if(scorch.w<.84){
+      vec3 offset=vec3(scorch.x,canopy.x*scorch.z,scorch.y)-eye;
+      float reach=max(1.,length(offset));
+      float angle=length(rd-offset/reach);
+      float aperture=canopy.y*scorch.z/reach;
+      // The hot cloud drives a temporary exposure change and lights up
+      // the intervening haze. A foreground roof hides the distant glow.
+      float rim=max(.0,angle-aperture*.895);
+      float range=1.-smoothstep(4800.,14900.,reach);
+      float footprint=exp(-rim*5.78)+.647*exp(-rim*13.2);
+      float glow=range*footprint*(1.-exp(-.000972*(d-clear)));
+      float age=28.*scorch.w;
+      float iris=(1.-exp(-age*5.13))*exp(-age*.158);
+      float face=pulse.y>.5?1.:smoothstep(.0,.81,dot(rd,offset)/reach)*range;
+      col*=1.-iris*(.285+.174*face)*range*(1.-night*.51);
+      vec3 radiance=fireGlow(scorch.w);
+      col+=glow*radiance*(.372+.493*night);
+      float lightLeak=smoothstep(.42,1.04,(d-clear)/reach);
+      col+=exp(-18.*rim)*lightLeak*range*vec3(1.,.523,.187)*.283*exp(-.359*age);
     }
-    col=suspendedAsh(col,rd,clear,d);
+    if(pulse.y<.5)col=suspendedAsh(col,rd,clear,d);
   }
   if(d>clear && depth+d> -230. && depth-d<sandstorm.y+140.)col=stormLight(col,normalize(point-eye),d,clear);
   vec2 uv=gl_FragCoord.xy/screenSize-.5;

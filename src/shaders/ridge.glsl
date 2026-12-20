@@ -17,5 +17,5 @@ vec3 ridgeColour(vec3 n,float span,float dist,vec3 rd){
   col*=1.-.13*noon*shadow;
   if(rock>.0)col=mix(col,sandstone(n,span,dist,shadow),rock);
   float optical=terrainDepth(dist);
-  return mix(aerialLight(rd),surfaceLight(glassField(col)),exp(-optical))*distantDustShade(rd);
+  return mix(aerialLight(rd),surfaceLight(glassField(col),n),exp(-optical))*distantDustShade(rd);
 }

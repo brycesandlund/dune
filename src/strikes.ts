@@ -1,3 +1,4 @@
+import { clamp, smooth } from './geography.ts'
 import { city } from './plateau.ts'
 
 export const targets = {
@@ -17,6 +18,30 @@ export const scarOf = (j: { releasedAt?: number }) => (j.releasedAt === undefine
 export const relayDuration = 28
 export const relayImpact = 2.32
 export const sweepSeconds = 11.6
+
+// All scene passes follow one rising mass. Distances are in scar radii.
+// Expansion initially outruns the rise. Once the column has formed, the
+// wind carries the crown downrange while the foot stays over the impact.
+export function cloudAt(seconds: number) {
+  const age = Math.max(0, seconds)
+  const t = Math.min(1, age / relayDuration)
+  const late = 1 - Math.exp(-Math.max(0, age - relayDuration) / 57)
+  const surge = Math.sqrt(1 - Math.exp(-age * 1.52))
+  const swell = smooth(t)
+  const release = smooth(clamp((age - 1.95) / 5.8))
+  const height =
+    0.013 +
+    0.016 * surge +
+    0.764 * t +
+    0.825 * swell +
+    0.052 * release +
+    0.084 * smooth(clamp((age - 4.2) / 7.34)) +
+    0.109 * late
+  const radius = 0.018 + 0.095 * surge + 0.518 * t + 0.617 * swell + 0.112 * late
+  const roll = smooth(clamp((age - 0.66) / 10.6))
+  const drift = 0.032 * t + 0.053 * swell + 0.297 * late
+  return { height, radius, roll, drift }
+}
 export function wavefront(age: number) {
   const t = Math.max(0, Math.min(2, age / sweepSeconds))
   return scarRadius * (t + 0.24 * t * (1 - t))

@@ -53,9 +53,9 @@ export function shotAt(place: ReturnType<typeof outlook>, age: number) {
   const rise = smooth(clamp((age + opening) / (duration + opening)))
   const approach = smooth(clamp((age + opening) / 7.4))
   const drift = smooth(clamp((age - 1.4) / 6.1)) * (1 - smooth(clamp((age - 11) / 14)))
-  const distance = place.span + approach * 410 + (10230 - place.span) * travel + 460 * drift
+  const distance = place.span + approach * 410 + (11450 - place.span) * travel + 460 * drift
   const altitude = Math.max(place.height, place.span * 0.57) + 2430 * rise + 560 * approach
-  const focus = 55 + 3950 * rise + 420 * drift
+  const focus = 55 + 4540 * rise + 536 * drift
   const a = place.angle + 0.089 - 0.27 * smooth(clamp((age + opening + 4) / (duration + opening + 6)))
   const kick = Math.max(0, age - relayImpact)
   const roll = age > relayImpact ? 0.0061 * Math.sin(kick * 31) * Math.exp(-kick * 1.51) : 0
@@ -66,7 +66,7 @@ export function shotAt(place: ReturnType<typeof outlook>, age: number) {
     pitch: Math.atan2(altitude - focus, distance) + roll,
     yaw: a - Math.PI,
     roll: roll * 0.53,
-    fov: 0.962 + 0.166 * rise + 0.064 * drift,
+    fov: 0.962 + 0.152 * rise + 0.066 * drift,
   }
 }
 // Unsaved field visit on the surviving side of the avenue. There is no
@@ -154,6 +154,7 @@ export class Relay {
       return false
     }
     if (status !== 'ready' || end) {
+      if (!end) world.burst.prepare(q)
       fade.style.background = '#070606'
       fade.style.opacity = '1'
       return true

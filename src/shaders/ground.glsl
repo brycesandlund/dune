@@ -208,7 +208,7 @@ void main(){
   // distant cliffs distinct. Keep the stronger haze in low, grazing light.
   float optical=terrainDepth(dist);
   vec3 haze=aerialLight(rd);
-  vec3 exposed=streetlight(surfaceLight(glassField(col)),vec3(.591,.449,.32),n);
+  vec3 exposed=streetlight(surfaceLight(glassField(col),n),vec3(.591,.449,.32),n);
   if(hall.w!=0.){
     float span=max(length(dx),length(dy));
     vec3 floorCoat=vec3(.38,.276,.166)*(.84+.3*rockNoise(point.xz*.78,span));

@@ -174,7 +174,7 @@ void main(){
   lit*=occlusion.x*stormBeam(point);
   if(lit>.001)lit*=1.-castAt(point,n);
   float span=max(length(dFdx(point)),length(dFdy(point)));
-  vec3 col=surfaceLight(finishMetal(n,rd,dist,lit));
+  vec3 col=surfaceLight(finishMetal(n,rd,dist,lit),n);
   if(cityBlock && paint.a>4.5 && paint.a<5.5 && abs(n.y)<.57){
     // Deep narrow slots in the stone rather than a fully glazed facade.
     vec2 elevation=vec2(abs(n.x)>.71?point.z:point.x,rawPos.y);
@@ -188,7 +188,7 @@ void main(){
     col=mix(col,col*.217+light*vec3(.89,.393,.083),row*aperture*(1.-smoothstep(.48,2.22,span)));
   }
   bool cliff=paint.a>9.5&&paint.a<10.5;
-  if(cliff)col=surfaceLight(glassField(sandstone(n,span,dist,lit)));
+  if(cliff)col=surfaceLight(glassField(sandstone(n,span,dist,lit)),n);
   col=streetlight(col,paint.rgb,n);
   if(hall.w!=0.){
     vec2 surface=rawPos.xz+vec2(.43,1.24)*rawPos.y;

@@ -179,6 +179,7 @@ export async function createWorld(
     'solar',
     'firelight',
     'scorch',
+    'canopy',
     'pulse',
     'skyLight',
     'sandstorm',
@@ -732,6 +733,7 @@ export async function createWorld(
     for (const mat of [air, dust, far, fields.material, ...lit, ...worms.materials]) {
       mat.setVector4('firelight', burst.light)
       mat.setVector4('scorch', scorch)
+      mat.setVector4('canopy', burst.canopy)
       mat.setVector2('pulse', pulse)
       mat.setVector4('hall', hall)
       mat.setFloat('underCover', sheltered)

@@ -10,9 +10,11 @@ import {
   targets,
   struck,
   scarRadius,
+  cloudAt,
+  relayDuration,
   worldLimit,
 } from '../src/strikes.ts'
-import { outlook, StreetView } from '../src/reserve.ts'
+import { outlook, shotAt, StreetView } from '../src/reserve.ts'
 import { Flight, pad } from '../src/flight.ts'
 import { burrows } from '../src/landmarks.ts'
 
@@ -141,4 +143,44 @@ test('observation camera clears terrain and frames a cavern roof, leaving the pl
   const b = burrows[0]
   const above = outlook({ sample: () => 0, canopy: () => 218 }, targetAt(b.x, b.z))
   assert.equal(above.y, 218)
+})
+
+test('the visible cloud grows through the relay handoff and stays inside the volume as it drifts', () => {
+  const start = cloudAt(0)
+  assert.deepEqual(cloudAt(-1), start)
+  assert.ok(start.radius > 0 && start.height > 0)
+  let prev = start
+  for (let age = 0.25; age <= 7 * relayDuration; age += 0.25) {
+    const now = cloudAt(age)
+    const { radius, height, drift, roll } = now
+    assert.ok(roll >= prev.roll && roll <= 1 && drift >= prev.drift)
+    assert.ok(radius >= prev.radius && height >= prev.height)
+    // The effect is centred 0.68 scar radii above the target. Leave
+    // room for the moving folds beyond the average surface.
+    assert.ok(drift + 1.15 * radius < 2)
+    assert.ok(height + (1.02 - 0.43 * roll) * radius < 2.68)
+    prev = now
+  }
+  const release = cloudAt(relayDuration)
+  assert.equal(release.roll, 1)
+  assert.ok(prev.drift > release.drift)
+  const next = cloudAt(relayDuration + 1 / 60)
+  for (const key of Object.keys(next)) {
+    assert.ok(Math.abs(next[key] - release[key]) * scarRadius < 1)
+  }
+})
+
+test('the observation camera leaves headroom above the cap from ignition to the end of the shot', () => {
+  const land = { sample: () => 173, canopy: () => 173 }
+  for (const target of Object.keys(targets)) {
+    const orbit = outlook(land, target)
+    for (let age = 0; age <= relayDuration; age += 0.25) {
+      const view = shotAt(orbit, age)
+      const { height, radius, drift, roll } = cloudAt(age)
+      const top = orbit.y + (height + radius * (1.02 - 0.43 * roll)) * scarRadius
+      const range = Math.hypot(view.x - drift * scarRadius, view.z - 0.32 * drift * scarRadius)
+      const angle = view.pitch + Math.atan2(top - view.y, range)
+      assert.ok(Math.abs(angle) < 0.47 * view.fov, target + ' at ' + age)
+    }
+  }
 })

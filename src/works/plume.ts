@@ -11,7 +11,7 @@ import { Constants } from '@babylonjs/core/Engines/constants'
 import { rand } from '../geography.ts'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import { scarRadius, wavefront, relayDuration } from '../strikes.ts'
+import { scarRadius, wavefront, relayDuration, cloudAt } from '../strikes.ts'
 import { elevations } from '../relief.ts'
 import type { Terrain } from '../terrain.ts'
 import { fragments } from './fragments.ts'
@@ -87,7 +87,7 @@ function convection(scene: Scene) {
 }
 // A mature cap can fill the whole display. Bound just the volumetric
 // work, preserving the chosen pixel density for terrain and silhouettes.
-function gasPass(scene: Scene, mesh: Mesh, mat: ShaderMaterial) {
+function gasPass(scene: Scene, mesh: Mesh, mat: ShaderMaterial, cells: RawTexture3D) {
   const engine = scene.getEngine()
   const size = new Vector2()
   const coating = new ShaderMaterial(
@@ -96,17 +96,20 @@ function gasPass(scene: Scene, mesh: Mesh, mat: ShaderMaterial) {
     { vertexSource, fragmentSource: depth + '\n' + resolve },
     {
       attributes: ['position', 'normal'],
-      uniforms: ['worldViewProjection', 'screen', 'source'],
-      samplers: ['vapor', 'contact'],
+      uniforms: ['worldViewProjection', 'screen', 'source', 'crown', 'phase'],
+      samplers: ['vapor', 'contact', 'cells'],
       needAlphaBlending: true,
     },
   )
+  coating.setTexture('cells', cells)
   coating.backFaceCulling = false
   coating.disableDepthWrite = true
+  coating.alphaMode = Constants.ALPHA_PREMULTIPLIED_PORTERDUFF
   mesh.material = coating
-  const sample = Texture.BILINEAR_SAMPLINGMODE
+  const sample = Texture.TRILINEAR_SAMPLINGMODE
   const pass = new MultiRenderTarget('convection', { width: 1, height: 1 }, 2, scene, {
     generateDepthBuffer: false,
+    generateMipMaps: true,
     samplingModes: [sample, sample],
     doNotChangeAspectRatio: true,
   })
@@ -118,7 +121,7 @@ function gasPass(scene: Scene, mesh: Mesh, mat: ShaderMaterial) {
     const i = scene.customRenderTargets.indexOf(pass)
     if (i >= 0) scene.customRenderTargets.splice(i, 1)
   }
-  const draw = (source: Vector3) => {
+  const draw = (source: Vector3, crown: Vector4, phase: number) => {
     if (!scene.customRenderTargets.includes(pass)) scene.customRenderTargets.push(pass)
     const w = engine.getRenderWidth(),
       h = engine.getRenderHeight()
@@ -131,6 +134,8 @@ function gasPass(scene: Scene, mesh: Mesh, mat: ShaderMaterial) {
       coating.setVector2('screen', size)
     }
     coating.setVector3('source', source)
+    coating.setVector4('crown', crown)
+    coating.setFloat('phase', phase)
   }
   return {
     draw,
@@ -156,7 +161,7 @@ function volume(scene: Scene, dust: BaseTexture, ground?: RawTexture) {
         'phase',
         'sun',
         'day',
-        ...(ground ? ['age', 'front', 'survey'] : ['hue', 'salt']),
+        ...(ground ? ['age', 'front', 'survey', 'crown', 'bedLevel'] : ['hue', 'salt']),
       ],
       samplers: ground ? ['grain', 'bedMap', 'cells'] : ['grain'],
       needAlphaBlending: !ground,
@@ -173,7 +178,7 @@ function volume(scene: Scene, dust: BaseTexture, ground?: RawTexture) {
   const box = new Model()
   box.box(iron, 0, 0, 0, 2, 2, 2)
   const mesh = box.mesh(scene, mat, 'hot gases')
-  const pass = ground ? gasPass(scene, mesh, mat) : undefined
+  const pass = cells ? gasPass(scene, mesh, mat, cells) : undefined
   return {
     mesh,
     mat,
@@ -192,9 +197,9 @@ function volume(scene: Scene, dust: BaseTexture, ground?: RawTexture) {
     cinders: ground ? undefined : fragments(scene),
   }
 }
-// The contact sheet follows the actual receiving landscape, even when
-// looking into a valley from the opposite side of a ridge.
-function bedMap(scene: Scene, terrain: Terrain, point: Flash['to']) {
+// Keep absolute elevations. The destination height can still change
+// while its detailed tiles stream in, especially over a cave entrance.
+function bedMap(scene: Scene, terrain: Terrain, point: { x: number; z: number }) {
   const n = 384,
     data = new Uint8Array(n * n * 4)
   const width = scarRadius * 4
@@ -207,7 +212,7 @@ function bedMap(scene: Scene, terrain: Terrain, point: Flash['to']) {
   )
   for (let row = 0; row < n; row++) {
     for (let col = 0; col < n; col++) {
-      const h = 0.5 + (field[col + (n - 1 - row) * n] - point.y) / (6 * scarRadius)
+      const h = 0.5 + field[col + (n - 1 - row) * n] / (6 * scarRadius)
       const p = 4 * (row * n + col)
       const a = Math.min(255, Math.max(0, h * 255))
       data[p] = Math.floor(a)
@@ -230,7 +235,9 @@ export class Burst {
   private bank: ReturnType<typeof volume>[] = []
   private cloud?: ReturnType<typeof volume>
   readonly light = new Vector4()
-  progress = 1
+  readonly canopy = new Vector4()
+  private crown = new Vector4()
+  progress = 7
   constructor(
     private scene: Scene,
     private dust: BaseTexture,
@@ -257,32 +264,37 @@ export class Burst {
     this.column(from, eye, t, false)
     return true
   }
+  // One release per world. Build the two procedural textures behind
+  // the cut to the relay, or during load for the street-level visit.
+  prepare(point: { x: number; z: number }) {
+    if (!this.cloud) {
+      this.cloud = volume(this.scene, this.dust, bedMap(this.scene, this.terrain, point))
+      this.cloud.mesh.setEnabled(false)
+    }
+    return this.cloud
+  }
   private column(point: Flash['to'], eye: Vector3, t: number, survey = true) {
     this.origin = point
     const r = scarRadius * 2
-    const { mesh, mat, pass } = (this.cloud ??= volume(
-      this.scene,
-      this.dust,
-      bedMap(this.scene, this.terrain, point),
-    ))
+    const { mesh, mat, pass } = this.prepare(point)
     mesh.setEnabled(true)
     mesh.position.set(point.x, point.y + 0.34 * r, point.z)
     mesh.scaling.setAll(r)
     const source = eye.subtract(mesh.position).scale(1 / r)
-    pass?.draw(source)
     mat.setVector3('source', source)
     mat.setVector3('sun', this.sun)
     mat.setFloat('day', 1 - this.lighting.x)
     mat.setFloat('phase', t)
     mat.setFloat('survey', Number(survey))
-    this.progress = Math.max(0, t)
+    mat.setFloat('bedLevel', point.y / scarRadius)
+    this.progress = t < 0 ? 7 : t
     const age = Math.max(0, t * relayDuration)
+    const { height, radius, roll, drift } = cloudAt(age)
+    mat.setVector4('crown', this.crown.set(height, radius, roll, drift))
+    pass?.draw(source, this.crown, t)
+    this.canopy.set(height + point.y / scarRadius, radius, roll, drift)
     mat.setFloat('age', age)
     mat.setFloat('front', wavefront(age) / scarRadius)
-    if (t >= 0 && t < 1) {
-      const range = r * (0.42 * Math.exp(-t * 26) + 0.25 * Math.exp(-t * 4.44))
-      this.light.set(point.x, point.y + r * (0.023 + t * 0.44), point.z, range)
-    }
   }
   update(events: Flash[], eye: Vector3) {
     let used = 0

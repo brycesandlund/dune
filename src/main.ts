@@ -200,6 +200,7 @@ async function main() {
     journey,
   )
   const { terrain, flight } = world
+  if (street) world.burst.prepare(street.point)
   let returning = false
   let player = new Player(terrain)
   if (start) {
