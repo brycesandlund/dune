@@ -60,3 +60,54 @@ test('retry restores an ordered series of finds and commits death only once', as
   assert.notEqual(get().id, run.id)
   assert.equal(db.update('player', sent[4]), null)
 })
+
+test('damage deltas survive retry and reload, without repairing an older wall', async (t) => {
+  const db = runStore(':memory:')
+  t.after(() => db.close())
+  const sent = []
+  let fail = false
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    const packet = options?.body && JSON.parse(options.body)
+    if (packet) sent.push(structuredClone(packet))
+    const row = db.update('wall', packet)
+    if (fail) {
+      fail = false
+      throw new Error('interrupted')
+    }
+    return Response.json(row, { status: row ? 200 : 409 })
+  })
+  const account = await session()
+  const { run } = account
+  const worm = new Worm(run.seed)
+  const life = { time: run.time + 1, water: run.water }
+  run.journey = newJourney()
+  run.journey.damage = { 'a0.83': 51, 'y-920,186.3': 101 }
+  fail = true
+  await account.save(run, life, worm)
+  assert.equal(account.failed, true)
+  run.journey.damage['a0.83'] = 100
+  life.time += 2
+  await account.save(run, life, worm)
+  assert.equal(account.failed, false)
+  assert.deepEqual(sent[1], sent[0], 'retry reuses the frozen delta and receipt')
+  assert.deepEqual(sent[2].impacts, { 'a0.83': 100 })
+  assert.equal(sent[2].journey.damage, undefined)
+  const restored = await session()
+  assert.deepEqual(restored.run.journey, run.journey)
+  await restored.save(restored.run, life, worm)
+  assert.deepEqual(sent.at(-1).impacts, {})
+  const row = db.update('wall')
+  const packet = { ...row, seq: row.seq + 1, receipt: undefined, journey: newJourney() }
+  for (const impacts of [
+    { 'a0.83': 58 },
+    { 'a0.83': 102 },
+    { bad: 1 },
+    [55],
+    { 'g0.17': 2.5 },
+    null,
+    undefined,
+  ]) {
+    assert.equal(db.update('wall', { ...packet, impacts }), null)
+  }
+  assert.equal(db.update('wall', { ...packet, impacts: { 'a0.83': 101 } }).journey.damage['a0.83'], 101)
+})

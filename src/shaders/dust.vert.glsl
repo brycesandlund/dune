@@ -12,6 +12,8 @@ uniform vec4 eruption;
 uniform float wind;
 uniform float gust;
 uniform vec4 sandstorm;
+uniform vec4 scorch;
+uniform vec2 pulse;
 uniform vec2 grid;
 uniform sampler2D lightMap;
 varying float spice;
@@ -56,17 +58,38 @@ void main(){
     // wrap locally. Fade between them at each grain's actual location.
     bool driven=normal.x< -1.5;
     vec3 velocity=vec3(4.+seed*7.,normal.y*1.8-.9,-13.-seed*9.);
+    // A short lateral blast reuses the suspended grain pool. Compute
+    // passage at each grain and push it away from the strike centre.
+    float blow=0.;
+    bool surge=pulse.y<.5 && scorch.z>0. && scorch.w<.93;
     if(driven){
       float z=eye.z-sandstorm.x;
-      if(z< -270.||z>sandstorm.y+270.){gl_Position=vec4(2.,2.,2.,1.);return;}
       float time=sandstorm.z;
+      if(surge){
+        vec2 delta=eye.xz-scorch.xy;
+        float distance=length(delta);
+        float gap=pulse.x*scorch.z-distance;
+        blow=smoothstep(-40.,130.,gap)*(1.-smoothstep(360.,1040.,gap));
+        if(blow>0.){
+          vec2 dir=delta/max(1.,distance);
+          velocity.xz=(22.+19.*seed)*dir+vec2(-dir.y,dir.x)*(normal.y-.5)*12.;
+          velocity.y=normal.y*4.6-1.7;
+          time=scorch.w*28.;
+        }
+      }
+      if(blow<=0.&&(z< -270.||z>sandstorm.y+270.)){gl_Position=vec4(2.,2.,2.,1.);return;}
       flow=velocity*time;
       flow.y+=.42*sin(1.61*time+seed*39.);
       bounds=vec3(14.,5.,14.);
     }
+    // Airborne flecks only follow a camera within blowing sand. A high
+    // relay can cross a storm's footprint far above the actual front.
+    float high=driven?smoothstep(sandstorm.w*.64,sandstorm.w+112.,eye.y):smoothstep(33.,178.,altitude);
+    if(high>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}
     vec3 q=mod(position*bounds+flow-eye,bounds)-bounds*.5;
     float deep=eye.z+q.z-sandstorm.x;
     float rush=smoothstep(-245.,30.,min(deep,sandstorm.y-deep));
+    if(blow>0.)rush=max(rush,blow*smoothstep(-16.,11.,pulse.x*scorch.z-length(eye.xz+q.xz-scorch.xy)));
     if(driven?rush<=0.:rush>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}
     // Sample underneath each airborne grain to feather the field boundary.
     spice=texture2D(lightMap,(eye.xz+q.xz-center)/grid.x+.5).r*(1.-smoothstep(2.5,12.,altitude));
@@ -82,7 +105,7 @@ void main(){
       squall=rush;
     }
     strength=-smoothstep(.8,2.,length(q))*(1.-smoothstep(4.,9.,length(q)))*(1.-smoothstep(1.,2.9,abs(q.y)));
-    strength*=driven?rush:1.-rush;
+    strength*=(1.-high)*(driven?rush:1.-rush);
   }
   // Low mineral haze is normally anchored to the undisturbed bed.
   // Clear it out of the open throat as the floor falls away.

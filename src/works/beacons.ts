@@ -23,5 +23,6 @@ export function markLine(works: Works, battle: Defence) {
     })
     post.position.set(x, works.floor(x, z), z)
     post.rotation.y = origin.yaw
+    works.watchLights.push(post)
   }
 }

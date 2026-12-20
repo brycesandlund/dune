@@ -15,24 +15,34 @@ const beacon: Paint = [1.22, 0.158, 0.037, 3]
 const dark: Paint = [0.076, 0.062, 0.053, 5]
 
 type Design = ReturnType<typeof foundation>
-function rampart(m: Model, { solid }: Design) {
+function rampart(m: Model, { solid, section }: Design) {
   const gate = (angle: number, x: number, z: number, length: number) => {
     const flank = length / 2 - 29
+    const bearings: number[] = []
+    const cross = !!angle
+    const wall = (u: number, w: number, d: number, h: number) =>
+      solid(x + (cross ? 0 : u), z + (cross ? -u : 0), cross ? d : w, cross ? w : d, h)
     m.place([x, 0, z], [0, angle, 0], () => {
       for (const s of sides) {
         const a = s * (flank / 2 + 29)
-        m.hull(umber, [-3, a, 0, flank + 3, 36, 1], [51, a, 0, flank + 1, 19, 1])
-        m.box(ochre, a, 51, 0, flank, 3.1, 19.21)
-        m.box(ash, a, 53, 0, flank, 2.21, 19.78)
-        m.box(umber, a, 54.4, 0, flank, 0.88, 19.67)
         const n = Math.floor(flank / 35)
+        const span = flank / n
         for (let j = 0; j < n; j++) {
-          const u = a + flank * ((j + 0.54) / n - 0.5)
+          section(m)
+          const u = a + flank * ((j + 0.5) / n - 0.5)
+          m.hull(umber, [-3, u, 0, span, 36, 1], [51, u, 0, span, 19, 1])
+          m.box(ochre, u, 51, 0, span, 3.1, 19.21)
+          m.box(ash, u, 53, 0, span, 2.21, 19.78)
+          m.box(umber, u, 54.4, 0, span, 0.88, 19.67)
+          wall(u, span, 38, 54)
+          wall(u, 13, 54, 57)
           m.hull(ochre, [-2, u, 0, 15, 57, 2], [46, u, 0, 10, 26, 1], [57, u, 0, 9, 26, 1])
           m.box(ash, u, 49, 0, 9.74, 3.8, 28.71, 1)
           m.box(iron, u, 49, 13, 8.47, 1.2, 4)
           m.box(iron, u, 49, -13, 8.47, 1.2, 4)
         }
+        bearings.push(section(m))
+        wall(42 * s, 39, 79, 84)
         m.hull(marl, [-2, s * 42, 0, 36, 80, 3], [47, s * 42, 0, 30, 44, 2], [83, s * 42, 0, 26, 39, 1])
         m.box(ash, s * 42, 71, 0, 27.73, 3.26, 44.8)
         m.box(umber, s * 42, 84, 0, 26, 2, 38)
@@ -44,19 +54,14 @@ function rampart(m: Model, { solid }: Design) {
           m.box(iron, s * 41, 72, side * 22, 21, 1, 1.8)
         }
       }
+      section(m)
       m.hull(ochre, [33, 0, 0, 78, 48, 2], [57, 0, 0, 71, 39, 1])
       m.box(ash, 0, 48, 0, 62, 7, 43.9)
       for (let k = -5; k <= 5; k++) m.box(marl, k * 4.1, 48, 0, 1.74, 13, 45.9)
       m.box(iron, 0, 33.8, 0, 50, 2, 39)
       for (let k = -4; k <= 4; k++) m.box(glow, k * 5, 32.7, 0, 0.236, 0.33, 21)
     })
-    const cross = !!angle
-    for (const s of sides) {
-      const u = s * (flank / 2 + 29)
-      solid(x + (cross ? 0 : u), z + (cross ? u : 0), cross ? 38 : flank, cross ? flank : 38, 54)
-      solid(x + (cross ? 0 : 43 * s), z + (cross ? 43 * s : 0), cross ? 79 : 39, cross ? 39 : 79, 84)
-    }
-    solid(x, z, 52, 52, 57, 32)
+    solid(x, z, 52, 52, 57, 32).bearings = bearings
   }
   for (const s of sides) {
     gate(0, 0, 315 * s, 1030)
@@ -83,7 +88,7 @@ function mast(m: Model, x: number, z: number, h: number, w: number, stone: Paint
   m.post(beacon, x - w * 0.22, h + 12.9, z, 0.39, 0.78, 9)
 }
 
-function keep(m: Model, { solid }: Design) {
+function keep(m: Model, { solid, section }: Design) {
   // The central keep is 316 m across. A deep vehicle court opens to the
   // east, on axis with a gate that can admit a full crawler.
   m.hull(ochre, [-4, -207, 0, 298, 327, 31], [78, -228, 0, 214, 286, 29], [134, -243, 0, 158, 224, 22])
@@ -101,9 +106,13 @@ function keep(m: Model, { solid }: Design) {
   m.box(iron, -125, 117, 0, 3, 4, 121)
   for (let j = -16; j <= 16; j++) m.box(marl, -122, 118, j * 3.54, 6, 11, 0.95)
   for (const s of sides) {
+    section(m, s === 1 ? 1 : 2)
     const z = s * 123
     m.hull(marl, [-3, -121, z, 178, 79, 12], [77, -157, z, 110, 68, 8], [99, -191, z, 88, 57, 5])
     solid(-120, z, 175, 78, 82)
+    section(m, 0)
+    solid(-249, s * 138, 42, 42, 217)
+    solid(-302, s * 165, 33, 33, 263)
     mast(m, -249, s * 138, 217, 35, ochre)
     mast(m, -302, s * 165, 263, 28, umber)
     for (let j = 0; j < 6; j++) {
@@ -111,6 +120,7 @@ function keep(m: Model, { solid }: Design) {
       m.hull(umber, [-2, -146, off, 133, 4], [56, -148, off, 56, 4])
     }
     for (let j = 0; j < 6; j++) {
+      section(m, j + 3 + (s === 1 ? 6 : 0))
       const x = j * 49 + 69
       m.hull(
         ochre,
@@ -125,6 +135,7 @@ function keep(m: Model, { solid }: Design) {
       m.post(steel, x, 43, s * 43, 0.26, 9)
       m.post(glow, x, 51, s * 43, 0.3, 0.86)
     }
+    section(m, 0)
     for (let k = 0; k < 5; k++) {
       const side = s * (33 + k * 10)
       m.hull(marl, [-2, -69, side, 33, 6], [53, -92, side, 34, 6], [87, -122, side, 37, 5])
@@ -148,7 +159,7 @@ function keep(m: Model, { solid }: Design) {
   for (const s of sides) m.rail(brass, [-39.91, 42, 0], [-39.91, 33, s * 7], 0.89, 6)
 }
 
-function quarter(m: Model, { solid }: Design, q: number) {
+function quarter(m: Model, { solid, section }: Design, q: number) {
   const random = rand(q * 763 + 857)
   const row = q % 2 ? 1 : -1
   const dir = q >= 2 ? 1 : -1
@@ -159,6 +170,7 @@ function quarter(m: Model, { solid }: Design, q: number) {
       if (x < 0 && x > -380 && Math.abs(z) < 207) continue
       if (x > 0 && x < 127 && Math.abs(z) < 145) continue
       if (random() < 0.086) continue
+      section(m)
       const w = 31 + random() * 10,
         d = 27 + random() * 11
       const h = 11 + random() ** 2 * 39

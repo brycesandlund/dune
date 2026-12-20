@@ -1,3 +1,4 @@
+import { relayImpact } from './strikes.ts'
 import type { Person } from './people/patrol.ts'
 import type { Flight } from './flight.ts'
 import type { Flash } from './combat.ts'
@@ -940,14 +941,16 @@ export class Soundscape {
       z = f.from.z - (p?.z ?? 0)
     const distance = f.mine ? 0 : Math.hypot(x, z, f.from.y - (p?.y ?? 0))
     const bearing = Math.atan2(x, z) - (p?.yaw ?? 0)
-    const t = ctx.currentTime + Math.min(0.34, distance / 338)
     const k = f.kind
-    const blast = k === 'crash' || k === 'blast' || k === 'atomic'
+    // On the avenue this is triggered by the wave reaching the player.
+    const arrived = k === 'atomic' && !f.mine
+    const t = ctx.currentTime + (arrived ? 0 : Math.min(0.34, distance / 338))
+    const blast = k === 'crash' || k === 'blast' || k === 'atomic' || k === 'collapse'
     const blade = k === 'sword' || k === 'crysknife'
     const pan = ctx.createStereoPanner()
     pan.pan.value = Math.sin(bearing) * Math.min(0.91, distance * 0.3)
     pan.connect(this.bus)
-    const gain = (f.mine ? 0.74 : 1) / (1 + distance / (blast ? 72 : 25))
+    const gain = arrived ? 0.69 : (f.mine ? 0.74 : 1) / (1 + distance / (blast ? 72 : 25))
     const band = (
       hz: number,
       to: number,
@@ -987,7 +990,9 @@ export class Soundscape {
       // left and right, leaving a bed of tumbling debris under the cloud.
       band(2400, 390, 0.76, 0.49, 0.51)
       band(109, 45, 0.81, 1.23, 3.3)
-      const impact = 1.26
+      const impact = arrived ? 0 : relayImpact
+      band(410, 91, 0.92, 0.95, 3.22, false, 0.81)
+      band(79, 46, 1.07, 2.41, 4.83, false, 1.03)
       band(1720, 86, 0.59, 1.93, 1.72, false, impact)
       band(267, 41, 0.74, 7.93, 4.14, false, impact)
       band(103, 28, 1, 0.533, 3.1, true, impact)
@@ -1004,6 +1009,10 @@ export class Soundscape {
           [1.13, 168, 56, 0.62, 1.68, 9.9],
           [3.42, 101, 36, 0.65, 1.55, 9.84],
           [5.71, 171, 53, 0.96, 0.83, 8.65],
+          [6.62, 75, 35, 0.89, 2.21, 17.1],
+          [8.89, 136, 64, 0.66, 0.89, 14.28],
+          [10.5, 542, 141, 0.69, 0.172, 9.6],
+          [12.5, 92, 39, 1.15, 1.39, 13.4],
         ]) {
           const at = t + impact + delay + (side > 0 ? 0.07 : 0) + 0.08 * Math.random()
           const noise = ctx.createBufferSource(),
@@ -1025,6 +1034,25 @@ export class Soundscape {
           noise.start(at, Math.random() * 6)
           noise.stop(at + duration)
         }
+      }
+    } else if (k === 'collapse') {
+      const weight = clamp((f.size ?? 5) / 47, 0.17, 1.46)
+      const drop = (f.duration - 1.91) / 1.37
+      band(610, 103, 0.81, 0.46 * weight, 1.24, false, 0.04)
+      band(184, 53, 0.67, 1.8 * weight, 2.27, false, drop * 0.43)
+      band(89, 36, 0.75, 2.43 * weight, 2.86, false, drop * 0.62)
+      band(421, 171, 0.7, 0.68 * weight, 1.49, false, drop * 0.68)
+      for (let i = 0; i < 11; i++) {
+        const scale = Math.random()
+        band(
+          520 + scale * 1880,
+          182 + scale * 320,
+          2.1,
+          (0.09 + 0.21 * scale) * weight,
+          0.31 + 0.52 * scale,
+          false,
+          drop * (0.21 + 0.94 * Math.random()),
+        )
       }
     } else if (blast) {
       const size = k === 'crash' ? 1.72 : 1

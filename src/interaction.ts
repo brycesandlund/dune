@@ -54,7 +54,12 @@ export function interaction(
   }
   function nearby(p: Player): Action | undefined {
     const desk = launch()
-    if (!released(j) && Math.hypot(p.x - desk.x, p.z - desk.z) < 3.5 && p.y < 5)
+    if (
+      !released(j) &&
+      !world.works.ruinedDais(burrows[2]) &&
+      Math.hypot(p.x - desk.x, p.z - desk.z) < 3.5 &&
+      p.y < 5
+    )
       return { label: 'Inspect family reserve', run: journal.reserve }
     const item = world.lockers.contact(p, j)
     if (item)
@@ -79,7 +84,7 @@ export function interaction(
         },
       }
     for (const b of burrows) {
-      if (b.vault || has(j, 'memory') || world.works.destroyed(b.x, b.z)) continue
+      if (b.vault || has(j, 'memory') || world.works.ruinedDais(b)) continue
       const a = wellPoint(b)
       if (Math.hypot(p.x - a.x, p.z - a.z, p.y - b.level) < 4.18)
         return { label: 'Approach the water keeper', run: () => offer(b) }

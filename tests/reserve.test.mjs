@@ -12,10 +12,35 @@ import {
   scarRadius,
   worldLimit,
 } from '../src/strikes.ts'
-import { outlook } from '../src/reserve.ts'
+import { outlook, StreetView } from '../src/reserve.ts'
 import { Flight, pad } from '../src/flight.ts'
 import { burrows } from '../src/landmarks.ts'
 
+test('the avenue visit places the observer outside the scar and delivers one pressure hit at the travelling front', () => {
+  const j = newJourney()
+  const demo = new StreetView(500)
+  const p = StreetView.start
+  const hits = []
+  const step = (t) => demo.step(t, j, p, (f) => hits.push(f))
+  assert.equal(step(502.99), undefined)
+  assert.equal(released(j), undefined)
+  assert.equal(step(503).age, 0)
+  assert.equal(j.releasedAt, 503)
+  assert.equal(struck(released(j), p.x, p.z), false)
+  assert.equal(struck(released(j), -3478, 206), true)
+  assert.ok(step(514.6).impact < 0)
+  assert.equal(hits.length, 0)
+  assert.equal(step(514.88).impact, 0)
+  for (const time of [514.88, 516, 529, 557]) step(time)
+  assert.deepEqual(
+    hits.map((f) => [f.kind, f.mine]),
+    [['atomic', false]],
+  )
+  const closer = new StreetView(0)
+  const next = newJourney()
+  assert.equal(closer.step(4, next, { x: 400, z: 249 }, (f) => hits.push(f)).impact, 0)
+  assert.equal(hits.length, 2)
+})
 test('reserve chart keeps the selected metre anchored through pointer zoom and chart limits', () => {
   const grid = { x: 637.041, z: 178.818, scale: 6.9 }
   for (const [u, v] of [
@@ -76,7 +101,7 @@ test('a remote release is saved once at the console, never at the camera', (t) =
   const run = db.update('chart')
   const point = targetAt(3144, -863)
   const j = structuredClone(run.journey ?? newJourney())
-  assert.ok(releaseReserve(j, point))
+  assert.ok(releaseReserve(j, point, run.time + 201))
   const data = { ...run, ...launch(), seq: run.seq + 1, time: run.time + 201, journey: j }
   assert.equal(db.update('chart', { ...data, x: 0, z: 0 }), null)
   const saved = db.update('chart', data)
@@ -101,7 +126,7 @@ test('a parked scout is destroyed at release, flying over a previous strike is s
     null,
   )
   const safe = newJourney()
-  safe.flight = { x: 404, y: 5, z: 540, yaw: -2, piloted: false }
+  safe.flight = { x: scarRadius + 404, y: 5, z: 540, yaw: -2, piloted: false }
   assert.ok(releaseReserve(safe, 'refinery'))
   assert.ok(!new Flight(safe, land).wrecked)
   safe.flight = { ...pad, y: 8, piloted: true }

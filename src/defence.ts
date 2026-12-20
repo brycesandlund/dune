@@ -144,8 +144,7 @@ export class Defence {
       y: hit ? aim.y : target.y + 0.19,
       z: aim.z - lateral * Math.sin(p.yaw),
     }
-    this.battle.flash(close ? 'sword' : p.post.weapon, from, to, 0.185)
-    if (hit) {
+    if (this.battle.incoming(close ? 'sword' : p.post.weapon, from, to, 0.185, hit)) {
       if (target instanceof Person) {
         target.hp -= close ? 0.61 : p.local ? 0.32 : 0.24
         target.hurt = 0.3

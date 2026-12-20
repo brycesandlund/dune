@@ -19,37 +19,16 @@ export function stonework(m: Model, detail = false) {
   return m
 }
 
-export function streets(ward: Ward, detail = false, damage?: (x: number, z: number) => boolean) {
+export function streets(ward: Ward, detail = false) {
   const m = new Model(),
     floor = foundation(cityLevel)
   for (const { x, z, w, d, h, kind, seed } of parcels(ward)) {
+    floor.section(m)
     const random = rand(seed)
     const wall = shade(random() < 0.59 ? chalk : sand, 0.756 + 0.328 * random())
     const r = kind === 3 || kind === 0 ? 0.67 : kind === 8 ? 0.78 : 0.927
     const a = w * r,
       b = d * r
-    if (damage?.(x, z)) {
-      if (!detail) {
-        const broken = shade(earth, 0.24 + 0.4 * random())
-        const high = 0.4 + Math.pow(random(), 2) * 8
-        m.hull(
-          broken,
-          [-2, x, z, w, d],
-          [high * 0.53, x, z, a * 0.96, b * 0.97],
-          [high, x + w * 0.16, z - d * 0.09, a * 0.27, b * 0.53],
-        )
-        floor.solid(x, z, a, b, high * 0.83)
-        for (let l = 0; l < 14; l++) {
-          const tx = x + (random() - 0.5) * w,
-            tz = z + (random() - 0.5) * d
-          const k = 0.42 + random() * 1.23
-          m.place([tx, 0.5 * k, tz], [random(), random() * 4, random()], () =>
-            m.box(l === 3 ? iron : broken, 0, 0, 0, 2 * k, k, 4 * k),
-          )
-        }
-      }
-      continue
-    }
     const upper = kind % 3 === 0
     const top = upper ? h * 0.69 : h
     if (!detail) {
@@ -169,20 +148,23 @@ export function streets(ward: Ward, detail = false, damage?: (x: number, z: numb
 
 export function walls() {
   const m = new Model(),
-    { solid, boxes } = foundation(cityLevel)
+    { solid, boxes, section } = foundation(cityLevel)
   // Each curtain meets a prow at the break in the wall. The east side
   // incorporates the historic gate and leaves its approach unchanged.
   function wall(x: number, z: number, len: number, cross: boolean) {
     const at = (u: number, v: number, w: number, d: number, top: number) =>
       solid(x + (cross ? v : u), z + (cross ? -u : v), cross ? d : w, cross ? w : d, top)
     m.place([x, 0, z], [0, cross ? Math.PI / 2 : 0, 0], () => {
-      m.hull(sand, [-3, 0, 0, len, 34], [41, 0, 0, len, 17])
-      m.box(earth, 0, 41, 0, len, 3.673, 17.72)
-      m.box(chalk, 0, 43.49, 0, len, 1.47, 18.19)
-      at(0, 0, len, 34, 44)
       const n = Math.ceil(len / 60)
       for (let i = 0; i < n; i++) {
         const u = ((i + 0.5) * len) / n - len * 0.5
+        section(m)
+        const span = len / n
+        // Each breach takes only the adjoining parapet and buttress.
+        m.hull(sand, [-3, u, 0, span, 34], [41, u, 0, span, 17])
+        m.box(earth, u, 41, 0, span, 3.673, 17.72)
+        m.box(chalk, u, 43.49, 0, span, 1.47, 18.19)
+        at(u, 0, span, 34, 44)
         const large = i % 6 === 0 || i === n - 1
         const h = large ? 78 : 48
         const w = large ? 36 : 18,
@@ -208,7 +190,7 @@ export function walls() {
 
 export function citadel() {
   const m = new Model(),
-    { solid, boxes } = foundation(cityLevel)
+    { solid, boxes, section } = foundation(cityLevel)
   // The high palace looks east down the long avenue. Successive recessed
   // terraces expose thick ribs and cut a deep slot into the main facade.
   const band = (x: number, y: number, z: number, w: number, d: number, h: number, c: Paint) => {
@@ -222,6 +204,7 @@ export function citadel() {
   band(-116, 150, 0, 250, 278, 139, sand)
   band(-137, 291, 0, 162, 194, 28, chalk)
   for (const s of sides) {
+    section(m, s === 1 ? 2 : 1)
     band(57, 0, s * 240, 238, 174, 101, chalk)
     band(-129, 0, s * 292, 172, 81, 169, sand)
     band(158, 0, s * 139, 144, 158, 77, sand)
@@ -232,6 +215,7 @@ export function citadel() {
       m.hull(earth, [2, 241, z + 5, 33, 4], [80, 162, z + 5, 29, 4])
     }
     solid(227, 134 * s, 67, 146, 78)
+    section(m, 0)
     for (let k = 0; k < 11; k++) {
       const v = s * (19 + 10.58 * k)
       m.hull(shade(chalk, 0.84), [151, 12, v, 19, 5], [286, -29, v, 17, 4])
@@ -242,6 +226,7 @@ export function citadel() {
       m.box(earth, 89, 124, z, 3, 21, 2)
       m.box(lamp, 86, 122, z, 1.21, 1.81, 6.83)
     }
+    section(m, s === 1 ? 2 : 1)
     // Outer radial buttresses rise to shaded slit galleries on the
     // principal wings. Their ends step forward towards the central nave.
     for (let i = 0; i < 11; i++) {
@@ -252,9 +237,11 @@ export function citadel() {
     }
     m.box(earth, 123, 94, s * 247, 21, 8, 132)
     for (let k = 0; k < 17; k++) m.box(lamp, 134.11, 94, s * (191 + k * 6.9), 2.6, 1.57, 4.66)
+    section(m, 0)
     m.post(iron, -163, 318, 52 * s, 0.59, 36)
     m.post(lamp, -163, 353, 52 * s, 0.814, 1.67)
     for (let k = 0; k < 8; k++) {
+      section(m, 10 + k + (s > 0 ? 8 : 0))
       const x = k * 48 + 286
       m.hull(
         chalk,
@@ -268,6 +255,7 @@ export function citadel() {
       solid(x, 49 * s, 19, 18, 46)
     }
   }
+  section(m, 0)
   m.hull(earth, [-2, 162, 0, 93, 113, 8], [88, 78, 0, 77, 101, 5])
   m.hull(dark, [12, 25, 0, 32, 31], [295, -25, 0, 23, 24])
   m.box(earth, 201, 32, 0, 28, 65, 93)

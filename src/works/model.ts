@@ -1,5 +1,5 @@
-import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData.js'
 import type { Material } from '@babylonjs/core/Materials/material'
 import type { Scene } from '@babylonjs/core/scene'
 
@@ -33,6 +33,12 @@ type Ring = [number, number, number, number, number, number?]
 // A batch is one rigid part in the world, regardless of the number of
 // individual plates, joints and fasteners. +Y is up, dimensions are metres.
 export class Model {
+  // A single draw call may cover an entire district. Keep contiguous
+  // ranges for the solids that can fail independently in the batch.
+  readonly sections: { start: number; part: number }[] = []
+  section(part: number) {
+    this.sections.push({ start: this.positions.length, part })
+  }
   positions: number[] = []
   colors: number[] = []
   normals: number[] = []
@@ -186,7 +192,7 @@ export class Model {
       }
     }
   }
-  mesh(scene: Scene, material: Material, name: string) {
+  mesh(scene: Scene, material: Material, name: string, movable = false) {
     const mesh = new Mesh(name, scene)
     const data = new VertexData()
     data.positions = new Float32Array(this.positions)
@@ -195,7 +201,7 @@ export class Model {
     data.uvs = new Float32Array(this.uvs)
     data.indices =
       this.positions.length / 3 > 65535 ? new Uint32Array(this.indices) : new Uint16Array(this.indices)
-    data.applyToMesh(mesh)
+    data.applyToMesh(mesh, movable)
     mesh.material = material
     mesh.isPickable = false
     return mesh

@@ -410,11 +410,13 @@ body:has(#rifle:not([hidden])) :is(#collect, #vitals, #paracompass, #armed) {
   color: #361b0f;
   background: #edbe89;
 }
-#destinations button:where(:hover, :focus-visible) {
+#destinations button:not([aria-pressed='true']):where(:hover, :focus-visible) {
   background: #edbe8930;
 }
 #destinations span:last-child {
   margin-left: auto;
+  font-size: 0.85em;
+  white-space: nowrap;
 }
 #seals {
   font-size: 16px;

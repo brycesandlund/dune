@@ -40,6 +40,7 @@ async function request<T>(change?: string): Promise<T> {
 export async function session() {
   const run = await request<Run>()
   let staged = run.explored.length
+  const recorded = { ...run.journey?.damage }
   const queue: string[] = []
   let pending: Promise<void> | undefined
   let latest = run.seq
@@ -76,6 +77,15 @@ export async function session() {
     const receipt = Array.from(crypto.getRandomValues(new Uint32Array(4)), (v) =>
       v.toString(16).padStart(8, '0'),
     ).join('')
+    // Snapshot only newly scarred parcels. Revisiting a damaged city
+    // should cost the same as visiting an intact one on the wire.
+    const impacts: Journey['damage'] = {}
+    const prior = run.journey?.damage
+    if (prior)
+      for (const key of Object.keys(prior)) {
+        if (recorded[key] === prior[key]) continue
+        recorded[key] = impacts[key] = prior[key]
+      }
     queue.push(
       JSON.stringify({
         id: run.id,
@@ -90,7 +100,8 @@ export async function session() {
         found: run.found,
         worm: worm.state,
         swallowed: worm.caught,
-        journey: run.journey,
+        journey: prior ? { ...run.journey, damage: undefined } : run.journey,
+        impacts: prior ? impacts : undefined,
         visits,
       }),
     )

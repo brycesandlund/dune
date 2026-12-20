@@ -218,23 +218,54 @@ function still(m: Model) {
   }
 }
 
+// The numbered sections are shared by contact volumes and the gallery.
+// The rock lid belongs to the mountain.
+export const dais = 90
+const gatePier = (s: number) => (s < 0 ? 68 : 69)
+const wing = (s: number) => (s < 0 ? 10 : 35)
+const relicBay = (s: number, x: number, z: number) =>
+  wing(s) + 10 + (x === 8 ? 0 : 3) + Math.round((z + 20) / 21)
 export function precinct(b: Burrow) {
-  const { solid, boxes } = foundation(b.level)
+  const { solid, boxes, section } = foundation(b.level)
   for (const s of sides) {
+    section(null, wing(s))
     solid(38 * s, 3, 12, 61, 27)
     if (!b.vault)
       for (const z of [-2, 15]) {
+        section(null, wing(s) + (z === -2 ? 1 : 2))
         if (b.turn === 1) solid(14.78 * s, z, 5.29, 4.32, 1.11)
         else solid(14 * s, z, 5.34, 6.22, 11.67)
       }
+    section(null, wing(s) + 3)
     solid(29 * s, 37, 30, 12, 25)
+    section(null, wing(s))
     solid(22 * s, -31, 20, 9, 19)
-    for (const z of [-21, 0, 21]) solid(s * 21, z, 5.5, 6, 34)
-    solid(s * 7, -133, 5.8, 9, 33, 12)
+    for (const z of [-21, 0, 21]) {
+      section(null, wing(s) + 5 + z / 21)
+      solid(s * 21, z, 5.5, 6, 34)
+    }
+    section(null, gatePier(s))
+    solid(s * 7, -133, 5.8, 9, 37, 12, slopeFloor(b, -133) - b.level)
+    solid(s * 9, -152, 0.48, 0.48, 36, 17)
+    solid(s * 5.48, -141, 2.3, 1, 30.6, 21.8)
     if (b.vault) {
-      for (const x of [8, 18]) for (const z of [-20, 1, 21]) solid(x * s, z, 8.4, 8.4, 33)
+      for (const x of [8, 18])
+        for (const z of [-20, 1, 21]) {
+          section(null, relicBay(s, x, z))
+          solid(x * s, z, 8.4, 8.4, 33)
+        }
     }
   }
+  section(null, 70)
+  solid(0, -136, 19, 11, 32.85, 29.15, slopeFloor(b, -136) - b.level).bearings = sides.map(gatePier)
+  for (let j = 0; j < 8; j++) {
+    const z = -134 + j * 12
+    const y = slopeFloor(b, z) - b.level
+    section(null, 71 + j)
+    for (const s of sides) solid(s * 5.2, z, 2.3, 1.85, y + 8, y - 0.8, y)
+    solid(0, z, 9, 1.4, y + 8.4, y + 7, y)
+  }
+  section(null, dais)
   if (b.vault) solid(0, 11, 4.61, 1.48, 1.24)
   else {
     solid(0, 27, 3.55, 3.55, 1.28)
@@ -252,6 +283,7 @@ export function gallery(b: Burrow) {
   // The throat widens into a carved hall. Crossing braces and hanging
   // banners silhouette against the cool light from the water.
   for (const s of sides) {
+    m.section(wing(s) + 3)
     for (let i = 0; i < 8; i++) {
       const x = s * (i * 2.83 + 1.09)
       m.hull(i % 2 ? earth : ochre, [-1, x, 41, 3, 9, 1], [16 + dice() * 10, x, 43, 3, 9, 0.73])
@@ -288,6 +320,7 @@ export function gallery(b: Burrow) {
     }
   }
   for (let j = 0; j < 8; j++) {
+    m.section(71 + j)
     const z = -134 + j * 12
     const y = slopeFloor(b, z) - b.level
     for (const s of sides) {
@@ -305,14 +338,16 @@ export function gallery(b: Burrow) {
     m.box(metal ? iron : earth, 0, y + 7.9, z, 9, 1.3, 2.1, 0.3)
     m.box(metal ? brass : ochre, 0, y + 7.22, z, 7.3, 0.16, 2.24)
   }
+  m.section(70)
+  m.box(metal ? steel : earth, 0, 31, -136, 19, 3.7, 11, 1)
   for (const s of sides) {
+    m.section(gatePier(s))
     m.hull(
       metal ? iron : ochre,
       [16, 9.7 * s, -134, 12, 14, 1.6],
       [28, 8.5 * s, -134, 9, 13, 0.86],
       [37, 9 * s, -133, 6, 9, 0.76],
     )
-    m.box(metal ? steel : earth, 0, 31, -136, 19, 3.7, 11, 1)
     m.box(earth, 5.48 * s, 26.2, -141, 2.3, 8.8, 1, 0.28)
     m.box(glow, s * 5.01, 26.7, -141.5, 0.33, 6.17, 0.31)
     m.post(iron, s * 9, 17, -152, 0.179, 19)
@@ -322,6 +357,7 @@ export function gallery(b: Burrow) {
         m.box(drape, s * (0.35 + 0.64 * j), -1 - 0.066 * j, Math.sin(j) * 0.353, 0.75, 2.1, 0.132)
     })
     for (let j = -1; j <= 1; j++) {
+      m.section(wing(s) + 5 + j)
       const z = j * 21,
         x = s * 21
       m.post(earth, x, -2, z, 3.44, 5, 11, 2.63)
@@ -337,9 +373,11 @@ export function gallery(b: Burrow) {
     if (!metal) {
       for (const z of [-2, 15])
         m.place([13.73 * s, 0, z], [0, s === 1 ? 0 : Math.PI, 0], () => {
+          m.section(wing(s) + (z === -2 ? 1 : 2))
           if (workshop) still(m)
           else gathering(m)
         })
+      m.section(wing(s))
       for (let tier = 0; tier < 4; tier++)
         for (let k = 0; k < 6; k++) {
           const x = s * (35.5 + tier * 1.35 + dice() * 1.41)
@@ -347,6 +385,7 @@ export function gallery(b: Burrow) {
             dwelling(m, 9.67, k + tier, dice),
           )
         }
+      m.section(wing(s) + 3)
       for (let i = 0; i < 3; i++)
         for (let k = 0; k < 3; k++) {
           m.place([s * (16 + k * 9), i * 4.89, 36 + i], [0, -s * 0.147, 0], () =>
@@ -354,6 +393,7 @@ export function gallery(b: Burrow) {
           )
         }
       for (let k = 0; k < 3; k++) {
+        m.section(wing(s) + 4 + k)
         const x = s * (8.27 + dice() * 1.61),
           z = -16 + 15 * k
         fabric(
@@ -378,14 +418,17 @@ export function gallery(b: Burrow) {
     } else {
       for (const x of [8, 18])
         for (const z of [-20, 1, 21]) {
+          m.section(relicBay(s, x, z))
           m.place([s * x, 0, z], [0, 0, 0], () => relic(m))
         }
     }
+    m.section(wing(s))
     for (const z of [-16, -2, 15]) {
       for (let j = 0; j < 4; j++) crate(m, 27 * s + 0.45 * dice(), 0, z + 1.24 * j, iron, 1.1)
     }
   }
   if (!metal) {
+    m.section(wing(-1) + 3)
     // Masks the seam between the vaulted roof and the far wall.
     for (let j = 0; j < 12; j++) {
       const a = (j * Math.PI) / 12
@@ -407,6 +450,7 @@ export function gallery(b: Burrow) {
       }
     }
   }
+  m.section(wing(1))
   for (const z of [-28, 0, 29]) {
     m.rail(iron, [-42, 25, z], [42, 25, z], 0.076)
     for (let j = -3; j <= 3; j++) {
@@ -416,6 +460,7 @@ export function gallery(b: Burrow) {
       lantern(m, x, top - 1.56, z, glow, 1.65)
     }
   }
+  m.section(dais)
   if (metal) {
     m.box(iron, 0, 0.54, 11, 4.6, 1.14, 1.46, 0.23)
     m.box(steel, 0, 1.17, 11, 4.81, 0.31, 1.32, 0.11)

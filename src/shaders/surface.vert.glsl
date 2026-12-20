@@ -3,6 +3,7 @@ attribute vec3 position;
 uniform mat4 worldViewProjection;
 uniform vec3 eye;
 uniform vec2 focusXZ;
+uniform vec2 pulse;
 uniform float clockTime;
 uniform float heat;
 varying vec3 point;
@@ -45,6 +46,7 @@ void main(){
 #endif
   vec2 offset=abs(point.xz-focusXZ);
   horizonMargin=min(HORIZON-max(offset.x,offset.y),CORNER_HORIZON-length(offset));
+  horizonMargin-=max(.0,pulse.y-1.)*(HORIZON+4.);
   float localRelief=1.;
 #ifndef DETAIL
   localRelief=meetRidge(horizonMargin);

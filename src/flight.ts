@@ -1,6 +1,6 @@
 import { clamp, mix, smooth } from './geography.ts'
 import { released, type Journey } from './journey.ts'
-import { struck } from './strikes.ts'
+import { struck, scarOf } from './strikes.ts'
 import type { Player } from './player.ts'
 import { burrows, pad, canyonWidth, slopeFloor, vaultHeight } from './landmarks.ts'
 import { cover, distance, toward, type Battle, type Hull } from './combat.ts'
@@ -96,7 +96,13 @@ export class Flight {
     return this.ship.piloted
   }
   get wrecked() {
-    return this.j.marks.includes('wreck/scout')
+    return this.j.marks.includes('wreck/scout') || this.broken
+  }
+  get broken() {
+    return (this.j.damage?.['dock.0'] ?? 0) >= 100
+  }
+  get consumed() {
+    return this.j.damage?.['dock.0'] === 101
   }
   nearby(p: Player) {
     if (this.wrecked || p.free || p.airborne || p.mounted) return false
@@ -244,7 +250,7 @@ export class Flight {
     const floor = flightFloor(this.terrain, ship.x, ship.z)
     ship.y = Math.max(floor - 0.43, 115 + 14 * Math.sin(0.73 * a) - 4.9 * age * age)
     ship.bank = -0.31 - smooth(clamp(age / 4)) * 1.52
-    ship.live = lost === Infinity && !struck(released(this.j), -173, 348)
+    ship.live = lost === Infinity && !struck(released(this.j), -173, 348, scarOf(this.j))
     if (!ship.live) return
     this.hull.time = seconds
     Object.assign(this.hull.site, {
@@ -269,12 +275,12 @@ export class Flight {
     if (this.threat < 1 || !seen || this.cooldown > 0) return
     this.shot++
     const hit = !this.active ? this.shot % 2 === 0 : this.power < 0.6 || this.shot % 3 === 0
-    if (hit) battle.wound(this.active ? 0.18 : 0.146, p, false, !this.active && this.j.shield, ship)
-    else {
+    if (!hit) {
       target.x -= 6
       target.y -= 4
     }
-    battle.flash('lasgun', ship, target, 0.21)
+    if (battle.incoming('lasgun', ship, target, 0.21, hit))
+      battle.wound(this.active ? 0.18 : 0.146, p, false, !this.active && this.j.shield, ship)
     this.cooldown = 1.91
   }
 }

@@ -1,5 +1,5 @@
 import { validAirframe } from './src/flight.ts'
-import { newJourney, verifyJourney, hooksDrawn } from './src/journey.ts'
+import { newJourney, verifyJourney, validDamage, hooksDrawn } from './src/journey.ts'
 import { openRidge } from './src/terrain.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, randomInt } from 'node:crypto'
@@ -100,10 +100,22 @@ export function runStore(path) {
         const radius = Math.max(mount(run.worm), mount(change.worm))
         const transit = !!radius || run.journey?.flight?.piloted || change.journey?.flight?.piloted
         if (run.journey && !change.journey) return null
+        if (change.impacts !== undefined) {
+          if (
+            !change.journey ||
+            typeof change.journey !== 'object' ||
+            change.journey.damage !== undefined ||
+            !validDamage(undefined, change.impacts)
+          )
+            return null
+          change.journey = { ...change.journey, damage: { ...run.journey?.damage, ...change.impacts } }
+        }
         if (change.journey === null) return null
         if (change.journey !== undefined) {
           if (!validAirframe(run.journey?.flight, change.journey?.flight, { x, z }, time - run.time))
             return null
+          const when = change.journey.releasedAt
+          if (when !== run.journey?.releasedAt && (when > time || when < run.time)) return null
           const credit = verifyJourney(run.journey ?? newJourney(), change.journey, run.seed, { x, z })
           if (credit === null) return null
           run.journey = change.journey

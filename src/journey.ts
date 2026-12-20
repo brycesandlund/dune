@@ -1,4 +1,4 @@
-import { isTarget, struck, type Target } from './strikes.ts'
+import { isTarget, struck, scarOf, scarRadius, type Target } from './strikes.ts'
 import type { Airframe } from './flight.ts'
 import {
   burrows,
@@ -29,6 +29,10 @@ export type Defeat = 'combat' | 'water of life' | 'fall' | 'blast'
 export interface Journey {
   flight?: Airframe
   marks: string[]
+  // Independent of inventory and quest flags. Only local damage needs
+  // an entry. One strike is enough to reconstruct its entire footprint.
+  damage?: Record<string, number>
+  releasedAt?: number
   equipped?: Weapon
   // A rider from an older checkpoint already owns the pair from the lesson.
   hooks?: boolean
@@ -55,21 +59,38 @@ export function award(j: Journey, what: string) {
   j.marks.push(what)
   return true
 }
-export function hitsAircraft(j: Journey, k: Target) {
+export function hitsAircraft(j: Journey, k: Target, radius = scarRadius) {
   const location = j.flight ?? pad
-  return struck(k, location.x, location.z)
+  return (j.damage?.['dock.0'] ?? 0) < 100 && struck(k, location.x, location.z, radius)
 }
 // Store damage at the instant of release. Flying into the ruins later
 // must not destroy an aircraft that was elsewhere during the strike.
-export function releaseReserve(j: Journey, k: Target) {
+export function releaseReserve(j: Journey, k: Target, time = 0) {
   if (released(j) || j.flight?.piloted || !isTarget(k)) return false
   award(j, 'strike/' + k)
+  j.releasedAt = time
   if (hitsAircraft(j, k)) award(j, 'wreck/scout')
   return true
 }
 export const well = (b: (typeof burrows)[number]) => under(b, 0, 27)
 export const launch = () => under(burrows[2], 0, 11)
 const distance = (p: Point, q: Point) => Math.hypot(q.x - p.x, q.z - p.z)
+
+// Structural damage is append-only too. A packet from an older district
+// cannot repair a wall, bring back an old cache or restart a cloud.
+export function validDamage(before: Journey['damage'], next: Journey['damage']) {
+  if (next === undefined) return before === undefined
+  if (!next || typeof next !== 'object' || Array.isArray(next)) return false
+  if (before && Object.keys(before).some((k) => !Object.hasOwn(next, k) || next[k] < before[k]))
+    return false
+  for (const k of Object.keys(next)) {
+    // Extra suffixes are cleared piles of masonry on a large city lot.
+    if (next[k] === 101 && /^[abw]\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(k)) continue
+    if (!/^(?:dock|[abgw]\d{1,3}|[ypsl]-?\d{1,7},-?\d{1,7})\.\d{1,3}$/.test(k)) return false
+    if (!Number.isSafeInteger(next[k]) || next[k] < 1 || next[k] > 101) return false
+  }
+  return true
+}
 
 // Facts are append-only for the lifetime of a run. Check every new find
 // against that run's world and reject a duplicate before crediting water.
@@ -78,13 +99,20 @@ export function verifyJourney(previous: Journey, j: Journey, seed: number, p: Po
   if (
     !j ||
     !Array.isArray(j.marks) ||
+    !validDamage(previous.damage, j.damage) ||
+    (j.releasedAt !== previous.releasedAt &&
+      (previous.releasedAt !== undefined ||
+        j.releasedAt === undefined ||
+        !Number.isFinite(j.releasedAt) ||
+        j.releasedAt < 0 ||
+        !!released(previous))) ||
     j.marks.length < previous.marks.length ||
     j.marks.length > previous.marks.length + 24 ||
     j.marks.length > 512 ||
     previous.marks.some((key, i) => j.marks[i] !== key) ||
     typeof j.shield !== 'boolean' ||
     (j.shield && !j.marks.includes('shield')) ||
-    (j.flight?.piloted && j.marks.includes('wreck/scout')) ||
+    (j.flight?.piloted && (j.marks.includes('wreck/scout') || (j.damage?.['dock.0'] ?? 0) >= 100)) ||
     (j.hooks !== undefined &&
       (typeof j.hooks !== 'boolean' ||
         !j.marks.includes('ride') ||
@@ -92,7 +120,17 @@ export function verifyJourney(previous: Journey, j: Journey, seed: number, p: Po
     (j.equipped !== undefined &&
       (!Object.hasOwn(weapons, j.equipped) || !j.marks.includes(j.equipped))) ||
     (j.defeat !== undefined && !['combat', 'water of life', 'fall', 'blast'].includes(j.defeat)) ||
-    Object.keys(j).some((k) => !['marks', 'shield', 'equipped', 'hooks', 'defeat', 'flight'].includes(k))
+    Object.keys(j).some(
+      (k) =>
+        !['marks', 'shield', 'equipped', 'hooks', 'defeat', 'flight', 'damage', 'releasedAt'].includes(
+          k,
+        ),
+    )
+  )
+    return null
+  if (
+    j.releasedAt !== previous.releasedAt &&
+    !j.marks.some((k) => typeof k === 'string' && k.startsWith('strike/'))
   )
     return null
   let water = 0
@@ -123,7 +161,7 @@ export function verifyJourney(previous: Journey, j: Journey, seed: number, p: Po
       if (
         !isTarget(order) ||
         j.flight?.piloted ||
-        hitsAircraft(j, order) !== (j.marks[i + 1] === 'wreck/scout') ||
+        hitsAircraft(j, order, scarOf(j)) !== (j.marks[i + 1] === 'wreck/scout') ||
         distance(p, launch()) > 5 ||
         [...checked].some((k) => k.startsWith('strike/'))
       )

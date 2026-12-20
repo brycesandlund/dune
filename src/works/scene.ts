@@ -1,10 +1,10 @@
 import { START } from '../cycle.ts'
 import { chassis, catchesHarvester, groundRise } from './disturbance.ts'
-import { award } from '../journey.ts'
+import { award, released } from '../journey.ts'
 import type { WormView, Worm } from '../worm.ts'
-import { collapse, remains } from './aftermath.ts'
-import { released } from '../journey.ts'
-import { targetPoint, scarRadius, type Target } from '../strikes.ts'
+import { District, type HitStructure } from '../structures.ts'
+import { Breakup, remains } from './aftermath.ts'
+import { targetPoint, wavefront, scarOf, type Target } from '../strikes.ts'
 import type { Hull } from '../combat.ts'
 import type { Journey } from '../journey.ts'
 import { boroughs, citadelX } from '../boroughs.ts'
@@ -12,7 +12,7 @@ import { insideValley } from '../plateau.ts'
 import { stonework, streets, walls, citadel } from './boroughs.ts'
 import { districtPlan } from './metropolis.ts'
 import { city, cityLevel, burrows, type Burrow } from '../landmarks.ts'
-import { precinct, lid, gallery } from './caverns.ts'
+import { precinct, lid, gallery, dais } from './caverns.ts'
 import { refinery, wreck, derelict, condenser, trapBlades } from './salvage.ts'
 import { industrialFloor, traps, rigging } from './yards.ts'
 import type { Direction } from '../cycle.ts'
@@ -38,6 +38,11 @@ import { harvester, cutter } from './crawler.ts'
 import { sides, type Model } from './model.ts'
 
 interface Plant extends Structure {
+  extracting?: Basin
+  wreckage?: boolean
+  district?: District
+  form?: Breakup
+  detail?: Mesh
   meshes: Mesh[]
   update: (seconds: number, eye: Vector3, windTime: number) => void
   boxes: Block[]
@@ -60,6 +65,88 @@ export interface EngineSound {
 
 export class Works {
   delayed = false
+  age = Infinity
+  private reach = 0
+  private time = 0
+  private fixtures = new Map<string, District>()
+  private liveFixtures = new Set<string>()
+  readonly watchLights: Mesh[] = []
+  done() {
+    for (const m of this.watchLights) {
+      const p = m.position
+      m.setEnabled(this.fixture('l' + Math.round(p.x) + ',' + Math.round(p.z), p, 0.41, 0.41, 3.62))
+      if (m.isEnabled()) this.casters.push(m)
+    }
+    for (const id of this.fixtures.keys()) if (!this.liveFixtures.has(id)) this.fixtures.delete(id)
+    this.liveFixtures.clear()
+  }
+  // A landed aircraft can be moved. Keep its damage attached to the
+  // airframe while rebuilding the local hit volume at each landing.
+  takeOff() {
+    this.liveFixtures.delete('dock')
+    this.fixtures.delete('dock')
+  }
+  parked({ site, boxes }: Structure) {
+    const id = 'dock'
+    this.liveFixtures.add(id)
+    const d = this.fixtures.get(id)
+    if (
+      !d ||
+      d.site.x !== site.x ||
+      d.site.z !== site.z ||
+      d.site.cos !== site.cos ||
+      d.site.sin !== site.sin
+    ) {
+      this.fixtures.set(id, new District(id, { ...site }, boxes, boxes[0].low, this.j))
+    }
+  }
+  // Outlying props use the same hit and bite tests as architecture.
+  // Keep them out of the walking pass, which already handles contact.
+  fixture(id: string, p: Direction, a: number, b: number, h: number) {
+    if (this.destroyed(p.x, p.z) || (this.j.damage?.[id + '.0'] ?? 0) >= 100) return false
+    this.liveFixtures.add(id)
+    let d = this.fixtures.get(id)
+    if (!d) {
+      d = new District(
+        id,
+        { x: p.x, z: p.z, cos: 1, sin: 0 },
+        [{ x: 0, z: 0, a, b, low: p.y - 0.15, high: p.y + h }],
+        p.y,
+        this.j,
+      )
+      this.fixtures.set(id, d)
+    }
+    d.boxes[0].low = p.y - 0.15
+    d.boxes[0].high = p.y + h
+    return true
+  }
+  // Recent impacts mark the actual strike position, even if it lies on
+  // a boundary between two bays. Lasting wear comes from saved health.
+  private scuffs = new Array<number>(8 * 4).fill(0)
+  private scuff = 0
+  readonly hit: HitStructure = (point, weapon, beam) => {
+    const result = { hits: 0, lost: 0 }
+    for (const plant of this.plants.values()) {
+      if (
+        !plant.district ||
+        Math.abs(plant.site.x - point.x) > plant.reach + 34 ||
+        Math.abs(plant.site.z - point.z) > plant.reach + 34
+      )
+        continue
+      plant.district.impact(point, weapon, this.time, result, beam)
+    }
+    for (const d of this.fixtures.values()) d.impact(point, weapon, this.time, result, beam)
+    if (result.hits) {
+      const r = { launcher: 9.6, crash: 16, cutter: 3.8, lasgun: 1.14, maula: 0.23 }[weapon]
+      this.scuffs[this.scuff++] = point.x
+      this.scuffs[this.scuff++] = point.y
+      this.scuffs[this.scuff++] = point.z
+      this.scuffs[this.scuff++] = 1 / r
+      this.scuff %= this.scuffs.length
+      this.material.setArray4('scuffs', this.scuffs)
+    }
+    return result
+  }
   waves: WormView[] = []
   floor(x: number, z: number) {
     return this.terrain.sample(x, z) + groundRise(this.waves, this.terrain, x, z)
@@ -90,8 +177,16 @@ export class Works {
     return { swallowed, lost, crash }
   }
   strike(time: number) {
-    if (!this.waves.some((w) => w.bites && w.r >= crawler.minRadius)) return false
+    if (!this.waves.some((w) => w.bites)) return false
     let struck = false
+    for (const w of this.waves) {
+      if (!w.bites) continue
+      for (const p of this.plants.values()) {
+        if (!p.district || Math.hypot(p.site.x - w.x, p.site.z - w.z) > p.reach + w.r * 1.6) continue
+        if (p.district.bite(w, time)) struck = true
+      }
+      for (const d of this.fixtures.values()) if (d.bite(w, time)) struck = true
+    }
     for (const m of this.sounds) {
       const { swallowed, lost, crash } = this.losses(m.id)
       if (swallowed < Infinity) continue
@@ -105,7 +200,6 @@ export class Works {
   }
   private scar?: Target
   crater?: ReturnType<typeof targetPoint>
-  private streets: Block[][] = []
   private plants = new Map<string, Plant>()
   private models = new Map<string, Mesh>()
   private scene: Scene
@@ -123,6 +217,7 @@ export class Works {
     this.scene = scene
     this.terrain = terrain
     this.material = mat
+    mat.setArray4('scuffs', this.scuffs)
   }
   instance(name: string, make: () => Model) {
     let model = this.models.get(name)
@@ -284,156 +379,174 @@ export class Works {
       })
       this.sounds.push(engine)
     }
-    return { site, update, meshes, boxes, reach: 220 }
+    return { site, update, meshes, boxes, reach: 220, extracting: site }
   }
-  private abandoned(site: Basin): Plant {
+  private build(
+    prefix: string,
+    site: Structure['site'],
+    level: number,
+    reach: number,
+    boxes: Block[],
+    models: [Model, string][],
+  ): Plant {
+    const meshes: Mesh[] = []
+    const district = new District(prefix, site, boxes, level, this.j)
+    const form = new Breakup(this.scene, this.material, district, level, meshes)
+    for (const [m, name] of models) form.add(m, name)
+    return { site, reach, meshes, district, form, boxes: district.boxes, update: () => {} }
+  }
+  private abandoned(site: Basin) {
     const kind = site.yard
     const cables = rigging(site)
-    const meshes =
+    const plant = this.build(
+      'y' + Math.round(site.x) + ',' + Math.round(site.z),
+      site,
+      site.level,
+      200,
+      industrialFloor(site.level, kind),
       kind === 'tower'
-        ? [this.instance('fractionator', refinery), this.instance('broken courier', wreck)]
+        ? [
+            [refinery(), 'fractionator'],
+            [wreck(), 'broken courier'],
+          ]
         : kind === 'traps'
-          ? [this.instance('condensers', condenser)]
-          : [this.instance('freight wreck', derelict)]
-    for (const mesh of meshes) {
-      mesh.position.set(site.x, site.level, site.z)
-      mesh.rotation.y = -site.angle
-    }
-    let rotor: Mesh | undefined
-    if (kind === 'traps') {
+          ? [[condenser(), 'condensers']]
+          : [[derelict(), 'freight wreck']],
+    )
+    const fans: Mesh[] = []
+    if (kind === 'traps')
       for (const [i, trap] of traps.entries()) {
-        const v = this.instance('vanes ' + i, () => trapBlades(i))
-        const p = atBasin(site, trap.x, trap.z)
-        v.position.set(p.x, site.level, p.z)
-        v.rotation.y = i * 2.3 - site.angle
-        v.scaling.setAll(trap.scale)
-        if (i === 0) rotor = v
-        meshes.push(v)
+        const fan = this.instance('vanes ' + i, () => trapBlades(i))
+        const pos = atBasin(site, trap.x, trap.z)
+        fan.position.set(pos.x, site.level, pos.z)
+        fan.rotation.y = i * 2.3 - site.angle
+        fan.scaling.setAll(trap.scale)
+        plant.meshes.push(fan)
+        fans.push(fan)
+      }
+    const district = plant.district!
+    plant.update = (_seconds, _eye, windTime) => {
+      if (!district.units.get(kind === 'tower' ? 1 : 3)?.cause) this.cables.push(cables)
+      for (const [i, v] of fans.entries()) {
+        const fall = district.units.get(3 + i)!.fall
+        v.rotation.x = fall * 0.93
+        v.position.y = site.level - fall * fall * 105 * traps[i].scale
+        v.setEnabled(fall < 1)
+        if (i === 0) v.rotation.y = windTime * 0.19 + 0.04 * Math.sin(windTime * 0.78) - site.angle
       }
     }
-    const update = (_seconds: number, _eye: Vector3, windTime: number) => {
-      this.cables.push(cables)
-      if (rotor) rotor.rotation.y = windTime * 0.19 + 0.04 * Math.sin(windTime * 0.78) - site.angle
-    }
-    return { site, meshes, reach: 200, boxes: industrialFloor(site.level, kind), update }
+    return plant
   }
-  private cave(b: Burrow): Plant {
-    const meshes = [
-      this.instance(b.name + ' roof', () => lid(b, this.terrain)),
-      this.instance(b.name + ' gallery', () => gallery(b)),
-    ]
-    for (const m of meshes) {
-      m.position.set(b.x, b.level, b.z)
-      m.rotation.y = b.turn > 0 ? 0 : Math.PI
-    }
-    return {
-      site: { x: b.x, z: b.z, cos: b.turn, sin: 0 },
-      reach: 215,
-      meshes,
-      boxes: precinct(b),
-      update: () => {},
-    }
+  private cave(b: Burrow) {
+    const plant = this.build(
+      'g' + burrows.indexOf(b),
+      { x: b.x, z: b.z, cos: b.turn, sin: 0 },
+      b.level,
+      215,
+      precinct(b),
+      [[gallery(b), b.name + ' gallery']],
+    )
+    const roof = this.instance(b.name + ' roof', () => lid(b, this.terrain))
+    roof.position.set(b.x, b.level, b.z)
+    roof.rotation.y = b.turn > 0 ? 0 : Math.PI
+    plant.meshes.push(roof)
+    return plant
   }
-  private capital(): Plant {
-    const meshes: Mesh[] = []
-    const blast = this.crater
-    const hit = blast && Math.hypot(blast.x - city.x, blast.z - city.z) < 1100
-    for (let i = 0; i < 7; i++) {
-      const district = this.instance((hit ? 'Devastated court ' : 'Arrakeen ') + i, () => {
-        const design = districtPlan(i)
-        this.streets[i] = design.boxes
-        const m = stonework(design.model)
-        if (hit) collapse(m, design.boxes, blast.x - city.x, blast.z - city.z)
-        return m
-      })
-      district.position.set(city.x, cityLevel, city.z)
-      meshes.push(district)
-    }
-    return {
-      site: { ...city, cos: 1, sin: 0 },
-      meshes,
-      boxes: this.streets.flat(),
-      reach: 660,
-      update: () => {},
-    }
+  ruinedDais(b: Burrow) {
+    const unit = this.plants.get(b.name)?.district?.units.get(dais)
+    if (unit) return !!unit.cause
+    return (
+      this.destroyed(b.x, b.z + b.turn * (b.vault ? 11 : 27)) ||
+      (this.j.damage?.['g' + burrows.indexOf(b) + '.' + dais] ?? 0) >= 100
+    )
   }
-  // Geometry on this scale is streamed as city blocks. Buildings exist
-  // once, with their own collision and shadows. The second layer contains
-  // only small facade details and fades away well before it is unloaded.
   private districts(keep: Set<string>) {
     if (!insideValley(this.cx, this.cz, 3650)) return
     const add = (
       key: string,
+      prefix: string,
       u: number,
       v: number,
       reach: number,
       make: () => ReturnType<typeof streets>,
-      range: number,
     ) => {
       const x = city.x + u,
         z = city.z + v
-      if (Math.hypot(x - this.cx, z - this.cz) > range + reach + 300) return
+      const distance = Math.hypot(x - this.cx, z - this.cz)
+      if (distance > 3550 + reach) return
       keep.add(key)
-      if (this.plants.has(key)) return
-      const { model, boxes } = make()
-      if (!model.indices.length) return
-      if (this.crater && (key === 'High palace' || key === 'Walls'))
-        collapse(model, boxes, this.crater.x - x, this.crater.z - z)
-      const mesh = model.mesh(this.scene, this.material, key)
-      mesh.position.set(x, cityLevel, z)
-      this.plants.set(key, {
-        site: { x, z, cos: 1, sin: 0 },
-        reach,
-        meshes: [mesh],
-        boxes,
-        update: () => {},
+      let plant = this.plants.get(key)
+      if (!plant) {
+        const { model, boxes } = make()
+        if (!model.indices.length) return
+        plant = this.build(prefix, { x, z, cos: 1, sin: 0 }, cityLevel, reach, boxes, [[model, key]])
+        this.plants.set(key, plant)
+      }
+      return plant
+    }
+    for (let i = 0; i < 7; i++) {
+      add('Arrakeen ' + i, 'a' + i, 0, 0, 660, () => {
+        const { model, boxes } = districtPlan(i)
+        return { model: stonework(model), boxes }
       })
     }
-    add('Walls', 0, 0, 2950, walls, 3250)
-    add('High palace', citadelX, 0, 670, citadel, 3250)
-    for (const b of boroughs) {
-      const hit = this.crater
-        ? (x: number, z: number) => this.destroyed(city.x + b.x + x, city.z + b.z + z)
-        : undefined
-      add(b.key, b.x, b.z, 230, () => streets(b, false, hit), 3250)
-      add(b.key + ' fittings', b.x, b.z, 230, () => streets(b, true, hit), 474)
+    add('Walls', 'w0', 0, 0, 2950, walls)
+    add('High palace', 'w1', citadelX, 0, 670, citadel)
+    for (const [i, b] of boroughs.entries()) {
+      const plant = add(b.key, 'b' + i, b.x, b.z, 230, () => streets(b))
+      if (!plant) continue
+      const near = Math.hypot(city.x + b.x - this.cx, city.z + b.z - this.cz) < 1004
+      if (near && !plant.detail)
+        plant.detail = plant.form!.add(streets(b, true).model, b.key + ' fittings')
+      if (!near && plant.detail) {
+        plant.form!.detach(plant.detail)
+        plant.detail = undefined
+      }
     }
   }
   private ruins(site: Structure['site'], level: number): Plant {
     const { model, boxes } = remains(level)
-    const block = this.instance('remains', () => model)
-    block.position.set(site.x, level, site.z)
-    block.rotation.y = Math.atan2(-site.sin, site.cos)
-    return { site, reach: 620, meshes: [block], boxes, update: () => {} }
+    // The exposed wreckage appears behind the wave. A second attack
+    // can chew through it, just like any other abandoned plant.
+    const plant = this.build(
+      'y' + Math.round(site.x) + ',' + Math.round(site.z),
+      site,
+      level,
+      166,
+      boxes,
+      [[model, 'shattered crawler']],
+    )
+    plant.wreckage = true
+    return plant
   }
   destroyed(x: number, z: number) {
-    return !!this.crater && (x - this.crater.x) ** 2 + (z - this.crater.z) ** 2 <= scarRadius ** 2
+    return !!this.crater && (x - this.crater.x) ** 2 + (z - this.crater.z) ** 2 <= this.reach ** 2
   }
   private refresh() {
     const { terrain } = this
     const scar = this.delayed ? undefined : released(this.j)
-    if (scar !== this.scar) {
+    const reach = scar ? Math.min(scarOf(this.j), wavefront(this.age)) : 0
+    const shift = this.cx !== terrain.cx || this.cz !== terrain.cz
+    if (!shift && this.scar === scar && this.reach === reach) return
+    if (this.scar !== scar) {
       this.scar = scar
       this.crater = scar ? targetPoint(scar) : undefined
-      this.cx = Infinity
-      for (const [id, p] of this.plants)
-        if (
-          this.crater &&
-          Math.hypot(this.crater.x - p.site.x, this.crater.z - p.site.z) < scarRadius + p.reach
-        ) {
-          for (const mesh of p.meshes) mesh.dispose(true, false)
-          this.plants.delete(id)
-        }
     }
-    if (terrain.cx === this.cx && terrain.cz === this.cz) return
+    this.reach = reach
+    // Harvesters have a moving chassis rather than individual foundations.
+    // Keep it in motion until the pressure front reaches its pan.
+    if (scar)
+      for (const [id, plant] of this.plants) {
+        if (plant.extracting && this.destroyed(plant.site.x, plant.site.z)) {
+          for (const m of plant.meshes) m.dispose(true, false)
+          this.plants.set(id, this.ruins(plant.site, plant.extracting.level))
+        }
+      }
+    if (!shift) return
     this.cx = terrain.cx
     this.cz = terrain.cz
     const keep = new Set<string>()
     this.districts(keep)
-    if (Math.hypot(city.x - this.cx, city.z - this.cz) < 4200) {
-      keep.add('city')
-      if (!this.plants.has('city')) this.plants.set('city', this.capital())
-    }
     for (const b of burrows) {
       if (Math.hypot(b.x - this.cx, b.z - this.cz) > 1530) continue
       keep.add(b.name)
@@ -446,11 +559,11 @@ export class Works {
       if (!this.plants.has(key))
         this.plants.set(
           key,
-          scar && this.destroyed(b.x, b.z)
-            ? this.ruins(b, b.level)
-            : b.rich
-              ? this.extraction(b)
-              : this.abandoned(b),
+          !b.rich
+            ? this.abandoned(b)
+            : this.destroyed(b.x, b.z)
+              ? this.ruins(b, b.level)
+              : this.extraction(b),
         )
     }
     for (const [key, plant] of this.plants)
@@ -477,9 +590,12 @@ export class Works {
     }
   }
   update(time: number, eye: Vector3, windTime: number) {
+    this.time = time
     this.refresh()
     this.casters.length = this.sounds.length = this.cables.length = this.hulls.length = 0
     for (const plant of this.plants.values()) {
+      plant.district?.step(time, plant.wreckage ? undefined : this.crater, this.age)
+      plant.form?.refresh(eye)
       plant.update(time, eye, windTime)
       this.casters.push(...plant.meshes)
     }
@@ -489,6 +605,8 @@ export class Works {
   }
   trace(p: Direction, v: Direction, range: number) {
     for (const plant of this.plants.values()) range = obstruction(p, v, range, plant)
+    for (const d of this.fixtures.values())
+      range = obstruction(p, v, range, { site: d.site, boxes: d.boxes, reach: 12 })
     return range
   }
 }

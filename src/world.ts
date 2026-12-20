@@ -2,7 +2,7 @@ import { insideValley } from './plateau.ts'
 import { Flight } from './flight.ts'
 import { shields } from './works/shields.ts'
 import { hangar } from './works/wings.ts'
-import { scarRadius } from './strikes.ts'
+import { scarOf, wavefront, scarRadius, relayDuration } from './strikes.ts'
 import { Burst } from './works/plume.ts'
 import stone from './shaders/stone.glsl?raw'
 import { burrows, shelter, city, cityLevel } from './landmarks.ts'
@@ -179,6 +179,7 @@ export async function createWorld(
     'solar',
     'firelight',
     'scorch',
+    'pulse',
     'skyLight',
     'sandstorm',
     'extraction',
@@ -431,6 +432,7 @@ export async function createWorld(
         'world',
         'center',
         'focusXZ',
+        'reliefSpan',
         'oldCenter',
         'transition',
         'worldViewProjection',
@@ -442,7 +444,7 @@ export async function createWorld(
         'wormCount',
         'approaches',
       ],
-      samplers: ['grain', 'strataMap', 'washVolume', ...dustFields, 'surgeBed', ...ridgeMaps],
+      samplers: ['grain', 'strataMap', 'washVolume', ...dustFields, 'surgeBed', 'wideBed', ...ridgeMaps],
     },
   )
   far.backFaceCulling = false
@@ -481,6 +483,7 @@ export async function createWorld(
         ...castUniforms,
         'beltLight',
         'airLight',
+        'scuffs',
         'wormCount',
         'approaches',
       ],
@@ -650,7 +653,8 @@ export async function createWorld(
   const focus = new Vector2()
   const buried = new Vector3(0, -1000, 0)
   const burst = new Burst(scene, grain, terrain, sun, lighting)
-  const scorch = new Vector4()
+  const scorch = new Vector4(),
+    pulse = new Vector2()
   function render(
     time: number,
     wind: number,
@@ -658,6 +662,7 @@ export async function createWorld(
     seconds: number,
     heat: number,
     weather: ReturnType<typeof stormAt>,
+    remote = false,
   ) {
     const { first, second, key, solar: star, night, moonPower, beam, spin } = skyState
     sun.set(key.x, key.y, key.z)
@@ -667,14 +672,19 @@ export async function createWorld(
     air.setVector3('moonB', moonB.set(second.dir.x, second.dir.y, second.dir.z))
     air.setFloat('sidereal', spin)
     air.setFloat('skyTime', seconds)
-    focus.set(terrainFocus(camera.position.x, terrain.cx), terrainFocus(camera.position.z, terrain.cz))
+    ranges.survey(terrain, remote)
+    if (remote) focus.copyFrom(center)
+    else
+      focus.set(terrainFocus(camera.position.x, terrain.cx), terrainFocus(camera.position.z, terrain.cz))
     far.setVector2('focusXZ', focus)
+    works.update(seconds, camera.position, time)
+    sites.intact(works)
     const station = sites.closest(camera.position.x, camera.position.z)
     post.setFloat('scopePower', Math.max(0, Math.min(1, (1.08 - camera.fov) * 2)))
     for (const mat of [sand, ripples, prints]) {
       mat.setVector2('focusXZ', focus)
       mat.setFloat('heat', heat)
-      if (station) mat.setVector3('stationPoint', station)
+      mat.setVector3('stationPoint', station ?? buried)
       mat.setVector3('beacon', sites.beacon ?? buried)
     }
     screen.set(engine.getRenderWidth(), engine.getRenderHeight())
@@ -684,8 +694,8 @@ export async function createWorld(
     dust.setFloat('gust', gust)
     const nearFeet = Math.hypot(camera.position.x - footPoint.x, camera.position.z - footPoint.y) < 1
     const groundLevel = terrain.sample(camera.position.x, camera.position.z) + (nearFeet ? footing.x : 0)
-    dust.setFloat('altitude', camera.position.y - groundLevel)
-    tracks.updateSurface(camera.position.x, camera.position.z)
+    const altitudeBlend = remote ? Math.max(0, Math.min(1, (works.age - 6.25) / 3.5)) : 0
+    tracks.updateSurface(camera.position.x, camera.position.z, altitudeBlend === 1)
     hall.setAll(0)
     for (const b of burrows) {
       if (Math.hypot(camera.position.x - b.x, camera.position.z - b.z) < 248)
@@ -694,8 +704,7 @@ export async function createWorld(
     const sheltered = shelter(camera.position.x, camera.position.y, camera.position.z)
     storm.set(weather.front, weather.width, seconds, weather.height)
     dust.setFloat('altitude', sheltered > 0.01 ? 900 : camera.position.y - groundLevel)
-    works.update(seconds, camera.position, time)
-    capital.w = Number(insideValley(camera.position.x, camera.position.z, 2140))
+    capital.w = Number(insideValley(focus.x, focus.y, 2140))
     works.dust(camera.position, extraction, downwash, pan, sweep)
     for (const mat of [sand, ripples, prints]) {
       mat.setVector4('pan', pan)
@@ -703,11 +712,27 @@ export async function createWorld(
     }
     disperse(camera, seconds, extraction, downwash)
     const crater = works.crater
-    if (crater) scorch.set(crater.x, crater.z, scarRadius, burst.progress)
+    pulse.set(wavefront(works.age) / scarRadius, Number(remote) + altitudeBlend)
+    if (!remote) {
+      const visible =
+        crater &&
+        journey.releasedAt !== undefined &&
+        burst.lingering(
+          camera.position,
+          crater,
+          Number.isFinite(works.age)
+            ? works.age
+            : relayDuration + Math.max(0, seconds - journey.releasedAt),
+          sheltered >= 0.94,
+        )
+      camera.maxZ = visible ? 36000 : 4400
+    }
+    if (crater) scorch.set(crater.x, crater.z, scarOf(journey), burst.progress)
     else scorch.z = 0
     for (const mat of [air, dust, far, fields.material, ...lit, ...worms.materials]) {
       mat.setVector4('firelight', burst.light)
       mat.setVector4('scorch', scorch)
+      mat.setVector2('pulse', pulse)
       mat.setVector4('hall', hall)
       mat.setFloat('underCover', sheltered)
       mat.setVector4('capital', capital)
@@ -729,6 +754,7 @@ export async function createWorld(
     lockers.update(camera.position, journey)
     company.render(seconds, camera.position, 1.08 / camera.fov)
     aircraft.update(seconds, camera.rotation.x)
+    works.done()
     fields.pose(body.isEnabled())
     for (const mat of [clothes, machinery]) {
       mat.setVector4('beltLight', fields.beltLight)

@@ -18,6 +18,7 @@ const places = [
     'The concession',
     [
       ['ruins', 'Abandoned works'],
+      ['foundations', 'Worm at the refinery'],
       ['wreck', 'Downed courier'],
       ['derelict', 'Freight wreck'],
       ['traps', 'Wind traps'],
@@ -48,6 +49,8 @@ const places = [
       ['marshal', 'Swordmaster'],
       ['vault', 'Hidden reserve'],
       ['reserve', 'Reserve console'],
+      ['aftershock', 'Shock wave on the avenue'],
+      ['demolition', 'Breach the wall'],
       ['gate', 'Defend Arrakeen'],
       ['pass', 'Defend Sietch Tabr'],
     ],

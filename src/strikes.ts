@@ -8,7 +8,26 @@ export const targets = {
 export type Landmark = keyof typeof targets
 export type Target = Landmark | `@${number},${number}`
 export const worldLimit = 1_000_000
-export const scarRadius = 403
+// The observer, chart and the streamed world all use this same front.
+// The last part of the journey is drifting sand beyond the damage zone.
+export const scarRadius = 4030
+// Existing detonations predate the release timestamp. Never widen an
+// old scar over a previously safe landing or an intact district.
+export const scarOf = (j: { releasedAt?: number }) => (j.releasedAt === undefined ? 403 : scarRadius)
+export const relayDuration = 28
+export const relayImpact = 2.32
+export const sweepSeconds = 11.6
+export function wavefront(age: number) {
+  const t = Math.max(0, Math.min(2, age / sweepSeconds))
+  return scarRadius * (t + 0.24 * t * (1 - t))
+}
+export function arrival(range: number) {
+  if (range > scarRadius) return Infinity
+  return (
+    (sweepSeconds * ((2 * range) / scarRadius)) /
+    (1.24 + Math.sqrt(1.24 ** 2 - (0.96 * range) / scarRadius))
+  )
+}
 
 // Preserve named orders in existing runs. Custom locations use exactly
 // one canonical integer pair, in the same metres as the terrain window.
@@ -32,8 +51,8 @@ export function targetPoint(key: Target) {
   return { x, z, label: 'Grid ' + x + ' / ' + z }
 }
 
-export function struck(key: Target | undefined, x: number, z: number) {
+export function struck(key: Target | undefined, x: number, z: number, radius = scarRadius) {
   if (!key) return false
   const q = targetPoint(key)
-  return (x - q.x) ** 2 + (z - q.z) ** 2 <= scarRadius ** 2
+  return (x - q.x) ** 2 + (z - q.z) ** 2 <= radius ** 2
 }

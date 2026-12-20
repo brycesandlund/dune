@@ -1,4 +1,12 @@
-import { targetPoint, type Target, scarRadius } from './strikes.ts'
+import { releaseReserve, type Journey } from './journey.ts'
+import {
+  targetPoint,
+  type Target,
+  scarRadius,
+  relayDuration,
+  relayImpact,
+  wavefront,
+} from './strikes.ts'
 import type { createWorld } from './world.ts'
 import { clamp, smooth } from './geography.ts'
 import type { Flash } from './combat.ts'
@@ -9,7 +17,7 @@ import type { Terrain } from './terrain.ts'
 import { burrows } from './landmarks.ts'
 
 const opening = 2.24,
-  duration = 17.8
+  duration = relayDuration
 // Survey several sight lines once the actual target tile is resident. A
 // valley wall between the observer and the mark must not hide the event.
 export function outlook(terrain: Pick<Terrain, 'sample' | 'canopy'>, target: Target) {
@@ -17,8 +25,8 @@ export function outlook(terrain: Pick<Terrain, 'sample' | 'canopy'>, target: Tar
   let y = terrain.sample(p.x, p.z)
   if (burrows.some((b) => Math.hypot(b.x - p.x, b.z - p.z) < 130))
     y = Math.max(y, terrain.canopy(p.x, p.z))
-  const preferred = target === 'city' ? 1.48 : target === 'harvester' ? 2.55 : 2.23
-  const span = 986
+  const preferred = target === 'city' ? 0.56 : target === 'harvester' ? 2.55 : 2.23
+  const span = target === 'city' ? 1515 : 986
   let best = { height: Infinity, angle: preferred, span, y }
   for (let i = 0; i < 16; i++) {
     const angle = preferred + ((i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI) / 8
@@ -36,12 +44,73 @@ export function outlook(terrain: Pick<Terrain, 'sample' | 'canopy'>, target: Tar
   best.height = Math.min(best.height, 1250)
   return best
 }
+// Keep the plate and the impact both in frame as the column grows.
+// Start close enough to read individual blocks. Accelerate away once
+// the front has crossed the centre and ease into the high wide shot.
+export function shotAt(place: ReturnType<typeof outlook>, age: number) {
+  const t = clamp(age / duration)
+  const travel = 0.31 * t + 0.69 * smooth(t)
+  const rise = smooth(clamp((age + opening) / (duration + opening)))
+  const approach = smooth(clamp((age + opening) / 7.4))
+  const drift = smooth(clamp((age - 1.4) / 6.1)) * (1 - smooth(clamp((age - 11) / 14)))
+  const distance = place.span + approach * 410 + (10230 - place.span) * travel + 460 * drift
+  const altitude = Math.max(place.height, place.span * 0.57) + 2430 * rise + 560 * approach
+  const focus = 55 + 3950 * rise + 420 * drift
+  const a = place.angle + 0.089 - 0.27 * smooth(clamp((age + opening + 4) / (duration + opening + 6)))
+  const kick = Math.max(0, age - relayImpact)
+  const roll = age > relayImpact ? 0.0061 * Math.sin(kick * 31) * Math.exp(-kick * 1.51) : 0
+  return {
+    x: Math.sin(a) * distance,
+    z: Math.cos(a) * distance,
+    y: place.y + altitude,
+    pitch: Math.atan2(altitude - focus, distance) + roll,
+    yaw: a - Math.PI,
+    roll: roll * 0.53,
+    fov: 0.962 + 0.166 * rise + 0.064 * drift,
+  }
+}
+// Unsaved field visit on the surviving side of the avenue. There is no
+// camera override. The same front that drops the buildings delivers the
+// delayed boom when it reaches the listener, even at diagnostic speeds.
+export class StreetView {
+  static readonly start = { x: -3550, z: 251, yaw: 1.568, pitch: -0.224 }
+  readonly target = '@519,255'
+  readonly point = targetPoint(this.target)
+  private ignition: number
+  private arrival = Infinity
+  constructor(time: number) {
+    this.ignition = time + 3
+  }
+  step(time: number, journey: Journey, player: Pick<Player, 'x' | 'z'>, sound: (f: Flash) => void) {
+    const age = time - this.ignition
+    if (age < 0) return
+    if (journey.releasedAt === undefined && !releaseReserve(journey, this.target, this.ignition)) return
+    if (
+      this.arrival === Infinity &&
+      wavefront(age) >= Math.hypot(player.x - this.point.x, player.z - this.point.z)
+    ) {
+      this.arrival = time
+      const from = { x: this.point.x, y: 0, z: this.point.z }
+      sound({
+        kind: 'atomic',
+        mine: false,
+        from,
+        to: from,
+        remaining: relayDuration,
+        duration: relayDuration,
+      })
+    }
+    return { age, impact: time - this.arrival }
+  }
+}
+
 export class Relay {
   time = 0
   target?: Target
   private flash?: Flash
   private orbit?: ReturnType<typeof outlook>
   private sounded = false
+  private lens?: { minZ: number; maxZ: number; fov: number }
   private thud: (f: Flash) => void
   constructor(thud: (f: Flash) => void) {
     this.thud = thud
@@ -75,6 +144,9 @@ export class Relay {
     if ((end && status === 'ready') || status === 'error') {
       this.target = this.flash = this.orbit = undefined
       world.works.delayed = false
+      world.works.age = Infinity
+      if (this.lens) Object.assign(world.camera, this.lens)
+      this.lens = undefined
       world.burst.update([], world.camera.position)
       fade.style.opacity = ''
       fade.style.background = ''
@@ -89,7 +161,7 @@ export class Relay {
     this.time += dt
     const age = t - opening
     const { camera, terrain } = world
-    const { angle, span, height, y } = (this.orbit ??= outlook(terrain, k))
+    const { y } = (this.orbit ??= outlook(terrain, k))
     if (!this.flash) {
       const point = { x: q.x, z: q.z, y }
       this.flash = {
@@ -102,21 +174,16 @@ export class Relay {
         remaining: duration,
       }
     }
-    const rise = smooth(clamp(age / 15.2))
-    const a = angle + 0.116 - 0.232 * smooth(clamp(t / (duration + opening)))
-    const kick = Math.max(0, age - 1.26)
-    const roll = age > 1.26 ? 0.0068 * Math.sin(kick * 35) * Math.exp(-kick * 1.56) : 0
-    const distance = span * (1 + 0.191 * rise)
-    const altitude = height + 106 * rise
-    const z = q.z + Math.cos(a) * distance
-    camera.position.set(q.x + Math.sin(a) * distance, y + altitude, z)
-    camera.rotation.set(
-      Math.atan2(altitude - 86 - 384 * rise, distance) + roll,
-      a - Math.PI,
-      roll * 0.53,
-    )
-    camera.fov = 1.032 + 0.153 * rise
+    this.lens ??= { minZ: camera.minZ, maxZ: camera.maxZ, fov: camera.fov }
+    const view = shotAt(this.orbit, age)
+    const z = q.z + view.z
+    camera.position.set(q.x + view.x, view.y, z)
+    camera.rotation.set(view.pitch, view.yaw, view.roll)
+    camera.minZ = 3
+    camera.maxZ = 42000
+    camera.fov = view.fov
     world.works.delayed = age < 0
+    world.works.age = age
     this.flash.remaining = duration - age
     if (age >= 0 && !this.sounded) {
       this.thud(this.flash)
@@ -125,12 +192,20 @@ export class Relay {
     world.burst.update([this.flash], camera.position)
     world.animate(player, clock, 0, windTime, wind, true)
     world.worms.update(new Map())
-    world.render(windTime + wind * t, wind, 0.4, time + t, 0.14, stormAt(terrain.seed, time + t, z))
+    world.render(
+      windTime + wind * t,
+      wind,
+      0.4,
+      time + t,
+      0.14,
+      stormAt(terrain.seed, time + t, z),
+      true,
+    )
     const white = age >= 0 && age < 2.4
     fade.style.background = white ? '#fff4d6' : '#080605'
     fade.style.opacity = String(
       white
-        ? 0.965 * Math.exp(-age * 2.38)
+        ? 0.908 * Math.exp(-age * 3.63)
         : Math.max(1 - smooth(clamp(t / 0.53)), smooth(clamp((age - duration + 1.39) / 1.24))),
     )
     return true

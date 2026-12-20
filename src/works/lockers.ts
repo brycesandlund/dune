@@ -227,8 +227,14 @@ export class Lockers {
         }
     }
     for (const l of this.nearby.values()) {
-      const live = !this.works.destroyed(l.x, l.z)
       l.base.position.y = this.works.floor(l.x, l.z)
+      const live = this.works.fixture(
+        's' + Math.round(l.x) + ',' + Math.round(l.z),
+        l.base.position,
+        0.59,
+        0.39,
+        l.id === 'stillsuit' ? 2.38 : 1.23,
+      )
       l.base.setEnabled(live)
       l.gear.setEnabled(live && !has(j, l.id))
       this.works.casters.push(l.base, l.gear)

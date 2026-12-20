@@ -1,5 +1,13 @@
 import type { Defence } from './defence.ts'
-import { targets, targetPoint, struck, type Target, type Landmark } from './strikes.ts'
+import {
+  scarRadius,
+  scarOf,
+  targets,
+  targetPoint,
+  struck,
+  type Target,
+  type Landmark,
+} from './strikes.ts'
 import type { Terrain } from './terrain.ts'
 import { survey } from './survey.ts'
 import './field.css'
@@ -44,6 +52,7 @@ export function field(
   equipment: () => Equipment,
   chosen: (tool?: 'scope' | 'thumper') => void,
   terrain: Terrain,
+  now: () => number,
   defence?: Defence,
 ) {
   const form = $('talk') as HTMLFormElement
@@ -93,12 +102,18 @@ export function field(
     $('seals').textContent = order
       ? targetPoint(order).label +
         '  ·  ' +
-        (hitsAircraft(j, order)
-          ? 'Your parked ornithopter is inside the area. Releasing will destroy it.'
-          : 'One charge. Damage in the marked area is permanent for this run.')
-      : 'One charge remains. Mark a position or enter whole metres on both axes.'
-    for (const b of list.querySelectorAll('button'))
+        (scarRadius / 1000).toFixed(2) +
+        ' km radius. Damage is permanent.' +
+        (hitsAircraft(j, order) ? ' You’ll lose your parked ornithopter.' : '')
+      : 'One charge  ·  ' +
+        (scarRadius / 1000).toFixed(2) +
+        ' km radius. Mark a position or enter whole metres.'
+    for (const b of list.querySelectorAll('button')) {
+      const p = targets[b.value as Landmark]
+      const inside = struck(order, p.x, p.z)
       b.setAttribute('aria-pressed', String(b.value === order))
+      b.lastElementChild!.textContent = inside ? 'In range' : '↗'
+    }
   })
   for (const [i, k] of (Object.keys(targets) as Landmark[]).entries()) {
     const button = document.createElement('button')
@@ -117,7 +132,7 @@ export function field(
   }
   $('cancel').onclick = () => close()
   $('unseal').onclick = () => {
-    if (bay.hidden || !armed || !releaseReserve(j, armed)) return
+    if (bay.hidden || !armed || !releaseReserve(j, armed, now())) return
     save()
     close()
     ignite(armed)
@@ -142,10 +157,10 @@ export function field(
         'span',
         where +
           (aircraft
-            ? j.marks.includes('wreck/scout')
+            ? j.marks.includes('wreck/scout') || (j.damage?.['dock.0'] ?? 0) >= 100
               ? '  ·  Wreck'
               : ''
-            : struck(lost, pt.x, pt.z)
+            : struck(lost, pt.x, pt.z, scarOf(j))
               ? '  ·  Ruins'
               : ''),
       )

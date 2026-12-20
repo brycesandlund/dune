@@ -16,11 +16,20 @@ const mouthWidth = 0.94,
 // Test the actual span of the tracks and intake. A sinkhole is round,
 // while a lateral bite is a short strip across the moving mouth.
 function overlapsDeck(w: WormView, site: FieldSite, travel: number) {
-  const { halfLength: a, halfWidth: b } = crawler
+  return overlapsFootprint(w, site, travel + crawler.centre, 0, crawler.halfLength, crawler.halfWidth)
+}
+export function overlapsFootprint(
+  w: WormView,
+  site: FieldSite,
+  cx: number,
+  cz: number,
+  a: number,
+  b: number,
+) {
   const x = w.x - site.x,
     z = w.z - site.z
-  const u = x * site.cos + z * site.sin - travel - crawler.centre
-  const v = z * site.cos - x * site.sin
+  const u = x * site.cos + z * site.sin - cx
+  const v = z * site.cos - x * site.sin - cz
   const width = mouthWidth * w.r
   if (w.radial) return Math.hypot(Math.max(0, Math.abs(u) - a), Math.max(0, Math.abs(v) - b)) < width
 

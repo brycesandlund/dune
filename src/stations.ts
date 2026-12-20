@@ -1,3 +1,4 @@
+import type { Works } from './works/scene.ts'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { CreateCylinderVertexData } from '@babylonjs/core/Meshes/Builders/cylinderBuilder.pure'
 import { groundRise } from './works/disturbance.ts'
@@ -330,8 +331,23 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
         active.delete(id)
       }
   }
+  function intact(works: Works) {
+    for (const mesh of active.values()) {
+      const p = mesh.position
+      mesh.setEnabled(
+        works.fixture(
+          'p' + Math.round(p.x) + ',' + Math.round(p.z),
+          p,
+          0.48,
+          0.39,
+          mesh.metadata.spent ? 0.96 : 2.52,
+        ),
+      )
+    }
+  }
   function nearby(player: { x: number; y: number; z: number }) {
     for (const mesh of active.values()) {
+      if (!mesh.isEnabled()) continue
       const pos = mesh.position
       const dx = player.x - pos.x,
         dz = player.z - pos.z
@@ -348,6 +364,7 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
     let nearest: Mesh | undefined
     let distance = Infinity
     for (const mesh of active.values()) {
+      if (!mesh.isEnabled()) continue
       const d = (mesh.position.x - x) ** 2 + (mesh.position.z - z) ** 2
       if (d < distance) {
         distance = d
@@ -362,10 +379,11 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
       return closestStake?.position
     },
     refresh,
+    intact,
     nearby,
     closest,
     get flags() {
-      return flags
+      return flags.filter((s) => active.get(s.id)?.isEnabled())
     },
   }
 }

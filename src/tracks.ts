@@ -62,6 +62,7 @@ export class Tracks {
     scene.onDisposeObservable.addOnce(() => this.worker.terminate())
   }
   register(id: string, mesh: Mesh, base: Surface) {
+    mesh.isVisible = !this.regional
     this.tiles.set(id, { mesh, base, patches: new Map() })
   }
   unregister(id: string) {
@@ -135,7 +136,15 @@ export class Tracks {
   // Choose exactly one representation for each face, in priority order:
   // boot patch, instanced ripple mesh, or distant terrain. Keep a guard
   // band so the vertex displacement is already zero at every outside edge.
-  updateSurface(x: number, z: number) {
+  private regional = false
+  updateSurface(x: number, z: number, regional = false) {
+    // After the survey lens has blended every patch into the coarse
+    // bed, retire the millions of underfoot vertices until the return.
+    if (this.regional !== regional) {
+      this.regional = regional
+      for (const { mesh } of this.tiles.values()) mesh.isVisible = !regional
+    }
+    if (regional) return
     // A long relocation can put the camera over a tile still in transit.
     // Defer the trail query until its faces can receive the worker reply.
     const underfoot = this.tiles.get(tileId(tileOrigin(x), tileOrigin(z)))

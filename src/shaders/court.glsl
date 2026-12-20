@@ -41,7 +41,7 @@ vec3 streetlight(vec3 col,vec3 albedo,vec3 n){
   vec3 p=point-capital.xyz;
   if(abs(p.z)>135.||p.x< -86.||p.x>570.||p.y>36.)return col;
   // A hit on the court leaves the distant wards and their paving intact.
-  if(scorch.z>0. && length(point.xz-scorch.xy)<scorch.z)return col;
+  if(scorch.z>0. && length(point.xz-scorch.xy)<scorch.z*min(pulse.x,1.))return col;
   float s=p.z>.0?1.:-1.;
   float x=12.+24.5*clamp(floor((p.x-12.)/24.5+.5),0.,20.);
   float lamp=lantern(vec3(x,7.32,s*19.14)-p,n,4.75);

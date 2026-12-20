@@ -3,6 +3,51 @@ varying vec3 norm;
 varying vec4 paint;
 varying vec2 st;
 varying float rack;
+varying float damage;
+uniform vec4 scuffs[8];
+
+// Wear follows the masonry. Recent strikes also char a broken patch
+// centred on the impact, allowing for slope and depth of buttresses.
+vec3 spalled(vec3 albedo, vec3 n, vec3 grainA, vec3 grainB, float dist){
+  float radius=2.;
+  for(int i=0;i<8;i++){
+    vec4 hit=scuffs[i];
+    if(hit.w<=0.)continue;
+    vec3 off=(point-hit.xyz)*hit.w;
+    radius=min(radius,length(off-.73*n*dot(off,n)));
+  }
+  float d=radius+.44*(grainA.g-.5)+.22*(grainB.b-.5);
+  float soot=1.-smoothstep(.22,1.35,d);
+  float rim=smoothstep(.31,.53,d)*(1.-smoothstep(.55,.78,d));
+  vec2 face=abs(n.y)>.73?point.xz:vec2(abs(n.x)>.69?point.z:point.x,point.y);
+  vec2 warp=textureLod(grain,(face*.8+.5)/512.,0.).rg;
+  vec2 torn=face+.38*warp+.097*grainB.gb;
+  // Tension cracks follow the boundaries of broken, irregular blocks.
+  // A few can split right through, most die away in stronger material.
+  vec2 cells=torn*vec2(.187,.16)+.15*textureLod(grain,(face*.18+.5)/512.,0.).bg;
+  vec2 home=floor(cells);
+  vec2 local=fract(cells);
+  float first=5., second=5.;
+  for(int i=-1;i<=1;i++){
+    for(int j=-1;j<=1;j++){
+      vec2 offset=vec2(float(i),float(j));
+      vec2 site=textureLod(grain,(home+offset+.5)/512.,0.).rg;
+      vec2 reach=offset+site-local;
+      float r=dot(reach,reach);
+      second=min(second,max(r,first));
+      first=min(r,first);
+    }
+  }
+  float seam=sqrt(second)-sqrt(first);
+  float split=textureLod(grain,(torn*.23+.5)/512.,0.).r;
+  float width=(.011+.011*damage+.026*soot)*(.36+split);
+  float cut=1.-smoothstep(width,width+.021,seam);
+  float lip=1.-smoothstep(.01,.036,abs(seam-width-.028));
+  float exposed=smoothstep(.59,1.17,damage+.82*soot+.77*(split-.47))*(1.-smoothstep(111.,264.,dist));
+  vec3 rocks=vec3(.71,.61,.52)*(.21+.62*grainB.g);
+  albedo=mix(albedo,rocks,rim*.37+lip*exposed*.52);
+  return albedo*(1.-.68*cut*exposed)*(1.-.82*soot);
+}
 vec3 finishMetal(vec3 n,vec3 rd, float dist, float shine){
   // Procedural enamel, dust in seams and exposed primer on worn edges.
   // Texture coordinates move with the actual assembly.
@@ -48,6 +93,7 @@ vec3 finishMetal(vec3 n,vec3 rd, float dist, float shine){
     albedo*=1.+(.112*(section-.5)+.11*(grime-.5)-.22*seam-.05*edge)*(1.-smoothstep(.04,.67,thin))*(1.-abs(n.y));
   }
   if(kind>6.5)albedo=base*(.9+.18*speck.r);
+  if(damage>.001&&dist<490.)albedo=spalled(albedo,n,broad,flake,dist);
   // Close woven yarn and a lengthwise rib on soft equipment.
   float detail=cloth*(1.-smoothstep(1.1,6.,dist));
   // Woven thread directions disappear once smaller than a pixel.
@@ -120,6 +166,7 @@ void main(){
   if(dot(rd,n)>0.)n=-n;
   bool cityBlock=rack>3.5;
   float edge=cityBlock?(rack>4.5?smoothstep(314.,474.,dist):smoothstep(2500.,3250.,dist)):smoothstep(1310.,1610.,dist);
+  if(pulse.y>.5 && rack<4.5)edge=0.;
   if(edge>randomPixel(gl_FragCoord.xy))discard;
   float near=1.-smoothstep(804.,937.,length(delta.xz));
   float lit=mix(1.,visibility(point.xz),near)*skyLight.z;
@@ -137,7 +184,7 @@ void main(){
     float row=smoothstep(3.2,5.2,rawPos.y)*smoothstep(.26,.37,cell);
     vec2 pane=abs(fract(bay)-vec2(.5,.65));
     float aperture=(1.-smoothstep(.178,.218+span*.16,pane.x))*(1.-smoothstep(.079,.12+span*.14,pane.y));
-    float light=smoothstep(.64,.77,cell)*skyLight.x;
+    float light=smoothstep(.64,.77,cell)*skyLight.x*(1.-smoothstep(.29,.66,damage));
     col=mix(col,col*.217+light*vec3(.89,.393,.083),row*aperture*(1.-smoothstep(.48,2.22,span)));
   }
   bool cliff=paint.a>9.5&&paint.a<10.5;
@@ -196,7 +243,7 @@ void main(){
     col*=mix(.71+.29*high,1.,sat(n.y))*(.89+.11*high);
     haze=1.-exp(-dist*.00063*exp(-.0016*max(0.,point.y)));
   }
-  if(cliff)haze=1.-exp(-terrainDepth(dist));
+  if(cliff||pulse.y>.5)haze=1.-exp(-terrainDepth(dist));
   col=mix(col,aerialLight(rd),haze*(1.-underCover*0.954));
   vec3 finalCol=finish(sandFlow(col*occlusion.y,rd,dist));
   if(paint.a>7.5&&paint.a<9.5)finalCol=mix(finalCol,col,(1.-smoothstep(1.,18.,dist))*.8);

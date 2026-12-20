@@ -3,15 +3,17 @@ uniform float salt;
 void main(){
   vec3 rd=normalize(cube-source);
   if(backs(rd))discard;
-  bool sparks=hue>1.5;
-  bool torch=hue>2.5;
+  bool collapse=hue>3.5;
+  bool sparks=hue>1.5&&!collapse;
+  bool torch=hue>2.5&&!collapse;
   bool aerial=hue>.5&&hue<1.5;
   float t=phase;
   float pull=sqrt(t);
+  if(collapse)t=sat((phase-.057)*1.055);
   float a=sparks?0.:.043*salt;
-  float growth=torch?.65:.163+.787*(1.-exp(-6.9*t));
+  float growth=collapse?.096+.78*(1.-exp(-4.01*t)):torch?.65:.163+.787*(1.-exp(-6.9*t));
   float roll=sparks?0.:smoothstep(.12,.98,t);
-  float fade=torch?1.-smoothstep(.83,.998,t):1.-smoothstep(.56,1.,t);
+  float fade=collapse?smoothstep(.02,.23,t)*(1.-smoothstep(.31,.97,t)):torch?1.-smoothstep(.83,.998,t):1.-smoothstep(.56,1.,t);
   vec2 span=clipBox(source,rd,vec3(-1.),vec3(1.));
   if(span.x>=span.y||fade<=.0)discard;
   float stride=(span.y-span.x)/29.;
@@ -22,6 +24,13 @@ void main(){
     float at=span.x+stride*(float(i)+seed);
     vec3 p=source+at*rd;
     vec3 u=p;
+    if(collapse){
+      // A low foot of powdered rock rolls out before the taller
+      // curtains of falling debris catch the wind.
+      u.y+=.065;
+      u.y*=1.97-.75*t;
+      u.xz*=.91;
+    }
     u.y-=roll*.16;
     u.xz-=vec2(.279,-.126)*roll*(u.y+.46);
     float ring=length(u.xz);
@@ -48,6 +57,7 @@ void main(){
     float plume=1.-smoothstep(growth*.46,growth*.889,mass);
     float dust=(1.-smoothstep(.02,.234,wedge-.61*fleck-.34*noise))*(sparks||aerial?.0:1.-smoothstep(.085,.327,t));
     float density=max(plume,dust*.67)*(1.-smoothstep(.846,.99,length(u)*.94));
+    if(collapse)density*=smoothstep(-.24-.12*t,-.10,p.y)*.48;
     if(density<=.002)continue;
     float opacity=1.-exp(-10.96*density*stride*fade);
     first=min(first,at+(.5-seed)*stride);
@@ -66,6 +76,7 @@ void main(){
     vec3 gas=mix(soot,ember(heat),fire);
     if(torch)gas+=vec3(.57,.176,.057)*fire;
     if(!sparks)gas+=vec3(1.,.36,.058)*exp(-t*6.1)*sat(1.-d)*.86;
+    if(collapse)gas=mix(vec3(.181,.141,.119),vec3(.845,.707,.542),sat(.041+lit*.89+.22*u.y))*mix(vec3(.28,.3,.39),vec3(1.),day);
     colour+=gas*opacity*tr;
     tr*=1.-opacity;
     if(tr<.008)break;

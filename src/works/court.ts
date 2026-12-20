@@ -158,17 +158,24 @@ export function court(m: Model, floor: Floor) {
     for (let i = 0; i < 21; i++) {
       const x = 12 + 24.5 * i,
         z = 20.75 * s
+      floor.section(m)
       lamp(m, x, z, s)
       solid(x, z, 1.04, 1.18, 7.11)
     }
-    for (let i = 0; i < 6; i++) standard(m, 67 + i * 49, s * 39.3, -s)
+    for (let i = 0; i < 6; i++) {
+      floor.section(m)
+      standard(m, 67 + i * 49, s * 39.3, -s)
+      solid(67 + i * 49, s * 39.3, 0.5, 0.5, 11)
+    }
     for (let i = 0; i < 6; i++) {
       const x = 93.5 + i * 49
+      floor.section(m)
       arcade(m, floor, x, s, i)
       if (i % 2 === 0) sail(m, i === 4 ? tile : cool, [x - 10, 10.22, 45 * s], 20, 12 * s, 1.43)
     }
     // Transport and dispatch bays in each of the gatehouses.
     for (const x of [486, 501, 516]) {
+      floor.section(m)
       const z = 25 * s
       m.box(stone, x, 6.2, z, 12, 12.61, 3.2, 0.38)
       m.box(iron, x, 6, z - 1.62 * s, 10, 12.12, 1)
@@ -179,6 +186,7 @@ export function court(m: Model, floor: Floor) {
       solid(x, z - 1.2 * s, 12, 2.7, 12.85)
     }
     // A court of weapons alongside the north face of the palace.
+    floor.section(m)
     const x = 12 * s
     m.hull(
       travertine,
@@ -197,6 +205,7 @@ export function court(m: Model, floor: Floor) {
     m.box(iron, x, 4.1, -83.19, 1.83, 7.18, 0.3)
     m.box(bulb, x, 4.18, -83, 0.29, 5.26, 0.28)
   }
+  floor.section(m)
   sail(m, cool, [-9, 11.76, -98], 18, 26, 2.67)
   for (const s of sides) {
     const z = -85 + 5.1 * s

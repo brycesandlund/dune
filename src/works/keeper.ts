@@ -308,7 +308,7 @@ export function attend(works: Works) {
         (b) =>
           !b.vault && Math.abs(b.x - camera.position.x) < 71 && Math.abs(b.z - camera.position.z) < 91,
       )
-    if (!a || works.destroyed(a.x, a.z)) {
+    if (!a || works.ruinedDais(a)) {
       attendant?.clothes.setEnabled(false)
       return
     }

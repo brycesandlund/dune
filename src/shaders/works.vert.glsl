@@ -15,6 +15,7 @@ varying vec3 norm;
 varying vec4 paint;
 varying vec2 st;
 varying float rack;
+varying float damage;
 void main(){
   vec3 posed=position;
   if(color.a>7.5&&color.a<8.5){
@@ -49,7 +50,12 @@ void main(){
   rawPos=position;
   norm=mat3(world)*normal;
   paint=color;
-  rack=floor((color.a+.01)/16.);
+  damage=0.;
+  if(paint.a>=128.){
+    damage=fract(paint.a)*2.;
+    paint.a=floor(paint.a)-128.;
+  }
+  rack=floor((paint.a+.01)/16.);
   paint.a-=rack*16.;
   if(paint.a>13.5&&paint.a<14.5)paint.a=4.;
   st=uv;

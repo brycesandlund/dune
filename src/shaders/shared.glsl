@@ -4,6 +4,7 @@ uniform vec3 eye;
 uniform vec3 sun;
 uniform vec3 solar;
 uniform vec4 firelight; // position and reach of the brightest flash
+uniform vec2 pulse; // pressure radius in scar units, survey camera + coarse bed blend
 uniform vec4 scorch; // ground zero, burned radius and age
 uniform vec3 skyLight; // night adaptation, moonlight, directional visibility
 uniform float clockTime;
@@ -105,6 +106,7 @@ vec3 aerialLight(vec3 rd){
 // One optical depth for the near terrain, the horizon and the stone
 // skin over a tunnel. Each must fade into the same air.
 float terrainDepth(float d){
+  if(pulse.y>.5)return d*.000125*exp(-max(0.,point.y)*.0009)*(.59+.41*exp(-.00052*eye.y));
   return d*(.00132+.00041*wind)*exp(-max(0.,point.y)*.00245)
          *(1.-.33*smoothstep(.06,.58,solar.y));
 }
@@ -114,14 +116,25 @@ vec3 glassField(vec3 col){
   float radius=length(d)/scorch.z;
   if(radius>1.41)return col;
   float r=radius+(.54*skyNoise(d*.024)+.29*skyNoise(d*.107)+.17*skyNoise(d*.49)-.5)*.36;
-  float reach=1.-exp(-6.05*scorch.w);
-  float dark=1.-smoothstep(reach*.41,reach*1.26+.026,r);
+  float reach=min(pulse.x,1.);
+  float dark=(1.-smoothstep(.13,1.03,r))*(1.-smoothstep(reach-.024,reach+.002,radius));
+  if(dark<=.001)return col;
   vec2 u=d/max(2.,length(d));
   float streak=skyNoise(u*80.+r*3.84);
   float sand=.51*skyNoise(d*.18)+.29*skyNoise(d*.81)+.2*skyNoise(d*3.1);
   float radial=.16*streak+.43*sand+.21*skyNoise(d*.053+streak)+.19*smoothstep(.12,.67,r);
   vec3 ash=vec3(.38,.327,.306)*(.36+.49*col)*radial+vec3(.049,.052,.049);
   return mix(col,ash,dark);
+}
+// Visible long before the boom reaches the street. The hot cap lights
+// the upper storeys first and illuminates the intervening desert air.
+vec3 fireGlow(float phase){
+  float heat=exp(-phase*12.)+.39*(1.-smoothstep(.089,.478,phase));
+  heat+=.067*(1.-smoothstep(.24,.791,phase));
+  // Even as direct flame disappears into the cap, the night scene
+  // picks up a dull orange bounce from the underside of the cloud.
+  heat+=skyLight.x*.28*smoothstep(.072,.366,phase)*(1.-smoothstep(.44,.786,phase));
+  return heat*mix(vec3(1.,.81,.56),vec3(1.,.377,.077),smoothstep(.0,.143,phase));
 }
 vec3 surfaceLight(vec3 col){
   float shade=stormCover(point.z);
@@ -132,17 +145,23 @@ vec3 surfaceLight(vec3 col){
   col=mix(col*dusk,silver,skyLight.x);
   if(firelight.w>.0){
     float flash=1.-smoothstep(.0,firelight.w,length(point-firelight.xyz));
-    col+=vec3(1.,.489,.136)*(col+.38)*flash*flash*(1.07+skyLight.x);
+    float bounce=pulse.y>.5?.56+.76*exp(-scorch.w*38.):1.;
+    col+=vec3(1.,.489,.136)*(col+.38)*flash*flash*(1.07+skyLight.x)*bounce;
   }
-  if(scorch.z>0. && scorch.w<1.){
-    float age=scorch.w*17.8;
+  if(scorch.z>0. && scorch.w<2.){
     float r=length(point.xz-scorch.xy)/scorch.z;
-    float front=r-1.71*(1.-exp(-age*.48));
-    float impact=exp(-front*front*461.)*smoothstep(.0,.36,age)*exp(-age*.68);
-    col+=vec3(.98,.67,.38)*impact;
-    vec2 delta=point.xz-scorch.xy+sun.xz*(scorch.w*710.);
-    float penumbra=1.-smoothstep(101.,493.,length(delta));
-    col*=1.-penumbra*smoothstep(.08,.61,scorch.w)*.58;
+    float front=(r-pulse.x)*131.;
+    float impact=exp(-front*front)*smoothstep(.0,.05,pulse.x)*(1.-smoothstep(.04,.63,scorch.w));
+    col+=vec3(.94,.799,.625)*impact*(pulse.y<.5?1.14:.63);
+    if(pulse.y<.5 && scorch.w<.8){
+      float over=smoothstep(.0,62.,point.y);
+      float ambient=.135+.148*over+.34*lum;
+      col+=fireGlow(scorch.w)*ambient*(1.-smoothstep(.55,2.08,r))*(.69+.81*skyLight.x);
+    }
+    float stage=sat(scorch.w);
+    vec2 delta=point.xz-scorch.xy+sun.xz*scorch.z*(1.44*stage);
+    float penumbra=1.-smoothstep(.28,1.26,length(delta)/scorch.z);
+    col*=1.-penumbra*smoothstep(.04,.56,stage)*.54*(1.-smoothstep(1.,2.,scorch.w));
   }
   return col;
 }
@@ -168,6 +187,51 @@ vec3 eddies(vec2 q){
   vec2 f=fract(q);
   vec2 uv=floor(q)+f*f*(3.-2.*f);
   return textureLod(grain,(uv+.5)/512.,0.).rgb;
+}
+// Once the relay cuts back, the observer can be standing inside the
+// drifting skirt. Integrate it up to the actual surface of every road,
+// wall and door. A single depth for this layer makes distant dust cut
+// holes in nearby geometry, especially at grazing angles.
+vec3 suspendedAsh(vec3 col,vec3 rd,float start,float end){
+  end=min(end,3400.);
+  if(end<=start)return col;
+  float age=scorch.w-1.;
+  float weight=(1.-smoothstep(.05,1.13,age))*smoothstep(.025,.28,scorch.w);
+  float stride=(end-start)/7.;
+  float trans=1.;
+  vec3 glow=vec3(0.);
+  float back=sat(dot(rd,sun));
+  vec3 sand=mix(vec3(.564,.438,.335)+.22*back*back,vec3(.073,.084,.12),skyLight.x);
+  sand+=skyLight.x*vec3(.29,.129,.054)*(1.-smoothstep(.35,.74,scorch.w));
+  for(int i=0;i<7;i++){
+    vec3 p=eye+rd*(start+stride*(float(i)+.5));
+    if(rd.y>0. && p.y>820.)break;
+    vec2 delta=(p.xz-scorch.xy)/scorch.z;
+    float r=length(delta);
+    float trail=pulse.x-r;
+    if(r>1.59 || trail<=.016)continue;
+    vec2 flow=delta*(12.3-1.19*age)+p.y*vec2(-.0031,.0023)-vec2(1.27,.45)*age;
+    vec3 base=eddies(flow);
+    vec3 roll=eddies(flow*3.14+base.gb*1.64+vec2(-1.6,2.2)*age);
+    float folds=.64*base.r+.36*roll.b;
+    float h=max(25.,380.+360.*folds-203.*r-202.*max(0.,age));
+    float density=(1.-smoothstep(.21,1.59,r))*(1.-smoothstep(.0,1.,max(0.,p.y)/h));
+    float rolling=smoothstep(.016,.121,trail)*(1.-smoothstep(.16,.47,trail));
+    density=density*smoothstep(.057,.228,trail)+rolling*(1.-smoothstep(0.,h,max(0.,p.y)));
+    // The fastest grains tear through the streets just behind the
+    // pressure front. The heavier material only rises a few storeys.
+    float spray=smoothstep(.016,.041,trail)*(1.-smoothstep(.054,.137,trail));
+    if(spray>0. && p.y<118.){
+      vec2 sheet=delta*(143.-23.*age)+p.y*vec2(.018,.047);
+      float bank=skyNoise(sheet+roll.bg*1.78);
+      float grit=skyNoise(sheet*3.83+4.3*bank);
+      density+=spray*(1.-smoothstep(18.,61.+57.*bank,p.y))*(.46+3.16*bank+1.54*grit);
+    }
+    float opacity=1.-exp(-.0049*stride*weight*density*(.35+1.43*folds));
+    glow+=sand*(.68+.41*base.g+.22*roll.r)*trans*opacity;
+    trans*=1.-opacity;
+  }
+  return glow+col*trans;
 }
 // A broad, high deck of suspended fines shades the lit side of the
 // advancing wall. Altitude of this layer stays fixed as the camera flies.
@@ -196,6 +260,12 @@ vec3 stormLight(vec3 col, vec3 rd, float farT, float nearT){
   vec2 limits=(vec2(-230.,width+138.)-depth)/slope;
   float start=max(nearT,min(limits.x,limits.y));
   float end=min(farT,max(limits.x,limits.y));
+  // The survey camera can be several kilometres above the storm.
+  // Start at its roof instead of marching through empty air.
+  if(eye.y>sandstorm.w+232.){
+    if(rd.y>=-.0001)return col;
+    start=max(start,(eye.y-sandstorm.w-232.)/-rd.y);
+  }
   if(start>=end)return col;
   float through=1.;
   vec3 light=vec3(0.);
@@ -318,6 +388,18 @@ vec3 finishAt(vec3 col,float d){
     col+=lanternMist(d);
   }
 #endif
+  if(pulse.y<.5 && scorch.z>0. && scorch.w>=.0 && scorch.w<2.13 && d>clear){
+    vec3 rd=normalize(point-eye);
+    if(scorch.w<.8){
+      float altitude=scorch.z*(.036+.725*scorch.w+.947*smoothstep(.0,1.,scorch.w));
+      vec3 offset=vec3(scorch.x,altitude,scorch.y)-eye;
+      float reach=length(offset);
+      float back=sat(dot(rd,offset)/max(1.,reach));
+      float halo=pow(back,6.)*(1.-smoothstep(5000.,12400.,reach));
+      col+=fireGlow(scorch.w)*halo*(1.-exp(-.0024*(d-clear)))*(.52+.46*night);
+    }
+    col=suspendedAsh(col,rd,clear,d);
+  }
   if(d>clear && depth+d> -230. && depth-d<sandstorm.y+140.)col=stormLight(col,normalize(point-eye),d,clear);
   vec2 uv=gl_FragCoord.xy/screenSize-.5;
   col *= 1.035-.42*dot(uv,uv);

@@ -1,4 +1,5 @@
 import type { Direction as Point } from './cycle.ts'
+import type { HitStructure, Force } from './structures.ts'
 import { clamp } from './geography.ts'
 import { contact } from './melee.ts'
 import { blade, weapons, type Weapon } from './arms.ts'
@@ -29,6 +30,7 @@ export interface Battlefield {
   trace: (origin: Point, dir: Point, range: number) => number
   people: Map<string, Person>
   hulls: Hull[]
+  hit?: HitStructure
 }
 export interface Walker extends Point {
   yaw: number
@@ -36,7 +38,7 @@ export interface Walker extends Point {
   eye: number
   bob: number
 }
-export type Effect = Weapon | 'shield' | 'blast' | 'impact' | 'order' | 'crash' | 'atomic'
+export type Effect = Weapon | 'shield' | 'blast' | 'impact' | 'order' | 'crash' | 'atomic' | 'collapse'
 export type Deflection =
   { hull: string; contact?: ShieldContact; pierced: boolean } | { direction: Point }
 
@@ -155,7 +157,12 @@ export class Battle {
   attack = 0
   stab = false
   private edge?: Weapon
-  private burn?: { beam: Flash; hit: Set<Person | Hull>; sight?: { position: Point; rotation: Point } }
+  private burn?: {
+    beam: Flash
+    hit: Set<Person | Hull>
+    structures: Set<string>
+    sight?: { position: Point; rotation: Point }
+  }
   cancelAttack() {
     this.edge = undefined
     if (this.burn) this.burn.beam.remaining = 0
@@ -177,8 +184,16 @@ export class Battle {
     this.tell = tell
     this.sound = sound
   }
-  flash(kind: Effect, from: Point, to: Point, duration: number, mine = false, field?: Deflection) {
-    const event = { kind, from, to, mine, duration, remaining: duration, field }
+  flash(
+    kind: Effect,
+    from: Point,
+    to: Point,
+    duration: number,
+    mine = false,
+    field?: Deflection,
+    size?: number,
+  ) {
+    const event = { kind, from, to, mine, duration, remaining: duration, field, size }
     this.flashes.push(event)
     this.sound(event)
     return event
@@ -207,6 +222,38 @@ export class Battle {
       this.save()
     }
   }
+  private structural(at: Point, weapon: Force, beam?: Set<string>, mine = true) {
+    const hit = this.world.hit?.(at, weapon, beam)
+    if (!hit?.hits) return
+    if (mine) this.hitMarker = hit.lost ? 0.43 : 0.17
+    // The main surge supplies its own dust. Local impacts can throw up
+    // several individual ground clouds, limited during sweeping fire.
+    let budget = 7 - this.flashes.filter((f) => f.kind === 'collapse').length
+    for (const d of hit.debris ?? []) {
+      if (d.airframe) this.flash('crash', d.at, d.at, 4.75)
+      else if (budget-- > 0)
+        this.flash('collapse', d.at, d.at, 1.91 + d.duration * 1.37, false, undefined, d.size)
+    }
+    this.save()
+  }
+  // Stray fire can chip the facade behind a target. Trace the missed
+  // shot as well, so an intact barricade catches it on the correct side.
+  incoming(weapon: Weapon, from: Point, to: Point, duration: number, hit: boolean) {
+    let landed = hit
+    if (weapon === 'lasgun' || weapon === 'maula') {
+      const dir = toward(from, to)
+      const d = distance(from, to)
+      const limit = hit ? d : d + Math.min(48, weapons[weapon].range * 0.24)
+      const trace = cover(this.world, from, dir, limit)
+      if (trace < limit - 0.01) {
+        to = offset(from, dir, trace)
+        this.structural(to, weapon, undefined, false)
+        landed = false
+      } else if (!hit) to = offset(from, dir, limit)
+    }
+    this.flash(weapon, from, to, duration)
+    return landed
+  }
   private strikeHull(hull: Hull, weapon: Weapon, at: Point, contact?: ShieldContact) {
     const key = 'wreck/' + hull.id
     if (this.j.marks.some((k) => k.startsWith(key + '@'))) return
@@ -231,6 +278,7 @@ export class Battle {
     if (remaining <= 0) {
       award(this.j, key + '@' + hull.time.toFixed(3))
       this.flash('crash', at, at, 4.75)
+      this.structural(at, 'crash')
       this.tell(hull.title + ' disabled', 2300)
       this.save()
     } else {
@@ -256,7 +304,7 @@ export class Battle {
     const aim = sight ? reticle(sight.rotation.y, sight.rotation.x) : reticle(p.yaw, p.pitch)
     if (gun === 'cutter') {
       const beam = this.flash(gun, eye, offset(eye, aim, w.range), 0.91, true)
-      this.burn = { beam, hit: new Set(), sight }
+      this.burn = { beam, hit: new Set(), structures: new Set(), sight }
       this.cut(p)
       return
     }
@@ -267,6 +315,7 @@ export class Battle {
     if (gun === 'launcher') return
     if (person) this.hurt(person, w.power * (head ? 1.8 : 1))
     else if (hull) this.strikeHull(hull, gun, point, shot.contact)
+    else if ((gun === 'lasgun' || gun === 'maula') && shot.range < w.range) this.structural(point, gun)
     if (!person && !hull?.shield && shot.range < w.range) this.flash('impact', point, point, 0.25)
   }
 
@@ -301,6 +350,8 @@ export class Battle {
     beam.from = eye
     beam.to = point
     const target = person ?? hull
+    if (!target && shot.range < weapons.cutter.range)
+      this.structural(point, 'cutter', this.burn.structures)
     if (target && !hit.has(target)) {
       hit.add(target)
       if (person) this.hurt(person, weapons.cutter.power * (shot.head ? 1.8 : 1))
@@ -317,6 +368,7 @@ export class Battle {
       if (h.range >= next && r.range > 0) continue
       this.rockets.splice(i, 1)
       const at = h.point
+      this.structural(at, 'launcher')
       this.flash('blast', at, at, 2.18)
       for (const who of this.world.people.values()) {
         const d = distance(at, up(who, 1))
@@ -376,8 +428,8 @@ export class Battle {
     const landed = melee || distance(chest, aim) < 0.63
     const shot = melee ? 'sword' : who.post.weapon
     who.cooldown = melee ? 1.27 : shot === 'maula' ? 0.92 : 1.49
-    this.flash(shot, eye, landed ? chest : aim, 0.16)
-    if (landed) this.wound(melee ? 0.35 : shot === 'maula' ? 0.16 : 0.245, p, melee, this.j.shield, eye)
+    if (this.incoming(shot, eye, landed ? chest : aim, 0.16, landed))
+      this.wound(melee ? 0.35 : shot === 'maula' ? 0.16 : 0.245, p, melee, this.j.shield, eye)
   }
   step(dt: number, p: Walker, engage: boolean) {
     for (let i = this.flashes.length - 1; i >= 0; i--)

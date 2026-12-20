@@ -3,7 +3,7 @@ import { markLine } from './works/beacons.ts'
 import { fieldVisits } from './visits.ts'
 import { atBasin, pickupVisit, extractionLead, thumperTarget, cuttingSignal } from './works/operation.ts'
 import { Riding } from './riding.ts'
-import { Relay } from './reserve.ts'
+import { Relay, StreetView } from './reserve.ts'
 import { shelter } from './landmarks.ts'
 import { resolve } from './works/space.ts'
 import { Battle } from './combat.ts'
@@ -135,6 +135,7 @@ async function main() {
   }
   const seed = savedRun?.seed ?? Number(params.get('seed') ?? 7109)
   const region = params.get('region') ?? ''
+  const street = !account && region === 'aftershock' ? new StreetView(life.time) : undefined
   const groundVisit = !account && region === 'footing'
   let rescue = region === 'rescue' || region === 'extraction' || groundVisit
   if (region === 'shields' && !params.has('hour')) life.time += 39
@@ -170,8 +171,11 @@ async function main() {
     ['entrance', { x: 272, z: 181, yaw: 0, pitch: -0.2 }],
     ['adept', { x: 258, z: 377.4, yaw: 0, pitch: 0.193 }],
     ['rider', { x: 287, z: 383.3, yaw: 0, pitch: 0.177 }],
+    ['aftershock', StreetView.start],
+    ['demolition', { x: -1337, z: 358, yaw: -Math.PI / 2, pitch: -0.227 }],
     ['reserve', { x: -364, z: -269.8, yaw: Math.PI, pitch: 0.07 }],
     ['vault', { x: -364, z: -235, yaw: Math.PI, pitch: -0.33 }],
+    ['foundations', { x: 311, z: -369, yaw: -0.48, pitch: 0.47 }],
     ['ruins', { x: 275, z: -283, yaw: -0.58, pitch: -0.316 }],
     ['wreck', { x: 266, z: -251, yaw: -0.61, pitch: -0.18 }],
     ['derelict', { x: 2042.33, z: -490.21, yaw: -2.442, pitch: -0.2 }],
@@ -207,6 +211,10 @@ async function main() {
     player.y = 334
   }
   if (flight.active) flight.attach(player)
+  if (region === 'foundations' && !account) {
+    player.toggleFlight()
+    player.y = 121
+  }
   if (groundVisit) {
     // An on-foot angle on the late pickup, just outside the bite. The
     // two observers use the ordinary patrol, collision and recovery rules.
@@ -315,12 +323,17 @@ async function main() {
       trace: (p, v, d) => world.works.trace(p, v, d),
       people: world.company.people,
       hulls: world.works.hulls,
+      hit: world.works.hit,
     },
     journey,
     saveRun,
     message,
     (f) => audio.weapon(f),
   )
+  if (!account && region === 'demolition') {
+    for (const item of ['launcher', 'cutter', 'lasgun']) award(journey, item)
+    draw(journey, 'launcher')
+  }
   if (!account && region === 'shields') {
     for (const item of ['shield', 'lasgun', 'launcher']) award(journey, item)
     draw(journey, 'lasgun')
@@ -366,6 +379,7 @@ async function main() {
       if (tool) tools.key(tool === 'scope' ? 'KeyQ' : 'KeyT')
     },
     terrain,
+    () => life.time,
     defence,
   )
   const interactions = interaction(
@@ -438,6 +452,7 @@ async function main() {
     }
     if (flight.nearby(player)) {
       flight.attach(player)
+      world.works.takeOff()
       tools.close()
       release()
       message('Space to lift  ·  C to land  ·  E to leave', 4100)
@@ -774,7 +789,7 @@ async function main() {
   }
   el('spawn').onclick = () => {
     if (account) return
-    if (defence || groundVisit) {
+    if (defence || groundVisit || street) {
       const url = new URL(location.href)
       url.searchParams.set('region', 'ridge')
       location.replace(url)
@@ -877,6 +892,12 @@ async function main() {
     if (!started && rescue) {
       const works = terrain.sites.find((m) => m.x === -173)!
       if (!worm.extraction(terrain, atBasin(works, 53, 0), extractionLead, 88))
+        message('No route through deep sand')
+    } else if (!started && street) {
+      message('Eastern horizon   ·   Strike in 3 seconds', 2400)
+    } else if (!started && region === 'foundations') {
+      const site = terrain.sites.find((s) => s.x === 224)
+      if (!site || !worm.extraction(terrain, atBasin(site, -5, 10), 11, 68))
         message('No route through deep sand')
     } else if (!started && region === 'shields') {
       battle.hot = 15
@@ -1217,7 +1238,7 @@ async function main() {
       if (!player.free && !player.mounted) {
         world.works.collide(player)
         world.lockers.collide(player)
-        resolve(player, flight.dock)
+        if (!flight.consumed) resolve(player, flight.dock)
       }
     }
     if (!waiting) {
@@ -1447,6 +1468,22 @@ async function main() {
       camera.position.y += 200 - player.footing.height
     } else if (view && !player.free && !player.mounted)
       wormCamera(camera, view, range('motion') / 100, engulfed)
+    const blast = street?.step(life.time, journey, player, (f) => audio.weapon(f))
+    if (blast) {
+      world.works.age = blast.age
+      if (blast.age < 2) {
+        blackout.style.background = '#fff4d6'
+        blackout.style.opacity = String(0.77 * Math.exp(-blast.age * 3.41))
+      } else if (blackout.style.background) {
+        blackout.style.background = ''
+        blackout.style.opacity = ''
+      }
+      if (blast.impact >= 0 && blast.impact < 3 && !dead()) {
+        const kick = motion * Math.exp(-blast.impact * 1.79)
+        camera.rotation.x += 0.021 * kick * Math.sin(blast.impact * 24)
+        camera.rotation.z += 0.009 * kick * Math.sin(blast.impact * 32)
+      }
+    }
     world.fields.update(
       battle,
       camera,

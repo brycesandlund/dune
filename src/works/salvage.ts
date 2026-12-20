@@ -94,6 +94,7 @@ function scrubber(m: Model, x: number, y: number, z: number, r: number, h: numbe
 export function refinery() {
   const m = new Model(),
     dice = rand(23905)
+  m.section(1)
   m.place([-28, 0, 19], [0, 0, 0], () => {
     m.hull(clinker, [-4, 0, 0, 39, 34, 4], [17, 0, 0, 34, 28, 4], [35, 0, 0, 30, 25, 3])
     m.hull(
@@ -148,6 +149,7 @@ export function refinery() {
       line(m, [15 - j * 1.3, 90, -30], [13 - j * 2.8, 57 + j * 3, -32], 2, 0.11)
     line(m, [-16, 89, -23], [-10, 73, -14], 1.75, 0.17)
   })
+  m.section(2)
   m.place([-31, 25, -7], [0, 0, 0], () => truss(m, 69))
   for (const x of [-10, 32]) {
     m.hull(clinker, [-4, x, -7, 9.7, 9.7, 1], [9, x, -7, 6, 6, 1], [25, x, -7, 4, 5, 1])
@@ -159,19 +161,27 @@ export function refinery() {
   line(m, [-10, 41, -7], [32, 41, -7], 7.6, 0.108)
   line(m, [-10, 41, -7], [32, 40, -7], 6.2, 0.116)
   m.place([38, 25, -7], [0.15, 0.07, -0.9], () => truss(m, 36))
+  m.section(3)
   m.box(oxide, 58, 5, -7, 14, 15, 16, 1.4)
+  m.section(4)
   m.place([-25, 28, 44], [0, 0, 0], () => truss(m, 98))
   for (const x of [27, 51, 75]) {
+    m.section(5 + (x - 27) / 24)
     scrubber(m, x, -3, 44, 9.1, x === 27 ? 49 : x === 51 ? 37 : 29, x === 27)
     m.rail(oxide, [x, 5, 35], [x, 5, 31], 1.2, 14)
     m.post(iron, x, 2.6, 31, 1.34, 22)
     for (let j = 0; j < 10; j++) m.post(rust, x, 2 + 2.2 * j, 31, 1.49, 0.37)
   }
+  m.section(8)
   m.box(clinker, 4, 11, 39, 20, 34, 18, 1.1)
   m.box(steel, 4, 24, 39, 23, 3, 23, 2.1)
   m.box(oxide, 4, 30, 39, 20, 10, 18, 2)
   m.box(rubber, 4, 29, 29.7, 17, 2.8, 0.65)
-  for (const x of [-54, -73]) scrubber(m, x, -4, 46, 8, 40, x === -54)
+  for (const x of [-54, -73]) {
+    m.section(x === -54 ? 9 : 10)
+    scrubber(m, x, -4, 46, 8, 40, x === -54)
+  }
+  m.section(11)
   m.place([-69, 3, -18], [0, 0.054, -0.17], () => {
     m.rail(oxide, [0, 0, -31], [0, 0, 31], 6.52, 24)
     for (let z = -30; z < 31; z += 5)
@@ -188,6 +198,7 @@ export function refinery() {
       )
     }
   })
+  m.section(12)
   for (const x of [-4, 1, 7]) crate(m, x, 0, -21, oxide, 2.8)
   for (let k = 0; k < 65; k++) {
     const x = dice() * 125 - 57,
@@ -206,6 +217,7 @@ export function refinery() {
 export function wreck() {
   const m = new Model(),
     dice = rand(2463)
+  m.section(13)
   m.place([18, 2, -42], [-0.29, -0.37, 0.21], () => {
     const rib = (z: number, w = 1) =>
       Array.from({ length: 18 }, (_, i): V => {
@@ -302,6 +314,7 @@ function stores(m: Model) {
     [16, -37, 6, 16, 10],
     [47, -28, 4, 11, 8],
   ]) {
+    m.section(x === 16 ? 1 : 2)
     m.box(iron, x, h / 2 - 1, z, w, h + 2, d, 0.53)
     for (const s of sides) {
       for (let k = -5; k <= 5; k++) {
@@ -347,6 +360,7 @@ export function derelict() {
   const m = new Model(),
     dice = rand(9087)
   stores(m)
+  m.section(3)
   m.place([-45, 7, 11.2], [-0.12, 0, 0], () => {
     const arc = (angle: number, r: number, z: number): V => [Math.cos(angle) * r, Math.sin(angle) * r, z]
     for (let k = -3; k < 35; k++) {
@@ -472,6 +486,7 @@ export function derelict() {
     })
   }
   // A peeled-open box girder with a diagonal fracture at one end.
+  m.section(4)
   m.place([35, 3.4, 58], [0, 0, -0.093], () => {
     for (let k = 0; k < 11; k++) {
       const x = (k - 5) * 8.2
@@ -495,6 +510,7 @@ export function derelict() {
       }
     }
   })
+  m.section(5)
   m.rail(oxide, [84, -2, -5], [84, 3.8, 44], 5.6, 16)
   for (let i = 0; i < 8; i++)
     m.rail(
@@ -546,7 +562,8 @@ export function trapBlades(damage = 0) {
 export function condenser() {
   const m = new Model()
   stores(m)
-  for (const { x, z, scale: s } of traps) {
+  for (const [n, { x, z, scale: s }] of traps.entries()) {
+    m.section(n + 3)
     m.post(basalt, x, -4, z, 12.6 * s, s * 18 + 4, 12, 9 * s)
     m.post(iron, x, 17 * s, z, 8.1 * s, s * 6, 16, 5 * s)
     for (let i = 0; i < 12; i++) {
@@ -562,6 +579,7 @@ export function condenser() {
     m.post(oxide, x, 96 * s, z, 0.41 * s, 14 * s, 6)
     m.post(beacon, x, 110 * s, z, 0.48 * s, 0.61 * s)
   }
+  m.section(6)
   for (const s of sides) {
     m.rail(rust, [-71, 2, 62 + 3 * s], [-27, 2, 62 + 3 * s], 3.91, 14)
     for (let k = 0; k < 9; k++) {

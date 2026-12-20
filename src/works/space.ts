@@ -11,6 +11,9 @@ export interface Block {
   b: number
   low: number
   high: number
+  part?: number
+  sill?: number
+  bearings?: number[]
 }
 export type FieldSite = Pick<Basin, 'x' | 'z' | 'cos' | 'sin'>
 export interface Structure {
@@ -20,10 +23,35 @@ export interface Structure {
 }
 export function foundation(level: number) {
   const boxes: Block[] = []
-  const solid = (x: number, z: number, width: number, depth: number, top: number, bottom = -3) => {
-    boxes.push({ x, z, a: width * 0.5, b: depth * 0.5, low: level + bottom, high: level + top })
+  let unit = 0
+  function section(model: { section: (n: number) => void } | null, id = unit + 1) {
+    unit = id
+    model?.section(id)
+    return unit
   }
-  return { solid, boxes }
+  const solid = (
+    x: number,
+    z: number,
+    width: number,
+    depth: number,
+    top: number,
+    bottom = -3,
+    sill?: number,
+  ) => {
+    const block: Block = {
+      x,
+      z,
+      a: width * 0.5,
+      b: depth * 0.5,
+      part: unit,
+      sill,
+      low: level + bottom,
+      high: level + top,
+    }
+    boxes.push(block)
+    return block
+  }
+  return { solid, boxes, section }
 }
 
 export function resolve(p: Direction, { site, boxes, reach }: Structure, radius = 0.38) {
