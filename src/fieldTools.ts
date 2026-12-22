@@ -2,7 +2,7 @@ import { clamp } from './geography.ts'
 import { northRotation } from './paracompass.ts'
 import type { Equipment } from './sites.ts'
 
-const diameters = [24, 40, 60, 80, 100, 125, 150, 180, 220, 260, 300, 350, 400, 450]
+export const diameters = [24, 40, 60, 80, 100, 125, 150, 180, 220, 260, 300, 350, 400, 450]
 // First setting whose smallest possible roll clears the crawler's 24 m bite radius.
 export const firstCrawlerSize = 60
 export const powers = [2, 4, 8] as const

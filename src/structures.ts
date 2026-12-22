@@ -228,6 +228,26 @@ export class District {
     }
     this.rebuild()
   }
+  // Apply accepted damage to a streamed-in lot. Never use a client-side
+  // collision test to infer which buildings another player knocked down.
+  sync(time: number) {
+    const damage = this.j.damage
+    if (!damage) return
+    for (const unit of this.units.values()) {
+      const amount = damage[unit.id] ?? 0
+      if (amount > 100 - unit.health && !unit.cause) {
+        unit.health = Math.max(0, 100 - amount)
+        this.changed.add(unit)
+        if (!unit.health) {
+          unit.collapse(this.site, this.site, amount > 100 ? 'worm' : 'impact', time)
+          this.moving.add(unit)
+        }
+      }
+      if (!unit.cause || unit.cause === 'worm') continue
+      for (const piece of unit.pieces)
+        if (piece.clearedAt === Infinity && damage[piece.id] === 101) this.clear(unit, piece, time)
+    }
+  }
   private rebuild() {
     this.boxes.length = 0
     for (const unit of this.units.values()) {

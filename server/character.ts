@@ -1,0 +1,278 @@
+import { Player } from '../src/player.ts'
+import { Survival } from '../src/cycle.ts'
+import { Battle } from '../src/combat.ts'
+import { Person } from '../src/people/patrol.ts'
+import { Riding } from '../src/riding.ts'
+import { Exploration } from '../src/exploration.ts'
+import { has, newJourney, type Journey } from '../src/journey.ts'
+import {
+  GRACE_MS,
+  REVIVE_MS,
+  type Pose,
+  type Input,
+  type Identity,
+  type Down,
+  type Sex,
+  type Cause,
+  type Notice,
+  type Other,
+  type Self,
+} from '../src/online/protocol.ts'
+import type { Desert } from './desert.ts'
+import type { Worm } from '../src/worm.ts'
+
+// Names and colours are assigned once per life. Network IDs are unrelated
+// to the secret browser credential and change with every new character.
+const starts =
+  'Ad Ah Am As At Besh Bir Dar Daw Dih El Fa Far Had Hal Har Idr Ik Il Ir Jab Jah Jas Kah Kal Kas Khe Kir Lah Lam Mar Mas Mir Nef Nis Nur Om Or Qal Qas Rah Ram Rash Rih Sah Sal Shar Sih Sul Tal Taz Ur Ush Wah Yar Zal Zar Zay Zir'.split(
+    ' ',
+  )
+const endings = {
+  man: 'ad ahd ain al am an ar ash az eed eh el em en er es ibn id if il im in ir is iy om ud ul un ur'.split(
+    ' ',
+  ),
+  woman:
+    'a ah aya azi ea eila eir ela ema enna ia iha ila ima ina ira issa iya la li na rah ri sah sha ta una ya zah'.split(
+      ' ',
+    ),
+}
+export function identity(sex: Sex, used: Set<string>): Identity {
+  const random = crypto.getRandomValues(new Uint32Array(2))
+  const ends = endings[sex]
+  let name = ''
+  for (let i = 0; i < starts.length * ends.length; i++) {
+    const n = (random[0] + i) % (starts.length * ends.length)
+    name = starts[Math.floor(n / ends.length)] + ends[n % ends.length]
+    if (!used.has(name)) break
+  }
+  return { id: crypto.randomUUID(), name, sex, outfit: random[1] % 96 }
+}
+
+export function pose(p: Player): Pose {
+  const { x, y, z, vx, vz, yaw, pitch, airborne, mounted, stance, phase } = p
+  return { x, y, z, vx, vz, yaw, pitch, airborne, mounted, stance, phase }
+}
+export interface SavedCharacter {
+  identity: Identity
+  pose: Pose
+  vy: number
+  footing: object
+  water: number
+  inventory: Journey
+  found: string[]
+  route: number[]
+  down?: Down
+  injury: number
+  recovery: number
+  cooldown: number
+  pressure: number
+  rockets: Battle['rockets']
+  drink?: number
+}
+// Battle uses its existing swept blade, sphere traces and explosion
+// falloff for both sentinels and players. Never add a player to patrol AI.
+class Opponent extends Person {
+  crouch = 1
+  override get scale() {
+    return 1
+  }
+  override target(h: number) {
+    const at = super.target(h)
+    at.y = this.y + (at.y - this.y) * this.crouch
+    return at
+  }
+}
+export class Traveller {
+  readonly identity: Identity
+  readonly p: Player
+  readonly life = new Survival()
+  readonly j: Journey
+  readonly found: string[]
+  readonly route: Exploration
+  readonly target: Opponent
+  readonly riding: Riding
+  battle!: Battle
+  readonly foes = new Map<string, Person>()
+  readonly notes: Notice[] = []
+  readonly pending: Input[] = []
+  keys = new Set<string>()
+  seen = 0
+  ack = 0
+  inputAt = 0
+  grace = 0
+  online = true
+  down?: Down
+  engulf?: Self['engulf']
+  private countedAt = 0
+  pressure = 0
+  landing = 0
+  jumps = 0
+  speed = 0
+  visibility = 1
+  nextLight = 0
+  lastSay = -Infinity
+  lastPlant = -Infinity
+  drink?: number
+  history = new Map<string, string>()
+  constructor(field: Desert, worm: Worm, identity: Identity, now: number, saved?: SavedCharacter) {
+    this.identity = identity
+    const p = (this.p = new Player(field.ground, (q) => field.collide(q)))
+    this.j = saved?.inventory ?? newJourney()
+    this.found = saved?.found ?? []
+    this.route = new Exploration(saved?.route)
+    this.life.water = 2 / 3
+    this.life.stillsuit = has(this.j, 'stillsuit')
+    if (saved) {
+      Object.assign(p, saved.pose, { vy: saved.vy, mounted: false })
+      Object.assign(p.footing, saved.footing)
+      this.life.water = saved.water
+      this.pressure = saved.pressure
+      this.down = saved.down
+      this.drink = saved.drink
+    }
+    this.countedAt = now
+    this.target = new Opponent({
+      id: identity.id,
+      x: p.x,
+      z: p.z,
+      role: 'guard',
+      variant: 0,
+      yaw: p.yaw,
+      weapon: 'maula',
+      route: [],
+    })
+    this.target.duty = { pace: 0 }
+    this.riding = new Riding(
+      worm,
+      p,
+      this.j,
+      () => {},
+      (line) => this.note(line),
+      Math.random,
+      false,
+    )
+  }
+  note(text: string) {
+    if (this.online && this.notes.length < 32) this.notes.push({ type: 'note', text })
+  }
+  stop() {
+    this.keys.clear()
+    this.pending.length = 0
+    this.seen = this.ack = 0
+    this.inputAt = 0
+  }
+  // Called before changing presence, including replacement of a stale socket.
+  // A long server hitch counts as real time. An offline interval never does.
+  count(now: number) {
+    if (this.down && this.online)
+      this.down.left = Math.max(0, this.down.left - Math.max(0, now - this.countedAt))
+    this.countedAt = now
+    return !!this.down && this.down.left <= 0
+  }
+  presence(connected: boolean, now: number) {
+    this.count(now)
+    this.engulf = undefined
+    this.online = connected
+    this.grace = connected ? 0 : now + GRACE_MS
+    this.stop()
+    this.notes.length = 0
+  }
+  incapacitate(cause: Cause, now: number) {
+    if (this.down) return
+    this.down = { cause, left: REVIVE_MS }
+    this.countedAt = now
+    this.keys.clear()
+    this.battle.cancelAttack()
+    this.j.defeat = undefined
+    this.j.shield = false
+    this.drink = undefined
+    this.target.hp = 0
+    this.p.vx = this.p.vz = this.p.vy = 0
+    this.p.airborne = false
+    this.p.footing.topple(1)
+  }
+  revive() {
+    this.down = undefined
+    this.engulf = undefined
+    this.battle.injury = 0.45
+    this.battle.recovery = 4
+    this.life.water = Math.max(this.life.water, 0.2)
+    this.p.footing.reset()
+    this.target.hp = 1
+    this.note('Revived  ·  You can move again')
+  }
+  syncTarget() {
+    const { p, target: t } = this
+    t.x = p.x
+    t.y = p.y
+    t.z = p.z
+    t.yaw = p.yaw
+    t.hp = this.down ? 0 : 1
+    t.crouch = p.stance / 1.7
+    Object.assign(t.footing, p.footing)
+  }
+  other(): Other {
+    const { id, outfit, sex } = this.identity
+    const f = this.p.footing
+    const { shield, equipped } = this.j
+    return {
+      ...pose(this.p),
+      id,
+      outfit,
+      sex,
+      shield,
+      equipped,
+      suited: this.life.stillsuit,
+      hooks: this.j.hooks,
+      down: !!this.down,
+      slip: !this.down && (f.down || f.height || f.dx || f.dz) ? { ...f } : undefined,
+      firing: this.battle.cooldown,
+    }
+  }
+  self(riding?: number): Self {
+    const { shield, equipped, hooks } = this.j
+    const { water, rate, sunlight } = this.life
+    const { injury, cooldown, attack, stab, hitMarker } = this.battle
+    const f = this.p.footing
+    return {
+      ...pose(this.p),
+      vy: this.p.vy,
+      ack: this.ack,
+      water,
+      rate,
+      sunlight,
+      injury,
+      cooldown,
+      attack,
+      stab,
+      hit: hitMarker,
+      shield,
+      equipped,
+      hooks,
+      down: this.down,
+      engulf: this.engulf,
+      riding,
+      footing: f.down || f.height ? { ...f } : undefined,
+    }
+  }
+  save(): SavedCharacter {
+    const { injury, recovery, cooldown, rockets } = this.battle
+    return {
+      identity: this.identity,
+      pose: pose(this.p),
+      vy: this.p.vy,
+      footing: { ...this.p.footing },
+      inventory: this.j,
+      found: this.found,
+      route: this.route.route,
+      water: this.life.water,
+      pressure: this.pressure,
+      injury,
+      recovery,
+      cooldown,
+      down: this.down,
+      drink: this.drink,
+      rockets,
+    }
+  }
+}

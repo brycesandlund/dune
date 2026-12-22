@@ -1,6 +1,6 @@
 import { recall } from '../memory.ts'
 import { has, type Journey, type Skill } from '../journey.ts'
-import type { Role } from './patrol.ts'
+import type { Person, Role } from './patrol.ts'
 
 export type Partner = Role | 'memory'
 export type Order = 'leave' | 'halt' | 'follow' | 'drop'
@@ -37,7 +37,41 @@ export interface Lesson {
   words: string
   teach?: Skill
   conversational?: boolean
+  order?: Order
 }
+// Both conversation prompts and authoritative checks look over low rails
+// at the same height. Looking at the teacher's waist can hit the rail.
+export const talkHeight = 1.26
+export const talkRange = 3.25
+
+export function respond(role: Partner, raw: string, j: Journey, prior = ''): Lesson {
+  const voice = /^v\s*:\s*(.*)/i.exec(raw.trim())
+  if (!voice) return role === 'guard' ? { words: 'Leave this area.' } : answer(role, raw, j, prior)
+  if (!has(j, 'voice')) return { words: 'You cannot find the register. Seek Sister Elya.' }
+  if (role === 'memory') return { words: 'There is nobody here to hear you.' }
+  if (!['scout', 'artisan', 'keeper', 'guard'].includes(role))
+    return { words: 'Your teacher hears the change in your breath and resists.' }
+  const order = direction(voice[1])
+  if (!order) return { words: 'The command slips away. Use a direct order.' }
+  return {
+    order,
+    words: {
+      drop: 'The weapon falls.',
+      follow: 'They fall in behind you.',
+      leave: 'They turn and run.',
+      halt: 'They go still.',
+    }[order],
+  }
+}
+
+export function compel(person: Person, order: Order) {
+  person.order = order === 'drop' ? 'halt' : order
+  person.orderTime = 16
+  person.disarmed ||= order === 'drop'
+  person.stunned = order === 'leave' || order === 'follow' ? 0 : 16
+  person.alert = 0
+}
+
 export function answer(role: Partner, raw: string, j: Journey, prior = ''): Lesson {
   if (role === 'memory') return { words: recall(raw).words }
   const line = raw.toLowerCase().replace(/[’']/g, '').trim()

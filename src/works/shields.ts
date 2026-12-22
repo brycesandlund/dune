@@ -6,6 +6,7 @@ import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture
 import type { Scene } from '@babylonjs/core/scene'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Battle, ShieldContact } from '../combat.ts'
+import type { Person } from '../people/patrol.ts'
 import type { Flight } from '../flight.ts'
 import { clamp, smooth } from '../geography.ts'
 import type { hangar } from './wings.ts'
@@ -96,9 +97,9 @@ function personal(scene: Scene, grain: BaseTexture) {
   return { mat, mesh }
 }
 
-export function shields(scene: Scene, grain: BaseTexture, patrol: Patrol, flight: Flight) {
+function film(scene: Scene, grain: BaseTexture, name: string) {
   const material = new ShaderMaterial(
-    'interceptor shield',
+    name,
     scene,
     { vertexSource, fragmentSource },
     {
@@ -121,6 +122,73 @@ export function shields(scene: Scene, grain: BaseTexture, patrol: Patrol, flight
   material.setTexture('grain', grain)
   material.backFaceCulling = false
   material.disableDepthWrite = true
+  return material
+}
+
+// An oblong skin just clear of the robe, arms and head, with a little
+// more room in front of the chest for the weapon. Reuse a bounded set of
+// these meshes across all travellers who activate a belt.
+function wearable(scene: Scene, grain: BaseTexture) {
+  const mat = film(scene, grain, 'traveller shield')
+  const model = new Model()
+  const rings: V[][] = []
+  for (let i = 0; i <= 24; i++) {
+    const angle = (i / 24 - 0.5) * (Math.PI - 0.001)
+    const height = (1 + Math.sin(angle)) / 2
+    const r = Math.cos(angle) ** 0.68
+    const shoulder = Math.exp(-(((height - 0.72) / 0.21) ** 2))
+    const ring: V[] = []
+    for (let j = 0; j < 28; j++) {
+      const a = (tau * j) / 28
+      ring.push([
+        Math.cos(a) * r * (0.445 + 0.147 * shoulder),
+        height * 2.12 - 0.12,
+        Math.sin(a) * r * (0.505 + 0.112 * shoulder) + 0.076 * shoulder,
+      ])
+    }
+    rings.push(ring)
+  }
+  model.join(iron, rings, true)
+  const mesh = model.mesh(scene, mat, 'charged belt')
+  mat.setVector4('hitB', new Vector4(0, 0, 0, -1))
+  return { mesh, mat, body: Matrix.Identity(), impact: new Vector4() }
+}
+
+export function shields(scene: Scene, grain: BaseTexture, patrol: Patrol, flight: Flight) {
+  const material = film(scene, grain, 'interceptor shield')
+  const suits: ReturnType<typeof wearable>[] = []
+  const wearers = new Map<string, { x: number; y: number; z: number; age: number }>()
+  function travellers(people: Map<string, Person>, eye: Vector3, sun: Vector3, storm: Vector4) {
+    let used = 0
+    for (const [id, p] of people) {
+      const who = p.traveller
+      if (!who) continue
+      const hit = wearers.get(id)
+      if ((!who.shield && !hit) || Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) > 185) continue
+      const { mat, mesh, body, impact } = (suits[used] ??= wearable(scene, grain))
+      used++
+      mesh.setEnabled(true)
+      mesh.position.set(p.x, p.y, p.z)
+      mesh.rotation.y = p.yaw
+      mesh.scaling.set(p.scale, p.scale * (1 - 0.325 * who.crouch), p.scale)
+      // Express world-space directions in the same units as an aircraft
+      // field so both deflection waves cross their shell at a readable pace.
+      const scale = 6.4
+      body.setRowFromFloats(0, scale, 0, 0, 0)
+      body.setRowFromFloats(1, 0, scale, 0, 0)
+      body.setRowFromFloats(2, 0, 0, scale, 0)
+      body.setTranslationFromFloats(-p.x * scale, -p.y * scale, -p.z * scale)
+      if (hit) impact.set(hit.x * 3.4, mesh.scaling.y * 8.3 + hit.y * 3.4, hit.z * 3.4, hit.age)
+      else impact.set(0, 0, 0, -1)
+      mat.setMatrix('toBody', body)
+      mat.setVector4('hitA', impact)
+      mat.setFloat('activeField', who.shield ? 1 : 0)
+      mat.setVector4('sandstorm', storm)
+      mat.setVector3('eye', eye)
+      mat.setVector3('sun', sun)
+    }
+    for (let i = used; i < suits.length; i++) suits[i].mesh.setEnabled(false)
+  }
   const hull = membrane().mesh(scene, material, 'armoured field')
   const skin = [hull]
   hull.parent = patrol.root
@@ -174,6 +242,7 @@ export function shields(scene: Scene, grain: BaseTexture, patrol: Patrol, flight
     onFoot: boolean,
   ) {
     const { flashes, j } = battle
+    wearers.clear()
     impact.set(0, 0, 1, -1)
     for (const hit of hits) hit.set(0, 0, 0, -1)
     anchors.length = 0
@@ -184,7 +253,9 @@ export function shields(scene: Scene, grain: BaseTexture, patrol: Patrol, flight
       const age = f.duration - f.remaining
       if ('direction' in field) {
         const d = field.direction
-        if (impact.w < 0) impact.set(d.x, d.y, d.z, age)
+        if (field.holder) {
+          if (!wearers.has(field.holder)) wearers.set(field.holder, { ...d, age })
+        } else if (impact.w < 0) impact.set(d.x, d.y, d.z, age)
       } else if (field.hull === flight.hull.id && field.contact && anchors.length < hits.length) {
         hits[anchors.length].w = age + Number(field.pierced)
         anchors.push(field.contact)
@@ -240,5 +311,5 @@ export function shields(scene: Scene, grain: BaseTexture, patrol: Patrol, flight
     material.setMatrix('toBody', inverse)
     material.setFloat('activeField', Number(live))
   }
-  return { update, material, pose, beltLight, airLight }
+  return { update, material, pose, beltLight, airLight, travellers }
 }

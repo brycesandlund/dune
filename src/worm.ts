@@ -563,7 +563,28 @@ export class Worm {
   }
 }
 
-function advanceCharge(
+// A shared charge travels once per tick. Test every walker against the
+// same swept mouth, even after the intended target has gone down.
+export function mouthContact(w: Charge, p: Traveller, bed: Surface | undefined, travel: number) {
+  if (!w.locked || w.dive || p.free || p.mounted) return false
+  const r = w.radius
+  const forward = (p.x - w.x) * w.dx + (p.z - w.z) * w.dz + travel
+  const across = (p.x - w.x) * w.dz - (p.z - w.z) * w.dx
+  const elapsed = -w.remaining / w.speed
+  const stroke = w.below ? bitePhase(elapsed, r) : 0
+  const hit = w.below
+    ? elapsed >= 0 &&
+      stroke < lastBite &&
+      Math.hypot(p.x - w.x - w.dx * w.remaining, p.z - w.z - w.dz * w.remaining) < r * 0.96
+    : w.remaining > -2 * r &&
+      forward >= -0.35 * r &&
+      forward <= travel + 0.08 * r &&
+      Math.abs(across) < r * 0.96
+  return !!bed && !bed.rock && bed.worm >= 0.22 && hit
+}
+
+// Advance the shared path without the diagnostic camera's local death latch.
+export function advanceCharge(
   w: Charge,
   dt: number,
   ground: Ground,
@@ -651,15 +672,7 @@ function advanceCharge(
   // A player cannot drag the sinkhole along while escaping its radius.
   const elapsed = -w.remaining / w.speed
   const stroke = w.below ? bitePhase(elapsed, r) : 0
-  const hit = w.below
-    ? elapsed >= 0 &&
-      stroke < lastBite &&
-      Math.hypot(p.x - w.x - w.dx * w.remaining, p.z - w.z - w.dz * w.remaining) < r * 0.96
-    : w.remaining > -2 * r &&
-      forward >= -0.35 * r &&
-      forward <= travel + 0.08 * r &&
-      Math.abs(across) < r * 0.96
-  if (w.locked && !w.dive && bed && !bed.rock && bed.worm >= 0.22 && hit) return 'caught'
+  if (mouthContact(w, p, bed, travel)) return 'caught'
   if (w.dive >= 2 || (w.below ? stroke > endOfStroke : w.remaining < -wakeLength(r)) || w.age > 335)
     return 'done'
 }

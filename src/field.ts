@@ -1,3 +1,4 @@
+import type { Action } from './online/protocol.ts'
 import type { Defence } from './defence.ts'
 import {
   scarRadius,
@@ -27,7 +28,7 @@ import {
   type Skill,
 } from './journey.ts'
 import { supplies, burrows, city, under, pad, type Supply } from './landmarks.ts'
-import { answer, direction, greeting, type Partner } from './people/lessons.ts'
+import { respond, compel, greeting, type Partner, type Lesson } from './people/lessons.ts'
 import type { Person, Point } from './people/patrol.ts'
 import type { Player } from './player.ts'
 import type { Company } from './people/company.ts'
@@ -54,6 +55,7 @@ export function field(
   terrain: Terrain,
   now: () => number,
   defence?: Defence,
+  send?: (a: Action) => void,
 ) {
   const form = $('talk') as HTMLFormElement
   const words = $('words') as HTMLInputElement
@@ -64,6 +66,17 @@ export function field(
   let key = ''
   let prior = ''
   let generation = 0
+  let pending: { turn: number; deliver: (response: Lesson) => void; timer: number } | undefined
+  function cancelReply() {
+    if (pending) clearTimeout(pending.timer)
+    pending = undefined
+  }
+  function reply(turn: number, response: Lesson) {
+    if (!pending || turn !== pending.turn || generation !== turn) return
+    const { deliver } = pending
+    cancelReply()
+    deliver(response)
+  }
   let waiting: { node: HTMLElement; fallback: string } | undefined
   let checked = false
   let local = false
@@ -86,6 +99,7 @@ export function field(
   function close(relock = true) {
     if (!visible()) return
     generation++
+    cancelReply()
     finish()
     words.blur()
     company.focus = undefined
@@ -132,7 +146,13 @@ export function field(
   }
   $('cancel').onclick = () => close()
   $('unseal').onclick = () => {
-    if (bay.hidden || !armed || !releaseReserve(j, armed, now())) return
+    if (bay.hidden || !armed) return
+    if (send) {
+      send({ kind: 'strike', target: armed })
+      close()
+      return
+    }
+    if (!releaseReserve(j, armed, now())) return
     save()
     close()
     ignite(armed)
@@ -184,7 +204,10 @@ export function field(
         b.setAttribute('aria-pressed', String(held === item))
         b.onclick = () => {
           const tool = item === 'scope' || item === 'thumper' ? item : undefined
-          if (item !== 'scope' && item !== 'thumper') draw(j, item)
+          if (item !== 'scope' && item !== 'thumper') {
+            if (send) send({ kind: 'equip', item })
+            else draw(j, item)
+          }
           close()
           chosen(tool)
           save()
@@ -235,7 +258,8 @@ export function field(
   }
   function talk(person?: Person) {
     if (visible()) return
-    // Default games never send conversation text to the host.
+    // Generative narration remains optional. Shared worlds validate lesson
+    // requests and commands using the game's own dialogue rules.
     if (!checked) {
       checked = true
       void fetch('/api/dialogue', { method: 'HEAD', cache: 'no-store' })
@@ -270,6 +294,7 @@ export function field(
   }
   form.onsubmit = (e) => {
     e.preventDefault()
+    if (pending) return
     const raw = words.value.trim()
     if (!raw) {
       close()
@@ -288,72 +313,56 @@ export function field(
       : []
     line(raw, 'you')
     words.value = ''
-    const voice = /^v\s*:\s*(.*)/i.exec(raw)
     const person = company.focus
-    if (voice) {
-      if (!has(j, 'voice')) return line('You cannot find the register. Seek Sister Elya.')
-      if (!person) return line('There is nobody here to hear you.')
-      if (
-        person.local &&
-        person.post.role !== 'scout' &&
-        person.post.role !== 'artisan' &&
-        person.post.role !== 'keeper'
-      )
-        return line('Your teacher hears the change in your breath and resists.')
-      const order = direction(voice[1])
-      if (!order) return line('The command slips away. Use a direct order.')
-      person.order = order === 'drop' ? 'halt' : order
-      person.orderTime = 16
-      person.disarmed ||= order === 'drop'
-      person.stunned = order === 'leave' || order === 'follow' ? 0 : 16
-      person.alert = 0
-      line(
-        {
-          drop: 'The weapon falls.',
-          follow: 'They fall in behind you.',
-          leave: 'They turn and run.',
-          halt: 'They go still.',
-        }[order],
-        'lesson',
-      )
-      return
-    }
-    if (person) {
-      const reply = defence?.enlist(person, raw)
-      if (reply) {
-        line(reply)
-        if (defence?.joined) line('Three defenders rallied  ·  Esc to fight', 'lesson')
+    if (partner !== 'memory' && !person) return line('They are no longer here.')
+    if (person && defence && !/^v\s*:/i.test(raw)) {
+      const result = defence.enlist(person, raw)
+      if (result) {
+        line(result)
+        if (defence.joined) line('Three defenders rallied  ·  Esc to fight', 'lesson')
         return
       }
     }
-    if (partner === 'guard') return line('Leave this area.')
-    const response = answer(partner, raw, j, prior)
-    line(response.words)
-    const learn = response.teach
-    if (learn) {
-      award(j, learn)
-      if (learn === 'ride') {
-        draw(j, 'hooks')
-        line('Maker hooks drawn  ·  Tab to change gear', 'lesson')
-      } else line(skills[learn] + ' learned', 'lesson')
-      save()
-    }
-    // Never replace a concrete lesson, warning or control with improvised
-    // text. Superseded responses cannot cross conversations.
-    if (!local || (!response.conversational && partner !== 'memory')) return
-    const node = threads.get(key)!.at(-1)!
-    waiting = { node, fallback: response.words }
-    node.textContent = '…'
-    void fetch('/api/dialogue', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ partner, raw, history }),
-    })
-      .then(async (r) => (r.ok && r.status !== 204 ? r.json() : null))
-      .catch(() => null)
-      .then((data) => {
-        if (generation === token) finish(data?.words)
+    const deliver = (response: Lesson) => {
+      if (response.order) {
+        if (!send && person) compel(person, response.order)
+        return line(response.words, 'lesson')
+      }
+      line(response.words)
+      const learn = response.teach
+      if (learn) {
+        if (!send) award(j, learn)
+        if (learn === 'ride') {
+          if (!send) draw(j, 'hooks')
+          line('Maker hooks drawn  ·  Tab to change gear', 'lesson')
+        } else line(skills[learn] + ' learned', 'lesson')
+        save()
+      }
+      // Never replace a concrete lesson, warning or control with improvised
+      // text. Superseded responses cannot cross conversations.
+      if (!local || (!response.conversational && partner !== 'memory')) return
+      const node = threads.get(key)!.at(-1)!
+      waiting = { node, fallback: response.words }
+      node.textContent = '…'
+      void fetch('/api/dialogue', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ partner, raw, history }),
       })
+        .then(async (r) => (r.ok && r.status !== 204 ? r.json() : null))
+        .catch(() => null)
+        .then((data) => {
+          if (generation === token) finish(data?.words)
+        })
+    }
+    if (send && person) {
+      const timer = window.setTimeout(
+        () => reply(token, { words: 'No answer. Try speaking again.' }),
+        5500,
+      )
+      pending = { turn: token, deliver, timer }
+      send({ kind: 'talk', id: person.post.id, line: raw, turn: token })
+    } else deliver(respond(partner, raw, j, prior))
   }
   $('endTalk').onclick = sheet.querySelector('button')!.onclick = () => close()
   return {
@@ -361,6 +370,7 @@ export function field(
     close,
     notes,
     talk,
+    reply,
     reserve,
     key: (e: KeyboardEvent) => {
       if (!visible()) return false

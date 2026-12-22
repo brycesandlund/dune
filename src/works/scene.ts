@@ -1,6 +1,5 @@
-import { START } from '../cycle.ts'
-import { chassis, catchesHarvester, groundRise } from './disturbance.ts'
-import { award, released } from '../journey.ts'
+import { groundRise } from './disturbance.ts'
+import { released } from '../journey.ts'
 import type { WormView, Worm } from '../worm.ts'
 import { District, type HitStructure } from '../structures.ts'
 import { Breakup, remains } from './aftermath.ts'
@@ -23,16 +22,8 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Terrain } from '../terrain.ts'
-import { type Basin, cellSeed, clamp, smooth } from '../geography.ts'
-import {
-  atBasin,
-  crawler,
-  cutEnds,
-  disabledOperation,
-  haulCycle,
-  operation,
-  sweptBed,
-} from './operation.ts'
+import { type Basin, clamp, smooth } from '../geography.ts'
+import { atBasin } from './operation.ts'
 import { carryall, rotor, hoist } from './carrier.ts'
 import { harvester, cutter } from './crawler.ts'
 import { sides, type Model } from './model.ts'
@@ -47,21 +38,8 @@ interface Plant extends Structure {
   update: (seconds: number, eye: Vector3, windTime: number) => void
   boxes: Block[]
 }
-export interface EngineSound {
-  x: number
-  y: number
-  z: number
-  cut: number
-  site: Basin
-  offset: number
-  id: string
-  carrierX: number
-  carrierY: number
-  carrierZ: number
-  stopped: boolean
-  grounded: boolean
-  imprint: ReturnType<typeof sweptBed>
-}
+export type { EngineSound } from './machinery.ts'
+import { type EngineSound, machinery, consumeHarvesters, cutting } from './machinery.ts'
 
 export class Works {
   delayed = false
@@ -100,17 +78,17 @@ export class Works {
       this.fixtures.set(id, new District(id, { ...site }, boxes, boxes[0].low, this.j))
     }
   }
-  // Outlying props use the same hit and bite tests as architecture.
-  // Keep them out of the walking pass, which already handles contact.
-  fixture(id: string, p: Direction, a: number, b: number, h: number) {
+  // Use one live footprint for movement, cover and destruction. The rack
+  // can turn with its display and a survey case sits in front of its pole.
+  fixture(id: string, p: Direction, a: number, b: number, h: number, yaw = 0, offsetZ = 0) {
     if (this.destroyed(p.x, p.z) || (this.j.damage?.[id + '.0'] ?? 0) >= 100) return false
     this.liveFixtures.add(id)
     let d = this.fixtures.get(id)
     if (!d) {
       d = new District(
         id,
-        { x: p.x, z: p.z, cos: 1, sin: 0 },
-        [{ x: 0, z: 0, a, b, low: p.y - 0.15, high: p.y + h }],
+        { x: p.x, z: p.z, cos: Math.cos(yaw), sin: -Math.sin(yaw) },
+        [{ x: 0, z: offsetZ, a, b, low: p.y - 0.15, high: p.y + h }],
         p.y,
         this.j,
       )
@@ -151,30 +129,12 @@ export class Works {
   floor(x: number, z: number) {
     return this.terrain.sample(x, z) + groundRise(this.waves, this.terrain, x, z)
   }
-  // Each distant crew is deterministic. The running auger is a lure,
-  // with a chance of calling a worm once per cut while the field is live.
-  cutting(worm: Worm, time: number, dt: number) {
-    for (const m of this.sounds) {
-      if (m.stopped || m.grounded) continue
-      const phase = time - START + m.offset
-      const cycle = Math.floor(phase / haulCycle)
-      const t = phase - cycle * haulCycle
-      // Keep the emergency pickup possible on the longer cut. The
-      // earliest wave arrives three seconds before the cutter stops.
-      const call = cutEnds - 3 - 42
-      if (t < call || t >= call + dt) continue
-      const dice = Math.abs(cellSeed(this.terrain.seed + cycle, m.site.x, m.site.z))
-      if (dice % 5 < 2)
-        worm.extraction(this.terrain, atBasin(m.site, 53, 0), 42 + (dice % 52), 57 + (dice % 40))
-    }
+  syncDamage(time: number) {
+    for (const plant of this.plants.values()) plant.district?.sync(time)
+    for (const district of this.fixtures.values()) district.sync(time)
   }
-  private losses(id: string) {
-    const when = (key: string) =>
-      Number(this.j.marks.find((k) => k.startsWith(key + '@'))?.split('@')[1] ?? Infinity)
-    const swallowed = when('swallowed/' + id)
-    const lost = Math.min(when('wreck/' + id), swallowed)
-    const crash = when('wreck/' + id.replace('crawler', 'carrier'))
-    return { swallowed, lost, crash }
+  cutting(worm: Worm, time: number, dt: number) {
+    cutting(this.terrain, this.sounds, worm, time, dt)
   }
   strike(time: number) {
     if (!this.waves.some((w) => w.bites)) return false
@@ -187,16 +147,7 @@ export class Works {
       }
       for (const d of this.fixtures.values()) if (d.bite(w, time)) struck = true
     }
-    for (const m of this.sounds) {
-      const { swallowed, lost, crash } = this.losses(m.id)
-      if (swallowed < Infinity) continue
-      // The render transform can trail by several physics steps at 8×.
-      const op = disabledOperation(time, m.offset, lost, crash)
-      if (!this.waves.some((w) => catchesHarvester(w, m.site, op))) continue
-      award(this.j, 'swallowed/' + m.id + '@' + time.toFixed(3))
-      struck = true
-    }
-    return struck
+    return consumeHarvesters(this.j, time, this.sounds, this.waves) || struck
   }
   private scar?: Target
   crater?: ReturnType<typeof targetPoint>
@@ -231,8 +182,7 @@ export class Works {
     return part
   }
   private extraction(site: Basin): Plant {
-    const meshes: Mesh[] = [],
-      boxes: Block[] = []
+    const meshes: Mesh[] = []
     const mount = (name: string, make: () => Model) => {
       const m = this.instance(name, make)
       meshes.push(m)
@@ -264,119 +214,30 @@ export class Works {
         fans.push(fan)
       }
     deck.rotation.y = ship.rotation.y = -site.angle
-    const timeOffset =
-      site.x === -173 ? 0 : Math.abs(cellSeed(this.terrain.seed, site.x, site.z)) % haulCycle
-    const suffix = site.x === -173 ? '' : '/' + Math.round(site.x) + ',' + Math.round(site.z)
-    const engine = {
-      site,
-      offset: timeOffset,
-      id: 'crawler' + suffix,
-      x: 0,
-      y: 0,
-      z: 0,
-      cut: 0,
-      carrierX: 0,
-      carrierY: 0,
-      carrierZ: 0,
-      stopped: false,
-      grounded: false,
-      imprint: sweptBed(operation(START), 0),
-    }
-    for (const s of sides)
-      for (const k of [-38, -5, 28])
-        boxes.push({ x: k, z: 15.5 * s, a: 15.7, b: 4.73, low: 0, high: 11 })
-    boxes.push({ x: 53, z: 0, a: 6.7, b: 19.9, low: 0, high: 14 })
-    boxes.push({ x: 0, z: 0, a: 52, b: 17, low: 10, high: 24 })
-    const truck: Hull = {
-      id: engine.id,
-      title: 'Harvester',
-      site,
-      boxes: [...boxes],
-      time: 0,
-      strength: 4.7,
-      reach: 220,
-    }
-    const core = { x: 0, z: 0, a: 56, b: 27, low: 0, high: 0 }
-    const wings = sides.map((s) => ({ ...core, a: 67, b: 27, z: 59 * s }))
-    const aircraft: Hull = {
-      id: 'carrier' + suffix,
-      title: 'Carry-all',
-      site,
-      boxes: [core, ...wings],
-      time: 0,
-      strength: 5,
-      reach: 260,
-    }
-    boxes.push(...aircraft.boxes)
+    const { engine, truck, aircraft, boxes, step } = machinery(site, this.terrain, this.j)
     const update = (seconds: number, eye: Vector3) => {
-      truck.time = aircraft.time = seconds
-      const { swallowed, lost, crash } = this.losses(truck.id)
-      const failed = lost < Infinity,
-        grounded = crash < Infinity
-      const op = disabledOperation(seconds, timeOffset, lost, crash)
-      const bed = chassis(site, op.x, op.elevation, seconds - swallowed, this.waves, this.terrain)
+      const { bed, op, pitch, tilt } = step(seconds, this.waves)
       deck.setEnabled(!bed.hidden)
-      deck.rotation.x =
-        bed.pitch + (swallowed < Infinity ? 0 : 0.21 * smooth(clamp((seconds - lost) * 0.68)))
+      deck.rotation.x = pitch
       deck.rotation.z = bed.roll
-      ship.rotation.z = -0.23 * smooth(clamp((seconds - crash) * 0.34))
-      engine.stopped = failed
-      engine.grounded = grounded
-      if (!failed) this.hulls.push(truck)
-      if (!grounded) this.hulls.push(aircraft)
-      const ground = atBasin(site, op.x, 0),
-        flight = atBasin(site, op.carrierX, 0)
-      // The lift uses the pan's undisturbed datum. Otherwise a new crater
-      // pulls an airborne machine and its carrier back down with the bed.
-      const datum = this.terrain.sand(ground.x, ground.z)
-      const normal = datum - 0.31 + op.elevation
-      const contact = 1 - smooth(clamp(op.elevation / 12))
-      const floor = (this.terrain.sample(ground.x, ground.z) - datum) * contact
-      const h = normal + floor + bed.height
-      deck.position.set(ground.x, h, ground.z)
-      ship.position.set(
-        flight.x,
-        normal +
-          op.clearance +
-          (floor + bed.height) *
-            smooth(clamp((op.clampLine - 0.91) / 0.09)) *
-            (swallowed === Infinity ? 1 : 0),
-        flight.z,
-      )
+      ship.rotation.z = tilt
+      if (!engine.stopped) this.hulls.push(truck)
+      if (!engine.grounded) this.hulls.push(aircraft)
+      deck.position.set(engine.x, engine.y - 10, engine.z)
+      ship.position.set(engine.carrierX, engine.carrierY, engine.carrierZ)
       cables.setEnabled(op.cables > 0.01)
       cables.position.y = -10 - op.cables
       cables.scaling.y = Math.max(0.01, op.cables)
       const travel = op.drive
       drum.rotation.z = -travel * 0.296
-      if (Math.abs(last - travel) > 0.002 && Math.hypot(eye.x - ground.x, eye.z - ground.z) < 380) {
+      if (Math.abs(last - travel) > 0.002 && Math.hypot(eye.x - engine.x, eye.z - engine.z) < 380) {
         const { positions, slopes } = advance(travel)
         belt.updateVerticesData('position', positions)
         belt.updateVerticesData('normal', slopes)
         last = travel
       }
-      for (const [i, m] of fans.entries()) if (!grounded) m.rotation.y = seconds * (i % 2 ? 1 : -1) * 4.6
-      for (const [i, box] of truck.boxes.entries()) {
-        box.x = op.x + (i === 6 ? 53 : -38 + (i % 3) * 33)
-        const floor = h + (box.x - op.x) * Math.sin(deck.rotation.z) - box.z * Math.sin(deck.rotation.x)
-        box.low = floor
-        box.high = floor + (i === 6 ? 14 : 11)
-      }
-      Object.assign(boxes[7], { x: op.x - 2, low: h + 9, high: h + 23 })
-      for (const part of aircraft.boxes) {
-        part.x = op.carrierX
-        part.low = ship.position.y - (part === core ? 14 : 5)
-        part.high = ship.position.y + (part === core ? 12 : 5)
-      }
-      Object.assign(engine, {
-        x: ground.x,
-        y: h + 10,
-        z: ground.z,
-        cut: op.cutting,
-        imprint: sweptBed(op, seconds - Math.min(lost, crash)),
-        carrierX: flight.x,
-        carrierY: ship.position.y,
-        carrierZ: flight.z,
-      })
+      for (const [i, m] of fans.entries())
+        if (!engine.grounded) m.rotation.y = seconds * (i % 2 ? 1 : -1) * 4.6
       this.sounds.push(engine)
     }
     return { site, update, meshes, boxes, reach: 220, extracting: site }
@@ -602,6 +463,9 @@ export class Works {
   }
   collide(p: Direction, radius = 0.38) {
     for (const plant of this.plants.values()) resolve(p, plant, radius)
+    // The grounded aircraft already has its own movable hull.
+    for (const [id, d] of this.fixtures)
+      if (id !== 'dock') resolve(p, { site: d.site, boxes: d.boxes, reach: 3 }, radius)
   }
   trace(p: Direction, v: Direction, range: number) {
     for (const plant of this.plants.values()) range = obstruction(p, v, range, plant)

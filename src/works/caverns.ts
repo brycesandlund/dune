@@ -16,7 +16,7 @@ import { clamp, rand, noiseSeed, smooth } from '../geography.ts'
 import type { Terrain } from '../terrain.ts'
 import { slopeFloor, under, type Burrow, vaultHeight, canyonWidth } from '../landmarks.ts'
 import { foundation } from './space.ts'
-import { crate } from './salvage.ts'
+import { provisions } from './cargo.ts'
 
 const ochre: Paint = [0.456, 0.311, 0.192, 5]
 const caliche: Paint = [0.605, 0.474, 0.328, 5]
@@ -230,6 +230,7 @@ export function precinct(b: Burrow) {
   for (const s of sides) {
     section(null, wing(s))
     solid(38 * s, 3, 12, 61, 27)
+    for (const box of provisions(b.z, s)) boxes.push(box.at(b.level))
     if (!b.vault)
       for (const z of [-2, 15]) {
         section(null, wing(s) + (z === -2 ? 1 : 2))
@@ -422,10 +423,7 @@ export function gallery(b: Burrow) {
           m.place([s * x, 0, z], [0, 0, 0], () => relic(m))
         }
     }
-    m.section(wing(s))
-    for (const z of [-16, -2, 15]) {
-      for (let j = 0; j < 4; j++) crate(m, 27 * s + 0.45 * dice(), 0, z + 1.24 * j, iron, 1.1)
-    }
+    for (const box of provisions(b.z, s)) box.draw(m)
   }
   if (!metal) {
     m.section(wing(-1) + 3)
@@ -450,8 +448,9 @@ export function gallery(b: Burrow) {
       }
     }
   }
-  m.section(wing(1))
   for (const z of [-28, 0, 29]) {
+    // The hanging lights stay with their supports when cargo breaks.
+    m.section(wing(z))
     m.rail(iron, [-42, 25, z], [42, 25, z], 0.076)
     for (let j = -3; j <= 3; j++) {
       const x = j * 8,

@@ -126,9 +126,9 @@ export class Terrain implements Field {
   light!: Uint8Array
   shadows!: Uint8Array
   sites!: Basin[]
-  private nearby!: Basin[]
+  protected nearby!: Basin[]
   private distant?: { sites: Basin[]; rocks: Rock[] }
-  private noise: ReturnType<typeof noiseSeed>
+  protected noise: ReturnType<typeof noiseSeed>
   readonly seed: number
   readonly scour = new Scour()
   constructor(seed = 7109, field?: Field, cx = 0, cz = 0) {
@@ -183,48 +183,8 @@ export class Terrain implements Field {
     }
     this.install({ cx, cz, height, light, shadows: new Uint8Array(LANES * N) })
     const rocks = formations(this.seed, cx, cz, this.sites, this.noise, HALF)
-    for (const rect of strips) {
-      for (let j = rect.bottom; j < rect.top; j++)
-        for (let i = rect.left; i < rect.right; i++)
-          height[j * N + i] = this.sand(cx + i * STEP - HALF, cz + j * STEP - HALF, 4 * (j * N + i))
-      for (const rock of rocks) {
-        this.rock(rect, ...rock)
-        this.bedrock(rect, rock[0], rock[1], rock[2], rock[3])
-      }
-      // Sample the unmodified sand for rubble placement. Sampling a clipped
-      // or partially built neighbour here would make the travel path matter.
-      for (const [x, z, rx, rz] of rocks) {
-        if (Math.abs(x - cx) > HALF + rx * 1.8 + 30 || Math.abs(z - cz) > HALF + rz * 1.8 + 30) continue
-        const dice = rand(cellSeed(this.seed, Math.round(x), Math.round(z)))
-        for (let i = 0; i < 28; i++) {
-          const r = 1.13 + dice() * 0.67,
-            a = dice() * Math.PI * 2
-          const px = x + Math.cos(a) * rx * r,
-            pz = z + Math.sin(a) * rz * r
-          const width = 3 + dice() ** 2 * 12
-          const level = this.sand(px, pz)
-          if (level < 38)
-            this.rock(rect, px, pz, width, width * (0.55 + dice()), level + width * 0.86 + 4)
-        }
-      }
-      if (insideValley(this.cx, this.cz, HALF + 302)) {
-        for (let j = rect.bottom; j < rect.top; j++) {
-          const z = this.cz + j * STEP - HALF
-          if (Math.abs(z - city.z) > wards.side + 144) continue
-          for (let i = rect.left; i < rect.right; i++) {
-            const x = this.cx + i * STEP - HALF,
-              weight = urbanFoundation(x, z)
-            if (!weight) continue
-            const k = j * N + i
-            height[k] = mix(height[k], cityLevel + 0.07 * this.noise(x * 0.094, z * 0.081), weight)
-            light[k * 4 + 3] *= 1 - weight
-            light[k * 4 + 2] = Math.max(light[k * 4 + 2], weight * 255)
-            light[k * 4] *= 1 - weight
-          }
-        }
-      }
-      this.excavate(rect)
-    }
+    const rubble = this.scatter(rocks, this.nearby, cx, cz, HALF)
+    for (const rect of strips) this.paint(rect, rocks, rubble)
     // Clear copied shelter values outside the valid area, where some
     // neighbours no longer exist. A cold build and a shift must agree.
     for (let z = 0; z < N; z++) {
@@ -248,6 +208,57 @@ export class Terrain implements Field {
       }
     }
   }
+  protected scatter(rocks: Rock[], sites: Basin[], cx: number, cz: number, reach: number) {
+    const pieces: Rock[] = []
+    // Sample the unmodified sand for rubble placement. Sampling a clipped
+    // or partially built neighbour here would make the travel path matter.
+    for (const [x, z, rx, rz] of rocks) {
+      if (Math.abs(x - cx) > reach + rx * 1.8 + 30 || Math.abs(z - cz) > reach + rz * 1.8 + 30) continue
+      const dice = rand(cellSeed(this.seed, Math.round(x), Math.round(z)))
+      for (let i = 0; i < 28; i++) {
+        const r = 1.13 + dice() * 0.67,
+          a = dice() * Math.PI * 2
+        const px = x + Math.cos(a) * rx * r,
+          pz = z + Math.sin(a) * rz * r
+        const width = 3 + dice() ** 2 * 12
+        const level = this.sand(px, pz, undefined, sites)
+        if (level < 38) pieces.push([px, pz, width, width * (0.55 + dice()), level + width * 0.86 + 4])
+      }
+    }
+
+    return pieces
+  }
+  // Also used by the server to evaluate isolated collision samples with
+  // the same ordering, masks, typed-array rounding and excavation as the GPU window.
+  protected paint(rect: Rect, rocks: Rock[], rubble: Rock[]) {
+    const { cx, cz, height, light } = this
+    for (let j = rect.bottom; j < rect.top; j++)
+      for (let i = rect.left; i < rect.right; i++)
+        height[j * N + i] = this.sand(cx + i * STEP - HALF, cz + j * STEP - HALF, 4 * (j * N + i))
+    for (const rock of rocks) {
+      this.rock(rect, ...rock)
+      this.bedrock(rect, rock[0], rock[1], rock[2], rock[3])
+    }
+    for (const piece of rubble) this.rock(rect, ...piece)
+    if (insideValley(this.cx, this.cz, HALF + 302)) {
+      for (let j = rect.bottom; j < rect.top; j++) {
+        const z = this.cz + j * STEP - HALF
+        if (Math.abs(z - city.z) > wards.side + 144) continue
+        for (let i = rect.left; i < rect.right; i++) {
+          const x = this.cx + i * STEP - HALF,
+            weight = urbanFoundation(x, z)
+          if (!weight) continue
+          const k = j * N + i
+          height[k] = mix(height[k], cityLevel + 0.07 * this.noise(x * 0.094, z * 0.081), weight)
+          light[k * 4 + 3] *= 1 - weight
+          light[k * 4 + 2] = Math.max(light[k * 4 + 2], weight * 255)
+          light[k * 4] *= 1 - weight
+        }
+      }
+    }
+    this.excavate(rect)
+  }
+
   sand(x: number, z: number, pixel?: number, sites = this.nearby) {
     const flat = flatAt(sites, this.noise, x, z)
     if (pixel === undefined && flat?.weight === 1) return floorHeight(this.noise, x, z, flat.site)

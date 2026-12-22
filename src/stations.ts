@@ -299,11 +299,26 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
   const active = new Map<string, Mesh>()
   let flags: Site[] = []
   let last = ''
-  function refresh(x: number, z: number, found: string[], gear: Equipment, scoped = false) {
+  function refresh(
+    x: number,
+    z: number,
+    found: string[],
+    gear: Equipment,
+    scoped = false,
+    unavailable?: Set<string>,
+  ) {
     const a = Math.round(x / 440),
       b = Math.round(z / 440)
     const reach = scoped ? 2 : 1
-    const signature = [a, b, found.length, terrain.cx, terrain.cz, reach].join('/')
+    const signature = [
+      a,
+      b,
+      found.length,
+      terrain.cx,
+      terrain.cz,
+      reach,
+      unavailable ? [...unavailable].join(';') : null,
+    ].join('/')
     if (signature === last) return
     last = signature
     flags = []
@@ -312,7 +327,11 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
       for (let j = b - reach; j <= b + reach; j++) {
         for (const site of !i && !j ? ridge : district(terrain.seed, i, j)) {
           const { id, item } = site
-          const spent = item ? gear[item] : found.includes(id)
+          const spent = unavailable
+            ? unavailable.has(id) || !!(item && gear[item])
+            : item
+              ? gear[item]
+              : found.includes(id)
           if (!spent) flags.push(site)
           keep.add(id)
           const old = active.get(id)
@@ -335,13 +354,7 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
     for (const mesh of active.values()) {
       const p = mesh.position
       mesh.setEnabled(
-        works.fixture(
-          'p' + Math.round(p.x) + ',' + Math.round(p.z),
-          p,
-          0.48,
-          0.39,
-          mesh.metadata.spent ? 0.96 : 2.52,
-        ),
+        works.fixture('p' + Math.round(p.x) + ',' + Math.round(p.z), p, 0.452, 0.312, 2.69, 0, -0.162),
       )
     }
   }
@@ -352,10 +365,6 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
       const dx = player.x - pos.x,
         dz = player.z - pos.z
       const distance = Math.hypot(dx, dz)
-      if (distance < 0.72) {
-        player.x = pos.x + 0.72 * (distance ? dx / distance : 1)
-        player.z = pos.z + 0.72 * (distance ? dz / distance : 0)
-      }
       if (!mesh.metadata.spent && Math.hypot(distance, player.y - pos.y) < 2.6)
         return mesh.metadata.site as Site
     }

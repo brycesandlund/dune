@@ -54,6 +54,40 @@ export function foundation(level: number) {
   return { solid, boxes, section }
 }
 
+// A save can put a player inside a former decoration, or a sliding
+// contact can push them back into its neighbour. Find the nearest clear
+// side of the entire connected row, leaving real gaps between rows open.
+function escapeRow(x: number, z: number, y: number, radius: number, boxes: Block[]) {
+  let left = x,
+    right = x,
+    back = z,
+    front = z
+  let changed
+  do {
+    changed = false
+    for (const q of boxes) {
+      if (y + 1.8 < q.low || y > q.high) continue
+      const x0 = q.x - q.a - radius,
+        x1 = q.x + q.a + radius
+      const z0 = q.z - q.b - radius,
+        z1 = q.z + q.b + radius
+      if (z0 < z && z < z1 && x0 < right && x1 > left && (x0 < left || x1 > right)) {
+        left = Math.min(left, x0)
+        right = Math.max(right, x1)
+        changed = true
+      }
+      if (x0 < x && x < x1 && z0 < front && z1 > back && (z0 < back || z1 > front)) {
+        back = Math.min(back, z0)
+        front = Math.max(front, z1)
+        changed = true
+      }
+    }
+  } while (changed)
+  const outX = x - left < right - x ? left : right
+  const outZ = z - back < front - z ? back : front
+  return Math.abs(outX - x) < Math.abs(outZ - z) ? { x: outX, z } : { x, z: outZ }
+}
+
 export function resolve(p: Direction, { site, boxes, reach }: Structure, radius = 0.38) {
   const a = p.x - site.x,
     b = p.z - site.z
@@ -67,12 +101,27 @@ export function resolve(p: Direction, { site, boxes, reach }: Structure, radius 
       dz = z - box.z
     const overlapX = box.a + radius - Math.abs(dx),
       overlapZ = box.b + radius - Math.abs(dz)
-    if (overlapX <= 0 || overlapZ <= 0) continue
+    if (overlapX <= 1e-8 || overlapZ <= 1e-8) continue
     if (overlapX < overlapZ) x += Math.sign(dx || 1) * overlapX
     else z += Math.sign(dz || 1) * overlapZ
     hit = true
   }
-  if (hit) Object.assign(p, atBasin(site, x, z))
+  if (hit) {
+    if (
+      boxes.some(
+        (q) =>
+          p.y + 1.8 >= q.low &&
+          p.y <= q.high &&
+          Math.abs(x - q.x) < q.a + radius - 1e-8 &&
+          Math.abs(z - q.z) < q.b + radius - 1e-8,
+      )
+    ) {
+      const out = escapeRow(x, z, p.y, radius, boxes)
+      x = out.x
+      z = out.z
+    }
+    Object.assign(p, atBasin(site, x, z))
+  }
   return hit
 }
 export function obstruction(

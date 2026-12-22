@@ -18,6 +18,7 @@ import {
   type V,
 } from './model.ts'
 import { traps } from './yards.ts'
+import { crate, spill } from './cargo.ts'
 
 const oxide: Paint = [0.33, 0.191, 0.113, 1]
 const chalk: Paint = [0.602, 0.49, 0.352, 1]
@@ -48,16 +49,6 @@ function truss(m: Model, length: number) {
       m.box(oxide, x, 4.15, 0, 0.27, 0.16, 5.34)
     }
     m.rail(s === 1 ? oxide : iron, [0, 2.1, s], [length, 2.1, s], 1.01, 12)
-  }
-}
-export function crate(m: Model, x: number, y: number, z: number, c = iron, scale = 1) {
-  const k = scale
-  m.box(c, x, y + 0.46 * k, z, 1.37 * k, 0.87 * k, 0.89 * k, 0.09 * k)
-  m.box(shade(c, 1.44), x, y + 0.889 * k, z, 1.4 * k, 0.112 * k, 0.96 * k, 0.046 * k)
-  for (const s of sides) {
-    m.box(rubber, x + 0.478 * s * k, y + 0.49 * k, z, 0.093 * k, 1.025 * k, 0.95 * k, 0.04 * k)
-    m.box(steel, x, y + 0.697 * k, z + s * 0.465 * k, 0.33 * k, 0.104 * k, 0.044 * k)
-    m.box(hazard, x, y + 0.347 * k, z + s * 0.448 * k, 0.46 * k, 0.183 * k, 0.021 * k)
   }
 }
 function scrubber(m: Model, x: number, y: number, z: number, r: number, h: number, cap: boolean) {
@@ -343,14 +334,14 @@ function stores(m: Model) {
     m.post(hazard, x + w * 0.36, h + 5.7, z, 0.121, 0.67, 6)
   }
   line(m, [21.75, 12, -37], [51, 11, -28], 4)
-  const dice = rand(514)
-  for (let i = 0; i < 31; i++) {
-    const x = dice() * 49 + 2
-    const z = dice() * 9 - 32
-    m.place([x, -0.12, z], [dice() * 0.65, dice() * tau, dice() * 0.48], () => {
-      if (i % 5 === 0) crate(m, 0, 0, 0, i % 2 ? rust : steel)
-      else m.box(i % 3 ? iron : oxide, 0, 0, 0, dice() * 4 + 0.6, 0.51, 1.42)
-    })
+  for (const [i, item] of spill.entries()) {
+    if (item.cargo) {
+      item.cargo.draw(m)
+      m.section(2)
+    } else
+      m.place(item.offset, item.rotation, () => {
+        m.box(i % 3 ? iron : oxide, 0, 0, 0, item.width, 0.51, 1.42)
+      })
   }
 }
 

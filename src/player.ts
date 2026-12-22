@@ -34,11 +34,13 @@ export class Player {
   exposure = 1
   free = false
   mounted = false
-  private vy = 0
+  vy = 0
   airborne = false
   readonly footing = new Footing(true)
   readonly ground: Terrain
-  constructor(ground: Terrain) {
+  private readonly collide?: (p: Player) => void
+  constructor(ground: Terrain, collide?: (p: Player) => void) {
+    this.collide = collide
     this.ground = ground
     this.y = ground.sample(this.x, this.z)
   }
@@ -146,11 +148,24 @@ export class Player {
     }
     const oldX = this.x,
       oldZ = this.z
-    const x = this.x + dx,
-      z = this.z + dz
-    const length = Math.hypot(x - this.x, z - this.z)
-    this.x = x
-    this.z = z
+    this.x += dx
+    this.z += dz
+    let length = Math.hypot(dx, dz)
+    if (!this.free && this.collide) {
+      // Solve contact before sampling the floor or advancing the stride.
+      // Keep sliding speed but never turn a push out of a solid into a step.
+      this.collide(this)
+      const nx = this.x - oldX - dx,
+        nz = this.z - oldZ - dz
+      const normal = nx * nx + nz * nz
+      if (normal > 1e-14) {
+        const into = Math.min(0, (this.vx * nx + this.vz * nz) / normal)
+        this.vx -= into * nx
+        this.vz -= into * nz
+        length = Math.min(length, Math.hypot(this.x - oldX, this.z - oldZ))
+      }
+    }
+    const { x, z } = this
     const bed = g.sample(x, z)
     const h = bed + this.footing.height
     this.stance = mix(this.stance, crouch && !this.free ? 1.02 : shuffle ? 1.47 : 1.7, smooth)

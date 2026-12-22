@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#211a17" />
-    <title>First-person desert</title>
+    <title>Sirocco · The Great Erg</title>
     <link rel="icon" href="/sigil.svg" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
@@ -187,13 +187,25 @@
       <button id="more" aria-label="Increase" hidden>+</button>
       <button id="plant" hidden>Plant</button>
     </div>
-    <div id="saveAlert" hidden role="alert">
-      Couldn’t save this run. Reconnect or reload to check the latest save.
-    </div>
+    <aside id="nearby" hidden>
+      <div id="voices" role="log" aria-label="Nearby voices"></div>
+      <form id="speak" hidden>
+        <input
+          maxlength="320"
+          aria-label="Say something to nearby players"
+          placeholder="Say something nearby…"
+          autocomplete="off"
+        />
+        <button aria-label="Send">
+          <svg viewBox="0 0 24 24"><path d="M4 12h15m-7-7 7 7-7 7" /></svg>
+        </button>
+      </form>
+    </aside>
+    <div id="saveAlert" hidden role="alert"></div>
     <div id="menu" hidden>
       <div id="location">
         <img width="50" height="50" src="/sigil.svg" alt="" />
-        <span id="coordinates" hidden></span>
+        <div><span id="identity" hidden></span><span id="coordinates" hidden></span></div>
       </div>
       <div class="tools">
         <button id="audio" class="icon" title="Mute sound" aria-label="Mute sound">
@@ -211,6 +223,28 @@
         </button>
       </div>
       <main>
+        <section id="presence" hidden>
+          <div id="casualty" hidden>
+            <h2>Awaiting revival</h2>
+            <p><span id="downCause"></span> · <time></time> left</p>
+            <p>
+              A nearby traveller can press E to revive you.<br />Leave the world to pause the timer. When
+              it runs out, this life ends.
+            </p>
+          </div>
+          <div class="worldActions">
+            <button class="secondary" id="share">
+              <svg viewBox="0 0 24 24">
+                <path d="m10 7 3-3a5 5 0 0 1 7 7l-3 3m-3 3-3 3a5 5 0 0 1-7-7l3-3m1 6 8-8" />
+              </svg>
+              <span>Copy invite</span>
+            </button>
+            <button class="secondary" id="speakMenu">Nearby chat · Y</button>
+            <button class="secondary" id="leave">
+              <svg viewBox="0 0 24 24"><path d="M10 3H4v18h6m-1-9h13m-6-6 6 6-6 6" /></svg>Leave world
+            </button>
+          </div>
+        </section>
         <div id="paused" class="mono" hidden>Paused</div>
         <div class="debug" id="visitBar" hidden>
           <button id="visit" aria-haspopup="dialog" aria-controls="visitList">
@@ -268,7 +302,7 @@
           <svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5" /></svg>
         </button>
       </div>
-      <p>Choose a starting view. Each visit opens a fresh test world and leaves your saved run alone.</p>
+      <p>Choose a starting view. Each visit opens a fresh, unsaved test world.</p>
       <div id="visitListGrid"></div>
       <div id="visitOptions">
         <label
@@ -279,9 +313,7 @@
             <option value="1">Equipment and skills</option>
           </select></label
         >
-        <button class="link" id="leaveTest">
-          Return to saved run <span aria-hidden="true">→</span>
-        </button>
+        <button class="link" id="leaveTest">Return to worlds <span aria-hidden="true">→</span></button>
       </div>
     </dialog>
     <dialog id="panel">
@@ -366,10 +398,12 @@
           <dd>Space</dd>
           <dt>Crouch</dt>
           <dd>C</dd>
-          <dt>Recover / talk / use</dt>
+          <dt>Recover / revive / use</dt>
           <dd>E</dd>
           <dt>Equipment / field notes</dt>
           <dd>Tab</dd>
+          <dt class="shared">Speak nearby (45 m)</dt>
+          <dd class="shared">Y</dd>
           <dt>Talk / Voice command</dt>
           <dd>Enter</dd>
           <dt>Sandwalk after training</dt>
@@ -416,12 +450,12 @@
           <dd>P</dd>
           <dt>Toggle sound</dt>
           <dd>M</dd>
-          <dt>Pause</dt>
+          <dt>Menu</dt>
           <dd>Esc</dd>
         </dl>
         <p>
-          Travel in shade or by moonlight to conserve water. An empty silhouette ends your run. Orange
-          flags mark water and a thermometer. Look for double stripes on the other flags to find a
+          Travel in shade or by moonlight to conserve water. An empty silhouette leaves you downed.
+          Orange flags mark water and a thermometer. Look for double stripes on the other flags to find a
           chronometer (gold), paracompass (teal), hydration monitor (blue), scope (white) or thumper
           (red). Face where you want the worm to go and scroll to choose its size. For a harvester,
           choose Ø 60 m or larger and aim ahead of its tracks. Plant, then move sideways to clear the
@@ -460,9 +494,119 @@
         <button id="applyHud" class="enter">Apply</button>
       </div>
     </dialog>
-    <button class="icon" hidden id="touchPause" aria-label="Pause">II</button>
+    <button class="icon" hidden id="touchPause" aria-label="Menu">II</button>
     <div id="hint" role="status"></div>
     <div id="stats" class="mono" hidden></div>
+    <section id="lobby" aria-label="World selection" hidden>
+      <header>
+        <div class="ergTitle"><img width="48" height="48" src="/sigil.svg" alt="" />The Great Erg</div>
+        <button class="secondary" id="recovery" aria-haspopup="dialog" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M12 4a5.5 5.5 0 0 0-5.1 7.6L2 16.5V21h4v-2.5h3V16h2.5l1.2-1.2A5.5 5.5 0 1 0 12 4Z"
+              transform="translate(2 -1)"
+            />
+            <circle cx="16" cy="7" r="1" />
+          </svg>
+          Recovery key
+        </button>
+      </header>
+      <form id="joinWorld">
+        <h1>Sirocco</h1>
+        <p>Share a seed to meet in the same desert.</p>
+        <div class="seedLabel">
+          <label class="mono" for="worldSeed">World seed</label>
+          <button id="recent" type="button" aria-haspopup="dialog" hidden>
+            Your worlds <svg viewBox="0 0 16 16"><path d="m3 6 5 5 5-5" /></svg>
+          </button>
+        </div>
+        <div class="seedRow">
+          <input
+            type="text"
+            id="worldSeed"
+            inputmode="numeric"
+            autocomplete="off"
+            maxlength="10"
+            required
+            pattern="[0-9]{1,10}"
+            aria-describedby="joinStatus"
+          />
+          <button type="button" id="reroll" title="Random seed" aria-label="Random seed">
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M2 6h3c6 0 8 12 14 12h3m-4-4 4 4-4 4M2 18h3c2 0 3.6-1.6 5-3.5M14 9c1.7-2.2 3-3 5-3h3m-4-4 4 4-4 4"
+              />
+            </svg>
+          </button>
+          <button
+            type="button"
+            id="copySeed"
+            title="Copy invitation link"
+            aria-label="Copy invitation link"
+          >
+            <svg viewBox="0 0 24 24">
+              <path
+                d="m10 7 3-3a5 5 0 0 1 7 7l-3 3m-3 3-3 3a5 5 0 0 1-7-7l3-3"
+                transform="translate(0 0)"
+              />
+              <path d="m8 16 8-8" />
+            </svg>
+          </button>
+        </div>
+        <fieldset id="chooseTraveller">
+          <legend class="mono">Traveller</legend>
+          <label><input type="radio" name="traveller" value="man" checked /><span>Man</span></label>
+          <label><input type="radio" name="traveller" value="woman" /><span>Woman</span></label>
+        </fieldset>
+        <div id="returning" hidden>
+          <span class="mono">Traveller</span><strong></strong><small></small>
+        </div>
+        <button class="enter" id="join" disabled>
+          <span>Join world</span><svg viewBox="0 0 32 16"><path d="M0 8h30m-7-7 7 7-7 7" /></svg>
+        </button>
+        <div role="status" id="joinStatus"></div>
+      </form>
+      <footer class="mono">
+        <a href="?stream" id="testVisit"
+          ><svg viewBox="0 0 24 24"><path d="M1 12h5l3-9 5 18 3-9h6" /></svg>Diagnostics</a
+        >
+        <span>1–16 players</span>
+      </footer>
+      <dialog id="worlds" aria-labelledby="worldsTitle">
+        <div class="bar">
+          <h2 id="worldsTitle">Your worlds</h2>
+          <button aria-label="Close" class="icon">×</button>
+        </div>
+        <div id="worldChoices"></div>
+      </dialog>
+      <dialog id="backup" aria-labelledby="backupTitle">
+        <div class="bar">
+          <h2 id="backupTitle">Recovery key</h2>
+          <button aria-label="Close" class="icon">×</button>
+        </div>
+        <p>
+          This browser remembers your travellers. Save a private key to continue on another device.
+          Anyone with it can play as you.
+        </p>
+        <button id="generateKey">Create recovery key</button>
+        <small>Creating a key invalidates the previous one.</small>
+        <div id="secret" hidden><code></code><button>Copy key</button></div>
+        <form id="recover">
+          <label for="privateKey" class="mono">Use a saved key</label>
+          <input
+            id="privateKey"
+            type="password"
+            autocomplete="off"
+            maxlength="80"
+            required
+            placeholder="Enter recovery key"
+          />
+          <small>This switches travellers on this browser. Save your current key first.</small>
+          <button class="enter">Restore travellers</button>
+        </form>
+        <div role="status" id="keyStatus"></div>
+      </dialog>
+    </section>
     <div id="boot">
       <img width="70" src="/sigil.svg" alt="" /><span class="mono">Forming dunes</span>
     </div>

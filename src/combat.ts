@@ -31,6 +31,12 @@ export interface Battlefield {
   people: Map<string, Person>
   hulls: Hull[]
   hit?: HitStructure
+  // A room shares damage to machines and the fate of guards. A traveller
+  // hit is resolved by their own shield and recovery state.
+  history?: Journey
+  hullHealth?: Map<string, number>
+  harm?: (person: Person, amount: number, melee: boolean) => boolean
+  guarding?: (person: Person) => boolean
 }
 export interface Walker extends Point {
   yaw: number
@@ -40,7 +46,7 @@ export interface Walker extends Point {
 }
 export type Effect = Weapon | 'shield' | 'blast' | 'impact' | 'order' | 'crash' | 'atomic' | 'collapse'
 export type Deflection =
-  { hull: string; contact?: ShieldContact; pierced: boolean } | { direction: Point }
+  { hull: string; contact?: ShieldContact; pierced: boolean } | { direction: Point; holder?: string }
 
 export interface Flash {
   kind: Effect
@@ -128,7 +134,7 @@ export function traceShot(world: Battlefield, p: Point, v: Point, max: number, e
       [0.602, 0.229],
       [0.244, 0.224],
     ]) {
-      const t = hit(p, v, who.footing.down ? who.target(h) : up(who, h * scale), r * scale + edge)
+      const t = hit(p, v, who.target(h), r * scale + edge)
       if (t >= range) continue
       range = t
       head = h > 1.54
@@ -179,6 +185,7 @@ export class Battle {
     sound: (fx: Flash) => void,
   ) {
     this.world = world
+    if (world.hullHealth) this.damage = world.hullHealth
     this.j = j
     this.save = save
     this.tell = tell
@@ -209,15 +216,16 @@ export class Battle {
     this.recovery = 4
     if (this.injury >= 1) this.j.defeat = 'combat'
   }
-  private hurt(who: Person, amount: number) {
+  private hurt(who: Person, amount: number, melee = false) {
     if (who.hp <= 0 || who.local) return
     this.hitMarker = 0.21
+    if (this.world.harm?.(who, amount, melee)) return
     who.hp -= amount
     who.hurt = 0.43
     who.alert = 2
     who.order = undefined
     who.stunned = 0.23
-    if (who.hp <= 0 && award(this.j, recordFall(who.post.id, who))) {
+    if (who.hp <= 0 && award(this.world.history ?? this.j, recordFall(who.post.id, who))) {
       this.hitMarker = 0.46
       this.save()
     }
@@ -256,7 +264,7 @@ export class Battle {
   }
   private strikeHull(hull: Hull, weapon: Weapon, at: Point, contact?: ShieldContact) {
     const key = 'wreck/' + hull.id
-    if (this.j.marks.some((k) => k.startsWith(key + '@'))) return
+    if ((this.world.history ?? this.j).marks.some((k) => k.startsWith(key + '@'))) return
     if (hull.shield) {
       this.flash('shield', at, at, 0.91, false, {
         hull: hull.id,
@@ -276,7 +284,7 @@ export class Battle {
     const remaining = (this.damage.get(key) ?? hull.strength) - force
     this.hitMarker = 0.22
     if (remaining <= 0) {
-      award(this.j, key + '@' + hull.time.toFixed(3))
+      award(this.world.history ?? this.j, key + '@' + hull.time.toFixed(3))
       this.flash('crash', at, at, 4.75)
       this.structural(at, 'crash')
       this.tell(hull.title + ' disabled', 2300)
@@ -332,7 +340,8 @@ export class Battle {
       sweep,
     )
     this.flash(gun, eye, shot.point, 0.23, true)
-    if (shot.person) this.hurt(shot.person, w.power * (trained ? 1.85 : 1) * (this.stab ? 1.23 : 1))
+    if (shot.person)
+      this.hurt(shot.person, w.power * (trained ? 1.85 : 1) * (this.stab ? 1.23 : 1), true)
   }
   // Sweep the live beam over the scene. Each target absorbs at most one
   // pulse, regardless of frame rate or time spent over a shield.
@@ -447,8 +456,9 @@ export class Battle {
     if (dt > 0 && this.burn) this.cut(p)
     this.advanceRockets(dt, p)
     for (const who of this.world.people.values()) {
-      if (who.local || who.hp <= 0 || who.duty) continue
-      const at = fallen(this.j.marks, who.post.id)
+      if (who.local || who.hp <= 0 || who.duty || (this.world.guarding && !this.world.guarding(who)))
+        continue
+      const at = fallen((this.world.history ?? this.j).marks, who.post.id)
       if (at) {
         Object.assign(who, at)
         who.y = this.world.sample(who.x, who.z) - 0.031

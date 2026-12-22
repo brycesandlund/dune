@@ -65,11 +65,11 @@ export function hitsAircraft(j: Journey, k: Target, radius = scarRadius) {
 }
 // Store damage at the instant of release. Flying into the ruins later
 // must not destroy an aircraft that was elsewhere during the strike.
-export function releaseReserve(j: Journey, k: Target, time = 0) {
-  if (released(j) || j.flight?.piloted || !isTarget(k)) return false
+export function releaseReserve(j: Journey, k: Target, time = 0, remotePilot = false) {
+  if (released(j) || (!remotePilot && j.flight?.piloted) || !isTarget(k)) return false
   award(j, 'strike/' + k)
   j.releasedAt = time
-  if (hitsAircraft(j, k)) award(j, 'wreck/scout')
+  if (!j.flight?.piloted && hitsAircraft(j, k)) award(j, 'wreck/scout')
   return true
 }
 export const well = (b: (typeof burrows)[number]) => under(b, 0, 27)

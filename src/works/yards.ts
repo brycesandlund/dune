@@ -1,5 +1,6 @@
 import { type Basin } from '../geography.ts'
 import { foundation } from './space.ts'
+import { spill } from './cargo.ts'
 import { atBasin } from './operation.ts'
 
 export const traps = [
@@ -26,6 +27,7 @@ export function industrialFloor(level: number, kind: Basin['yard']) {
     solid(16, -37, 16, 10, 6)
     section(null, 2)
     solid(47, -28, 11, 8, 4)
+    for (const item of spill) if (item.cargo) boxes.push(item.cargo.at(level))
     if (kind === 'traps') {
       for (const [n, { x, z, scale: s }] of traps.entries()) {
         section(null, n + 3)

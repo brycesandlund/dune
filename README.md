@@ -1,17 +1,28 @@
 # Sirocco • The Great Erg
 
-A first-person desert survival prototype for desktop browsers. Water is the sole survival resource. A day is one hour of active play with the sun above the horizon for 30 minutes. New runs start six minutes before sunset. Esc, losing focus and closing the game stop the clock.
+A first-person desert survival game for 1–16 players per seed. Play alone or meet friends on the same server. A new world starts about six real minutes before sunset. A day takes an hour of world time, split evenly between daylight and night. Water is the sole survival resource.
 
 ## Play locally
 
-Use Node 22.21 or newer. From the repository root run
+Use Node 24 with npm. In the repository root run
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite. Choose **Enter desert** to start the soundscape and capture the mouse. If mouse capture is unavailable, drag or use the arrow keys.
+Open the URL printed by Vite. Enter a world seed or roll one, choose **Man** or **Woman** and select **Join world**. Each new traveller gets a name and clothes. Choose **Enter desert** for sound and mouse capture. You can also drag or use the arrow keys.
+
+### Meet in a world
+
+- Use the same server and seed, for example [seed 7109](http://localhost:5173/?seed=7109). The first arrival creates the world. Everyone after that joins it as it is. The seed is a public address. Anyone who knows or guesses it can join and fight.
+- Choose **Copy invite** or share the seed. On one Mac, open the invite in a separate browser profile or private window to play a second character. Tabs sharing cookies control the same traveller. A deliberate new join takes over from the old tab.
+- New lives start scattered around the same survey flag. Look for the orange flag, use **Y** within 45 m or compare **X** and **Z** in the Esc menu. There are no player labels, join announcements or player markers on the map.
+- **Esc and Tab leave the world running.** Combat, thirst and the revival clock continue in menus. Choose **Leave world** to disconnect. Your body stays vulnerable and reserves its slot for 30 seconds. When the last body leaves, the server saves and freezes that world.
+- If downed, share the seed and your location. A friend can stand within 3 m with a clear line of sight and press **E**. You have **30 minutes of your own connected real time**. The countdown pauses on disconnect, including during the 30-second grace period. After grace you need to return for a friend to reach you. Expiry ends that life and clears personal progress. The same world remains.
+- The browser remembers each life on that host. Use **Recovery key** in the lobby to save a private code before clearing cookies, changing hosts or moving devices. A new key replaces the previous key. Recovery switches that browser to the recovered set of travellers on the same server. Keep the code separate from invitations.
+
+### Controls
 
 | Input | Action |
 | --- | --- |
@@ -21,8 +32,9 @@ Open the local URL printed by Vite. Choose **Enter desert** to start the soundsc
 | Space | Jump or get up after a fall. Let the impact finish, then press once |
 | C | Crouch or brace against a passing worm |
 | Hold X after training | Sandwalk with an irregular stride and pauses. C takes priority |
-| Esc | Pause and release the mouse |
-| E | Talk, recover supplies, get into the parked ornithopter or use a nearby device |
+| Esc | Release the mouse and open the menu. Only diagnostics pause |
+| Y | Speak to nearby travellers. Enter sends and Esc cancels |
+| E | Revive a nearby traveller, talk, recover supplies, get into the parked ornithopter or use a nearby device |
 | Tab | Open field notes to check bearings or change gear. Click an item, or use the arrow keys and Enter |
 | Enter | Speak to someone in front of you. Once trained, type `V: Drop your weapon` to compel a guard. With ancestral memory you can also ask a question when alone |
 | H | Switch a recovered personal shield on or off |
@@ -45,7 +57,7 @@ Open the local URL printed by Vite. Choose **Enter desert** to start the soundsc
 
 Settings shows the internal render dimensions directly under the resolution label. Auto starts at the window’s backing resolution and adapts to performance. Native tracks the window without frame-based scaling. At 16:9 the 4K, 5K, 6K and 8K presets render 3840 × 2160, 5120 × 2880, 6144 × 3456 and 7680 × 4320. All modes preserve the view and respect the device texture limit and a total pixel budget equivalent to 8K. A larger render than the window is downsampled for display. Open `/?res=4320` to preview 8K without changing the saved resolution.
 
-Enable the performance overlay to read the actual internal size and frame timing. The idle menu limits frames to save power when the overlay is off. Latitude and longitude are shown only in the pause menu.
+Enable the performance overlay to read the actual internal size and frame timing. The idle menu limits frames to save power when the overlay is off. The menu shows your coordinates. Gameplay keeps them off the HUD.
 
 ## Crossing worm territory
 
@@ -58,7 +70,7 @@ Watch for a plume of sand rising above distant ridges. Smaller worms start about
 
 The sand carries everyone on it as a worm passes. A steep, fast-moving crest or a collapsing rim can knock you and nearby people onto your hands and knees. Crouching **before** the wave hits can keep you upright near its edge. You can still look around while you’re down. When the prompt appears, press **Space** or **E**, or tap **Get up**. Nearby people stand up on their own. The knockdown itself costs no health. Bedrock stays firm.
 
-Camera shake starts only within 42 m of the rim, so use the sand and sound as your warning. Jumping cannot clear a mouth. A hit ends the run even with full water. A near miss can still leave another worm on your trail.
+Camera shake starts only within 42 m of the rim, so use the sand and sound as your warning. Jumping cannot clear a mouth. A direct hit downs you even with full water. A near miss can still leave another worm on your trail.
 
 Worms range from 18 to 450 m across. Before terrain checks, 41% of natural rolls exceed 92 m and 3% exceed 150 m. The largest need a long stretch of open sand to spawn. A new approach in open desert takes roughly 25–104 seconds of active play. The biggest worms take about 65–104 seconds. They cover the same long sightlines at a faster cruise. Movement and terrain change the actual time to contact.
 
@@ -72,7 +84,7 @@ A rolling wall of dust roughly 720 m tall and 1.32 km deep sweeps across the wor
 
 ## Survival and saving
 
-New runs start with two-thirds water. Look for the orange flag ahead on the ridge to add the first ration. Existing saves keep their water level. The silhouette at the bottom left drains from the head down. Travel in shade or at night and avoid unnecessary sprinting and jumping. Air temperature peaks after noon and cools until just before sunrise. Direct exposure is sampled from the moving terrain shadow field. Dehydration changes breathing, adds a heartbeat and darkens peripheral vision. The last 15% also reduces sprint speed. Emptying the reserve ends the run.
+New travellers start with two-thirds water. Look for the orange flag ahead on the ridge to add the first ration. Existing saves keep their water level. The silhouette at the bottom left drains from the head down. Travel in shade or at night and avoid unnecessary sprinting and jumping. Air temperature peaks after noon and cools until just before sunrise. The host checks exposure against terrain and structural shade. Dehydration changes breathing, adds a heartbeat and darkens peripheral vision. The last 15% also reduces sprint speed. Emptying the reserve leaves you downed.
 
 The open desert cools to −5°C (23°F) at 05:00. Afternoon highs vary from 56°C to 60°C (133–140°F) at 14:00. Each day's high is determined by the saved calendar and elapsed days, so resuming a run keeps the same weather. For a peak heat test, open [14:00 on calendar day zero](http://localhost:5173/?stream&hour=14&calendar=0).
 
@@ -80,9 +92,9 @@ The 140°F cap follows the film reference. Herbert’s *Dune*, Appendix I, gives
 
 With a full reservoir at steady walking speed on open ground from sunrise on day zero, expect roughly 13 real minutes in travel clothes and 25½ in a stillsuit. Crossing a whole night on foot costs about 91% of a reservoir in travel clothes and 30% in a suit. At sustained 60°C and full exposure the unsuited rates work out to about eight minutes of walking or three minutes sprinting. Actual travel varies with changing light, terrain, heat and fatigue.
 
-Orange flags mark survey posts. Each post gives up to 24 percentage points of water once per run. The first also grants a thermometer. Once acquired, it shows air temperature above the water gauge. Fahrenheit is the default. Use **Settings → Temperature** for Celsius. Depleted posts stay in place with the beacon off and flag removed.
+Orange flags mark survey posts. Each stocked post gives up to 24 percentage points of water. A pickup depletes it for everybody for five minutes of world time. The first also grants a thermometer. Once acquired, it shows air temperature above the water gauge. Fahrenheit is the default. Use **Settings → Temperature** for Celsius. Depleted posts stay in place with the beacon off and flag removed.
 
-Look for double-striped flags roughly 55–86 m around the first orange post. Turn back toward the starting slopes for the two active tools. Locations vary by run, and you can collect them in any order. Other districts offer a second chance to find missing gear. Walk up and press **E** or tap the prompt. Once you recover a deathstill siphon you can also reclaim 18.3 percentage points from each fallen sentinel.
+Look for double-striped flags roughly 55–86 m around the first orange post. Turn back toward the starting slopes for the two active tools. Locations vary by seed, and you can collect them in any order. Other districts offer a second chance to find missing gear. Walk up and press **E** or tap the prompt. Once you recover a deathstill siphon you can also reclaim 18.3 percentage points from each fallen sentinel.
 
 | Flag | Instrument | Function |
 | --- | --- | --- |
@@ -98,28 +110,41 @@ To hit a harvester, face a grounded crawler within 450 m and choose **Ø 60 m or
 
 Movement still attracts worms while the harvester works. During a full cut, the machine drowns out footsteps up to 640 m away. An approaching worm can switch to that signal until it commits to a strike. Worms called by a thumper keep their course. When cutting stops, your footsteps can draw attention again.
 
-Scroll up to zoom in or down to zoom out. A distance scale appears briefly while zooming. On foot, you reveal roughly 50 m around your route, including travel before you find the paracompass. Free flight does not reveal terrain. Starting a new run clears all instruments and exploration.
+Scroll up to zoom in or down to zoom out. A distance scale appears briefly while zooming. On foot, you reveal roughly 50 m around your route, including travel before you find the paracompass. Free flight does not reveal terrain. Each life has its own instruments and explored terrain.
 
-The normal URL uses a same-origin anonymous session. Both Vite dev and preview mount `/api/run` and store the latest run in SQLite at `~/.sirocco-runs.sqlite` by default. Set `ERG_DB` to override the path. The HttpOnly cookie identifies the session. Restoring a copy of the cookie retrieves the latest state, including death. Losing the cookie loses access. The client checkpoints every five active seconds, on pickup, on pause, when a pursuit starts, locks onto a target or ends, and immediately on a fatal strike. A crash or lost connection can lose unsaved progress. Use one tab per run. Position, view, water, world seed, local time, lunar date, used posts, instruments, explored terrain, accumulated vibration and the position and course of every pursuing worm persist. Older single-worm saves resume without the old cooldown. Equipment, training, aircraft position, permanent losses, reserve use and the outcome of a lethal encounter also persist. Motion, temporary combat injuries, conversations and footprints reset on reload.
+## Hosting and persistence
 
-The server rejects stale checkpoints, unauthorized water increases and writes to retired runs. The browser simulates movement, fighting and survival. These checks would need more work for competitive multiplayer. Hosting the static files alone only supports unsaved test worlds. A deployment needs the same-origin API and persistent storage.
+Vite dev, Vite preview and the standalone server use the same multiplayer host. For a built server, stop the development server and run
+
+```sh
+npm run build
+npm start
+```
+
+The default standalone address is `127.0.0.1:5173`. For play on a trusted LAN, start the build with `HOST=0.0.0.0 PORT=5173 npm start` and open the Mac's LAN address on **both** computers. An invite copied at `localhost` points back to the receiving computer. Devices on a new hostname have separate cookies. Use your recovery key to move your character. For a public deployment, use a single Node process behind HTTPS, pass the original Host and WebSocket upgrade through the proxy, set `ERG_ORIGIN` to the public origin including the scheme, and put `ERG_DB` on persistent local storage. Serving `dist/` alone cannot host shared worlds.
+
+- `server/hub.mjs` serves browser identity and recovery under `/api/traveller` and accepts same-origin WebSockets at `/api/world`. Only an authenticated browser can resume its own life. A short lease on each seed prevents two servers using the same database from simulating that seed simultaneously.
+- `server/room.ts` advances the authoritative simulation at 25 Hz. Inputs are movement controls, look changes and requested actions. The server owns hits, collisions, resource use, lessons, loot, revivals, NPCs, shared time and weather, individual pilots and worm riders. Nearby players' movement combines to attract worms. A single press cannot give two players the same piece of gear.
+- World state includes structure and vehicle damage, the aircraft, spent supplies, pursuing worms and the single reserve strike. Personal state includes position, water, equipment, skills, exploration and revival time. Supply racks and survey posts restock in five minutes of active world time. Permanent damage and salvaged bodies remain shared.
+- `server/snapshot.ts` sends each player their own view at 12.5 Hz. Actor rows outside 930 m are omitted. The browser predicts its own movement, reconciles with acknowledged controls and interpolates nearby actors. A reconnect begins with a complete snapshot. A saved world resumes at its last simulation time.
+- SQLite at `~/.sirocco-worlds.sqlite` stores the world and character changes in one transaction at regular two-second checkpoints and on critical changes. A crash can lose work since the last checkpoint. The previous single-player test saves are retired and never imported. Set `ERG_DB=:memory:` for disposable testing.
 
 Use **Settings → Customize HUD** to compare sizes and outline weights for the water silhouette. W07 (Large fine) is the default. W01 retains the original outline. The default T03 temperature display switches from a sun to a crescent at sunset and back at sunrise. Drag the preview slider to compare water levels, then select **Apply**. The choices persist in this browser. The [HUD preview](http://localhost:5173/?hud&hour=17.5&water=57) opens the same picker in an unsaved world with a working thermometer. The picker uses sample values and never changes your water reserve.
 
 ## Test worlds
 
-Choose **Enable diagnostics** on the start screen or press **Esc** and choose it while playing. You can inspect the current spot, fly with **F**, and change the time in **Settings**. Test progress stays separate from your saved run. Choose **Disable diagnostics** to reload your last checkpoint. In a test world opened with a region, seed or HUD link, the button toggles the overlay in place.
+Choose **Diagnostics** in the lobby, or **Esc → Enable diagnostics** in a shared world. The latter disconnects your traveller and opens an unsaved test for the same terrain seed. Use **F** to fly and **Settings** to change time. **Disable diagnostics** returns to the lobby from a stream link. In a region or HUD test, it only hides the overlay.
 
 In an unsaved world, choose **Settings → Preview instruments** or [try the full HUD](http://localhost:5173/?instruments&hour=16.8&water=57). Previewing does not claim any items or alter your saved run.
 
 In diagnostics or an unsaved preview, **Settings → Game speed** changes the simulation from 0.25× to 8×. While playing, press `-` or `[` to slow down, `+` or `]` to speed up, or `\` for 1×. Reloading restores normal speed.
 
-Adding `?stream`, `?seed=7109` or a region opens an isolated, unsaved world. These worlds enable free flight, **Return to start** and a time slider in Settings. Add `&hour=0&calendar=4` for a two-moon midnight or `&water=4` for dehydration. Hours use a 24-hour dial and calendar is the starting orbital day. The stream overlay includes air temperature, direct exposure, water use per minute and the illuminated percentage of each moon. Free flight suspends water loss. Active worms continue toward their last target. For multiple worms the diagnostics show the remaining metres on each approach. T marks a thumper target and ↓ marks a retreat. You can safely watch from above, but landing in the path of the strike is lethal.
+Use `?stream`, `?stream&seed=7109`, or a region for an isolated, unsaved test. `?seed=7109` alone opens the shared lobby. These worlds enable free flight, **Return to start** and a time slider in Settings. Add `&hour=0&calendar=4` for a two-moon midnight or `&water=4` for dehydration. Hours use a 24-hour dial and calendar is the starting orbital day. The stream overlay includes air temperature, direct exposure, water use per minute and the illuminated percentage of each moon. Free flight suspends water loss. Active worms continue toward their last target. For multiple worms the diagnostics show the remaining metres on each approach. T marks a thumper target and ↓ marks a retreat. You can safely watch from above, but landing in the path of the strike is lethal.
 
 
 ## Field visits
 
-In diagnostics or an unsaved world, press Esc and choose **Field visits**. Set the loadout before travelling. Each visit starts a fresh test world. Choose **Return to saved run** to resume normal play. The links below use the default Vite port and never checkpoint to a normal run. `&kit=gear` includes items and `&kit=1` also grants every lesson. These options are for testing.
+In diagnostics or an unsaved world, press Esc and choose **Field visits**. Set the loadout before travelling. Each visit starts a fresh test world. Choose **Return to worlds** to resume normal play. The links below use the default Vite port and never checkpoint to a normal run. `&kit=gear` includes items and `&kit=1` also grants every lesson. These options are for testing.
 
 | Visit | Things to try |
 | --- | --- |
@@ -153,7 +178,7 @@ Aim at a solid object. A rocket can take out a light in one shot or damage two n
 
 The walls break into bays and the city into individual buildings. A gate span or pipe bridge can drop when it loses a support. Worms take what overlaps their open jaws. A nearby rumble alone leaves the structure intact. Small rubble is walkable and larger remnants give cover. The natural mountain and cavern walls remain terrain.
 
-The family reserve holds **one charge per run**. The chart outlines a **4.03 km radius** and warns if the parked scout is inside. The shock front reaches the edge in 11.6 seconds. Each structure starts falling as the front reaches its centre, even if it was outside the loaded terrain window. You watch from shelter through the relay, then resume in the vault. The mushroom cloud remains visible above ground for up to 168 seconds of play. The damage lasts for the run. Earlier runs that had already spent the charge keep their original 403 m radius.
+The family reserve holds **one charge per world**. The chart outlines a **4.03 km radius** and warns if the parked scout is inside. The shock front reaches the edge in 11.6 seconds. Each structure starts falling as the front reaches its centre, even if it was outside the loaded terrain window. You watch from shelter through the relay, then resume in the vault. The mushroom cloud remains visible above ground for up to 168 seconds of play. Other players see the front from their own positions. Damage persists in that world.
 
 ### Local dialogue
 
@@ -220,7 +245,7 @@ Open `/?stream&res=2160` for the 4K test view, or `/?stream` to keep the selecte
 - `src/surge.ts` samples the height and pressure along a disturbed bed. `src/shaders/surge.glsl` integrates turbulent sand through the raised banks, with the local ground controlling the base of the cloud. `src/shaders/wake.glsl` and `src/wake.ts` keep the surface and the player's feet aligned. `src/scour.ts` leaves a walkable channel or crater after a breach. A maximum of twelve recent cuts persist across streamed tiles and settle over time under gravity and wind. Like footprints they clear on reload.
 - `src/plume.ts` starts with a narrow seam of dust. As the head rises, the shoulders throw wider fans of heavy sand and expose the moving ridge at the front. A sun-aligned 64³ grid accumulates optical depth for the cloud, spray, worm and dunes. Near the camera the renderer thins overlapping layers while retaining the full lighting grid. When a worm dives under the player, the airborne spray stops and the sand ripples inward.
 - `src/wormSound.ts` layers intermittent calls over a continuous ground rumble. The camera tracks the bearing of the raised jaw or the sand above a buried head, including the tails of impacts. Turning away softens the mix. The rush of air builds with the apparent size of the mouth, and the airborne sound drops in pitch on a pass. The grind rises and falls with distance travelled across the sand. Short bursts of grain impacts play at a lower pitch during a charge and become a dry rattle above a rising worm. Underground strikes attenuate with depth. After a catch the sound surrounds the listener until blackout.
-- `src/world.ts` sets up Babylon.js and loads its shader compilers locally. WebGPU uses 4× multisample antialiasing by default. Use `/?noaa` to save GPU memory. Use `/?webgl` to test WebGL 2. Serve from localhost or HTTPS for WebGPU.
+- `src/world.ts` sets up Babylon.js and loads its shader compilers locally. WebGPU uses 4× multisample antialiasing by default. Use `/?noaa` to save GPU memory. Use `/?webgl` to test WebGL 2. Serve from localhost or HTTPS for WebGPU. If device startup stalls for 5.5 seconds, the browser switches to WebGL 2 without leaving the world.
 - `src/mesh.ts` refines curved crests from 1.25 m spacing to 31.25 cm and stitches the surrounding terrain to those finer edges.
 - `src/ripples.ts` refines nearby sand on a grid of about 2 cm using instanced triangles. The wind field in `src/shaders/ripples.glsl` drives both surface height and lighting. Displacement is strongest within 6 m of the eye and fades to filtered shading at 11 m. Boot impressions share the same edges and compress the ridges. This fine relief leaves the collision surface and camera motion unchanged.
 - `src/shaders` handles sand, rock, atmospheric light and airborne dust. `src/shaders/moons.glsl` shades two orbiting moons with cratered terrain, sunlight and reflected light. The procedural star field rotates around the celestial pole. Terrain shadows follow half-cell rays in light space. The penumbra widens with caster distance, and cubic filtering smooths the receivers. The worker sweeps along the dominant light axis and blends between successive projections. Heat distortion and blowing sand are visual approximations.
@@ -238,5 +263,7 @@ npm test
 npm run build
 npm run preview
 ```
+
+The host tests use real WebSockets and disposable SQLite stores. They cover seed isolation, capacity, reconnects, device handoff, recovery, private inventory and online revival time. Multiplayer simulations cover combat, delayed inputs, shared worm encounters, a single pilot and reserve, and visibility changes.
 
 Tests cover basin clearances, mineral drift, drum sand, terrain streaming, bounded tile coverage, repeat visits, ripple geometry and transitions, shadow response and alignment, boot deformation and seams, track expiration, movement, footfalls, camera limits and resolution. They check worm triggers, pursuit, escape, collision and checkpoint recovery. Tests also integrate a full day, check temperature and hydration, and exercise anonymous saves, pickups, lessons, optional narration, machinery, flight, combat, defense, riding and permadeath. The build type-checks the TypeScript and emits the browser application in `dist/`. Open the preview URL and verify entry, mouse capture, movement, pause, free camera and screenshot capture on the target GPU.

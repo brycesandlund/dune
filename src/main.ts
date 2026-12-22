@@ -3,7 +3,7 @@ import { markLine } from './works/beacons.ts'
 import { fieldVisits } from './visits.ts'
 import { atBasin, pickupVisit, extractionLead, thumperTarget, cuttingSignal } from './works/operation.ts'
 import { Riding } from './riding.ts'
-import { Relay, StreetView } from './reserve.ts'
+import { Relay, ShockWave, StreetView } from './reserve.ts'
 import { shelter } from './landmarks.ts'
 import { resolve } from './works/space.ts'
 import { Battle } from './combat.ts'
@@ -27,7 +27,9 @@ import {
   type Charge,
   type WormView,
 } from './worm.ts'
-import { session } from './session.ts'
+import { replica } from './online/replica.ts'
+import { presence } from './online/view.ts'
+import { lobby } from './online/lobby.ts'
 import { equipment, labels, reserve, type Site } from './sites.ts'
 import { Exploration } from './exploration.ts'
 import { paracompass } from './paracompass.ts'
@@ -51,7 +53,6 @@ import { Player } from './player.ts'
 import { Soundscape, gustAt } from './sound.ts'
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
-const canvas = el<HTMLCanvasElement>('world')
 const menu = el('menu'),
   boot = el('boot'),
   panel = el<HTMLDialogElement>('panel')
@@ -78,27 +79,19 @@ function message(text: string, ms = 3100) {
 }
 
 async function main() {
-  const engine = await createEngine(canvas)
   const params = new URLSearchParams(location.search)
   const destinations = fieldVisits(params)
   let diagnostics = params.has('stream')
   const hudDemo = params.has('hud')
   const preview = slider('previewInstruments')
   preview.checked = params.has('instruments') || ['gear', '1'].includes(params.get('kit') ?? '')
-  const testLink =
-    preview.checked || hudDemo || params.has('seed') || params.has('region') || params.has('storm')
-  let account =
-    diagnostics || testLink
-      ? undefined
-      : await session().catch((error) => {
-          console.error(error)
-          return null
-        })
-  if (account === null) {
-    boot.innerHTML =
-      '<span>Save server unavailable</span><a style="color:inherit" href="">Reconnect</a><a style="color:inherit" href="?seed=7109">Explore without saving</a>'
-    return
-  }
+  const testLink = preview.checked || hudDemo || params.has('region') || params.has('storm')
+  const account = diagnostics || testLink ? undefined : await lobby(params)
+  const engine = await createEngine(el<HTMLCanvasElement>('world')).catch((error) => {
+    account?.close()
+    throw error
+  })
+  const canvas = el<HTMLCanvasElement>('world')
   const savedRun = account?.run
   const found = savedRun?.found ?? []
   const exploration = new Exploration(savedRun?.explored)
@@ -115,7 +108,6 @@ async function main() {
   const visibleGear = () => (!account && preview.checked ? allGear : gear)
   const life = new Survival()
   const journey = savedRun?.journey ?? newJourney()
-  if (savedRun) savedRun.journey = journey
   if (!account && params.has('kit') && preview.checked) {
     for (const item of Object.keys(supplies)) award(journey, item)
     if (params.get('kit') === '1') {
@@ -135,6 +127,7 @@ async function main() {
   }
   const seed = savedRun?.seed ?? Number(params.get('seed') ?? 7109)
   const region = params.get('region') ?? ''
+  const shock = account ? new ShockWave() : undefined
   const street = !account && region === 'aftershock' ? new StreetView(life.time) : undefined
   const groundVisit = !account && region === 'footing'
   let rescue = region === 'rescue' || region === 'extraction' || groundVisit
@@ -198,11 +191,20 @@ async function main() {
     initial,
     start,
     journey,
-  )
+    account?.identity.outfit,
+  ).catch((error) => {
+    account?.close()
+    engine.dispose()
+    throw error
+  })
   const { terrain, flight } = world
   if (street) world.burst.prepare(street.point)
   let returning = false
-  let player = new Player(terrain)
+  function collide(p: Player) {
+    world.works.collide(p)
+    if (!flight.consumed && !flight.ship.piloted) resolve(p, flight.dock)
+  }
+  let player = new Player(terrain, collide)
   if (start) {
     const { x, z, yaw, pitch } = start
     Object.assign(player, { x, z, yaw, pitch: aerial ? 0.35 : pitch, y: terrain.sample(x, z) })
@@ -254,16 +256,15 @@ async function main() {
     player.pitch = -0.43
     player.yaw = -0.4
   }
-  let worm = new Worm(terrain.seed, savedRun?.worm)
+  let worm = new Worm(terrain.seed)
   const views = new Map<Charge, WormView>()
   const stormOrigin = (z: number) => z + stormSpeed * (life.time + stormLead)
   let stormPreview = params.has('storm') ? stormOrigin(0) : undefined
-  worm.caught = !!savedRun?.swallowed
-  const dead = () => life.dead || worm.caught || !!journey.defeat
+  const dead = () =>
+    account ? !!account.latest.self.down : life.dead || worm.caught || !!journey.defeat
   let engulfed = 0
   const blackout = el('blackout')
   let sky = initial
-  let checkpoint = life.time
   let jumps = 0
   let site: Site | undefined
   let map: ReturnType<typeof paracompass> | undefined
@@ -275,6 +276,11 @@ async function main() {
   const touch = matchMedia('(pointer:coarse)').matches
   const tools = fieldTools(touch, visibleGear, (diameter) => {
     if (!playing || dead() || !visibleGear().thumper) return
+    if (account) {
+      account.act({ kind: 'thumper', diameter })
+      tools.close()
+      return
+    }
     const target =
       diameter >= firstCrawlerSize ? thumperTarget(world.works.sounds, player, life.time) : undefined
     const error = worm.plant(terrain, player, diameter, target?.at)
@@ -283,7 +289,6 @@ async function main() {
       return
     }
     tools.close()
-    saveRun()
     message('Thumper planted  ·  Move sideways to clear the path')
   })
   addEventListener(
@@ -310,14 +315,8 @@ async function main() {
     },
     { passive: false },
   )
-  function saveRun() {
-    const active = account
-    if (!active) return
-    checkpoint = life.time
-    void active.save(player, life, worm).then(() => {
-      el('saveAlert').hidden = !active.failed
-    })
-  }
+  // Clients never submit checkpoints. Only the host persists a world.
+  const unsaved = () => {}
   const battle = new Battle(
     {
       sample: (x, z) => world.works.floor(x, z),
@@ -327,7 +326,7 @@ async function main() {
       hit: world.works.hit,
     },
     journey,
-    saveRun,
+    unsaved,
     message,
     (f) => audio.weapon(f),
   )
@@ -362,7 +361,7 @@ async function main() {
   const journal = field(
     journey,
     world.company,
-    saveRun,
+    unsaved,
     () => {
       if (!touch && playing) lock()
     },
@@ -382,13 +381,14 @@ async function main() {
     terrain,
     () => life.time,
     defence,
+    account?.act,
   )
   const interactions = interaction(
     world,
     journey,
     life,
     journal,
-    saveRun,
+    unsaved,
     message,
     (kind) => audio.pickup(kind),
     (b) => {
@@ -403,16 +403,20 @@ async function main() {
       el('trance').classList.toggle('poison', !has(journey, 'voice'))
       message('')
     },
+    account?.act,
   )
-  el('sip').onclick = () => ritual.accept()
+  function drink() {
+    if (ritual.ready) account?.act({ kind: 'drink' })
+    ritual.accept()
+  }
+  el('sip').onclick = drink
   el('withdraw').onclick = () => ritual.leave()
   function offering(dt: number) {
-    const event = ritual.step(dt, journey)
+    const event = ritual.step(dt, account ? { ...journey, marks: journey.marks.slice() } : journey)
     if (event === 'stopper') audio.pickup('clasp')
     if (event === 'sip') audio.pickup('flask')
-    if (event === 'memory') saveRun()
     if (event === 'awaken') message('Ancestral memory  ·  Press Enter to listen', 5500)
-    if (event === 'poison') pause()
+    if (!account && event === 'poison') pause()
     const active = ritual.active
     document.body.classList.toggle('inRite', active)
     el('rite').hidden = !active
@@ -423,19 +427,76 @@ async function main() {
     }
   }
   let action: ReturnType<typeof interactions.nearby>
-  const riding = new Riding(worm, player, journey, saveRun, message)
+  const riding = new Riding(worm, player, journey, unsaved, message)
+  const shared =
+    account &&
+    replica(
+      account,
+      world,
+      player,
+      life,
+      battle,
+      worm,
+      riding,
+      exploration,
+      found,
+      gear,
+      (f) => {
+        if (playing) audio.weapon(f)
+      },
+      collide,
+    )
+  const room =
+    account &&
+    presence(
+      account,
+      player,
+      () => {
+        keys.clear()
+        release()
+        dragging = false
+        if (document.pointerLockElement) document.exitPointerLock()
+      },
+      () => {
+        if (playing && !touch) lock()
+      },
+    )
+  let lastFired = -Infinity
   let mountedGun: 'lasgun' | 'launcher' = 'lasgun'
   const aircraftWeapon = () => (mountedGun === 'lasgun' ? 'Wing laser' : 'Rockets')
   const fire = (stab = false) => {
     if (riding.active || player.footing.down) return
     const gun = flight.active ? mountedGun : journey.equipped
+    if (account) {
+      const now = performance.now()
+      if (!gun || now - lastFired < 65 || battle.cooldown > 0 || room?.typing()) return
+      lastFired = now
+      account.act({ kind: 'fire', stab, rocket: gun === 'launcher' })
+      return
+    }
     const sight = !flight.active && (gun === 'lasgun' || gun === 'cutter') ? world.camera : undefined
     battle.shoot(player, gun, sight, stab)
   }
   function recover() {
     if (!playing || dead() || player.free) return
-    if (ritual.active) return ritual.accept()
-    if (player.footing.down) return player.footing.rise()
+    if (ritual.active) return drink()
+    if (player.footing.down) return account ? account.act({ kind: 'rise' }) : player.footing.rise()
+    if (account) {
+      const revive = room?.rescue()
+      if (!player.mounted && revive) return revive.run()
+      if (
+        riding.active ||
+        flight.active ||
+        flight.nearby(player) ||
+        (player.airborne && tools.handsFree && hooksDrawn(journey))
+      ) {
+        account.act({ kind: 'mount' })
+        release()
+        tools.close()
+      } else if (action) action.run()
+      else if (site) account.act({ kind: 'take', id: site.id })
+      return
+    }
     if ((riding.active || tools.handsFree) && riding.use(worm, player)) {
       if (dead()) return pause()
       if (riding.active && !riding.active.hooks?.exit) audio.pickup('clasp')
@@ -448,7 +509,6 @@ async function main() {
       if (error) return message(error, 1650)
       message('On foot', 1100)
       release()
-      saveRun()
       return
     }
     if (flight.nearby(player)) {
@@ -457,7 +517,6 @@ async function main() {
       tools.close()
       release()
       message('Space to lift  ·  C to land  ·  E to leave', 4100)
-      saveRun()
       return
     }
     if (playing && !dead() && !player.free && action) {
@@ -480,7 +539,6 @@ async function main() {
     }
     site = undefined
     collect.hidden = true
-    saveRun()
     if (!item) message(first ? 'Water recovered  ·  Thermometer found' : 'Water recovered')
     else if (item === 'scope' && !touch) message('Field scope  ·  Q to look  ·  Scroll to zoom')
     else if (item === 'thumper' && !touch) message('Thumper  ·  T to set on deep sand')
@@ -533,7 +591,7 @@ async function main() {
       .join(' · ')
   }
   let playing = false,
-    started = Boolean(savedRun?.seq),
+    started = false,
     dragging = false,
     touching = false
   let clock = 0,
@@ -570,7 +628,7 @@ async function main() {
     el('coordinates').hidden = true
     el('enter').querySelector('span')!.textContent = 'New run'
   }
-  if (dead()) ended()
+  if (!account && dead()) ended()
   const touchMenu = el('touchPause')
   function resize() {
     const size = renderSize(
@@ -744,7 +802,7 @@ async function main() {
     el('visitBar').hidden = el('timeControl').hidden = el('spawn').hidden = !!account
     el('diagnosticLabel').textContent = diagnostics ? 'Disable diagnostics' : 'Enable diagnostics'
     el('diagnosticNote').textContent =
-      diagnostics && !testLink ? 'Return to saved run' : 'Unsaved test mode'
+      diagnostics && !testLink ? 'Return to worlds' : 'Unsaved test mode'
     stats.textContent = ''
     stats.hidden = !diagnostics && !slider('perf').checked
   }
@@ -754,15 +812,11 @@ async function main() {
     if (diagnostics) url.searchParams.delete('stream')
     else url.searchParams.set('stream', '')
 
-    // Never reconnect a modified test world to a live save. Re-enter through
-    // the server checkpoint. Other test links can toggle the overlay in place.
-    if ((diagnostics && !testLink) || (account && dead())) {
+    if (account || !testLink) {
+      account?.close()
       location.replace(url.href)
       return
     }
-    // Pause already checkpointed this position. Detach before enabling flight,
-    // time changes or pickups, leaving the current scene intact for inspection.
-    account = undefined
     diagnostics = !diagnostics
     history.replaceState(history.state, '', url)
     showDiagnosticsMode()
@@ -833,6 +887,7 @@ async function main() {
   function pause() {
     if (!playing) return
     playing = false
+    room?.close(false)
     release()
     journal.close(false)
     tools.close()
@@ -845,10 +900,7 @@ async function main() {
     el('coordinates').hidden = false
     el('coordinates').textContent = coordinates(player.x, player.z)
     dial()
-    // A strike commits death immediately. The server rejects writes
-    // to a retired run, including a second checkpoint from this pause.
-    if (!worm.caught) saveRun()
-    if (dead()) ended()
+    if (!account && dead()) ended()
     keys.clear()
     dragging = false
     touching = false
@@ -860,28 +912,16 @@ async function main() {
     try {
       canvas.requestPointerLock()?.catch(() => {})
     } catch {
-      message('Drag to look around  ·  Esc to pause')
+      message('Drag to look around  ·  Esc for menu')
     }
   }
   function play() {
     if (returning || playing || gallery.open || panel.open || destinations.open || first) return
+    if (account && (!account.online || dead())) return
     if (dead()) {
-      if (!account) {
-        const next = new URL(location.href)
-        next.searchParams.delete('water')
-        location.href = next.href
-        return
-      }
-      const enter = el<HTMLButtonElement>('enter')
-      enter.disabled = true
-      if (account.failed) saveRun()
-      void account
-        .restart()
-        .then(() => location.reload())
-        .catch(() => {
-          enter.disabled = false
-          el('saveAlert').hidden = false
-        })
+      const next = new URL(location.href)
+      next.searchParams.delete('water')
+      location.href = next.href
       return
     }
     if (!touch) lock()
@@ -940,9 +980,11 @@ async function main() {
     } else if (!started && encounter) worm.summon(terrain, player, encounter)
     else if (!started)
       message(
-        touch
-          ? 'Drag left to move  ·  Swipe right to look'
-          : 'WASD   Move     ·     Shift   Sprint     ·     E   Interact     ·     Tab   Field notes     ·     Esc   Pause',
+        account && !touch
+          ? 'WASD   Move     ·     E   Interact     ·     Y   Speak nearby     ·     Tab   Field notes     ·     Esc   Menu'
+          : touch
+            ? 'Drag left to move  ·  Swipe right to look'
+            : 'WASD   Move     ·     Shift   Sprint     ·     E   Interact     ·     Tab   Field notes     ·     Esc   Pause',
         5800,
       )
     started = true
@@ -950,7 +992,7 @@ async function main() {
   el('enter').onclick = play
   touchMenu.onclick = pause
   document.onpointerlockchange = () => {
-    if (!document.pointerLockElement && playing && !journal.visible()) pause()
+    if (!document.pointerLockElement && playing && !journal.visible() && !room?.typing()) pause()
   }
   document.onpointerlockerror = () => {
     if (playing) message('Drag to look around  ·  Esc to pause')
@@ -964,14 +1006,15 @@ async function main() {
     audio.pause()
   }
   const look = (dx: number, dy: number) => {
-    if (!worm.caught && !ritual.active && !journal.visible())
+    if (!worm.caught && !ritual.active && !journal.visible() && !room?.typing())
       player.look(dx, dy, (range('look') * 0.000022) / zoom())
   }
   canvas.oncontextmenu = (e) => {
     if (playing) e.preventDefault()
   }
   canvas.onmousedown = (event) => {
-    if (!playing || dead() || ritual.active || journal.visible() || relay.target) return
+    if (!playing || dead() || ritual.active || journal.visible() || relay.target || room?.typing())
+      return
     if (
       event.button === 0 &&
       !player.mounted &&
@@ -1056,6 +1099,18 @@ async function main() {
       }
   }
   addEventListener('keydown', (e) => {
+    if (
+      room?.key(
+        e,
+        !journal.visible() &&
+          !ritual.active &&
+          !relay.target &&
+          !panel.open &&
+          !gallery.open &&
+          !destinations.open,
+      )
+    )
+      return
     if (journal.key(e)) return
     if (
       e.metaKey ||
@@ -1078,7 +1133,7 @@ async function main() {
     }
     if (ritual.active) {
       e.preventDefault()
-      if (e.code === 'KeyE') ritual.accept()
+      if (e.code === 'KeyE') drink()
       if (e.code === 'KeyR' || e.code === 'Backspace') ritual.leave()
       return
     }
@@ -1127,7 +1182,7 @@ async function main() {
     }
     if (player.footing.down && /^(Key[TQE]|Enter|NumpadEnter|Space)$/.test(e.code)) {
       e.preventDefault()
-      if (!e.repeat && (e.code === 'Space' || e.code === 'KeyE')) player.footing.rise()
+      if (!e.repeat && (e.code === 'Space' || e.code === 'KeyE')) recover()
       return
     }
     if (tools.key(e.code)) {
@@ -1147,9 +1202,9 @@ async function main() {
     }
     if (e.code === 'KeyH') {
       if (!has(journey, 'shield')) return message('Find a shield belt at a spice field')
+      if (account) return account.act({ kind: 'shield' })
       journey.shield = !journey.shield
       message(journey.shield ? 'Shield on  ·  Worms can hear it' : 'Shield off')
-      saveRun()
       return
     }
     if (/^Digit[0-6]$/.test(e.code)) {
@@ -1158,8 +1213,13 @@ async function main() {
       if (w && !has(journey, w)) return message(weapons[w].title + '  ·  Not found')
       release()
       battle.cancelAttack()
-      draw(journey, w === journey.equipped ? undefined : w)
       tools.close()
+      const item = w === journey.equipped ? undefined : w
+      if (account) {
+        account.act({ kind: 'equip', item })
+        return
+      }
+      draw(journey, item)
       message(journey.equipped ? weapons[journey.equipped].title : 'Holstered', 1100)
       return
     }
@@ -1167,7 +1227,8 @@ async function main() {
     if (e.code === 'KeyQ') message('Find a field scope at a white flag with two stripes')
     if (e.code === 'Space') {
       e.preventDefault()
-      if (!player.free && !player.airborne) jumps++
+      if (account) account.act({ kind: 'jump' })
+      else if (!player.free && !player.airborne) jumps++
       player.jump()
     }
     if (e.code === 'KeyP') capture = true
@@ -1204,7 +1265,110 @@ async function main() {
       message('Screenshot saved', 1400)
     })
   }
+  function jump() {
+    account?.act({ kind: 'jump' })
+    player.jump()
+  }
+  function prompts() {
+    world.sites.refresh(player.x, player.z, found, gear, zoom() > 1, world.lockers.spent)
+    const busy = player.free || player.mounted || dead() || player.footing.down
+    site = busy ? undefined : world.sites.nearby(player)
+    const hooks = riding.prompt(worm, player)
+    action = busy
+      ? undefined
+      : (room?.rescue() ??
+        (hooks
+          ? { label: hooks, run: jump }
+          : flight.nearby(player)
+            ? { label: 'Board ornithopter', run: recover }
+            : interactions.nearby(player)))
+    const rise = player.footing.waiting && !dead()
+    collect.hidden = !site && !action && !rise
+    if (rise && playing) collect.textContent = touch ? 'Get up' : 'Space  ·  Get up'
+    else if (action && playing) collect.textContent = (touch ? '' : 'E  ·  ') + action.label
+    else if (site && playing)
+      collect.textContent =
+        (touch ? '' : 'E  ·  ') +
+        'Recover ' +
+        (site.item
+          ? labels[site.item].toLowerCase()
+          : gear.thermometer
+            ? 'water'
+            : 'water & thermometer')
+  }
+  function instruments(dt: number) {
+    const visible = visibleGear()
+    hud(life, player, visible, range('motion') / 100)
+    if (visible.paracompass) {
+      map ??= paracompass(terrain, exploration)
+      map.update(player.x, player.z, player.yaw, world.sites.flags, dt)
+    } else if (map) el('paracompass').hidden = true
+  }
   let blocked = false
+  function receive(dt: number, wind: number) {
+    if (!account || !shared || !room) return
+    const bite = account.latest.self.engulf
+    const age = bite ? Math.max(0.001, life.time - bite.at) : 0
+    const caught = !!(
+      bite &&
+      playing &&
+      account.online &&
+      age < bite.duration + 0.24 &&
+      account.latest.worms.some((w) => w.id === bite.worm)
+    )
+    if (caught !== worm.caught) {
+      document.body.classList.toggle('engulfed', caught)
+      worm.caught = caught
+      if (!caught) blackout.style.opacity = ''
+    }
+    engulfed = caught ? age : 0
+    const incapacitated = room.update(playing, pause, caught)
+    if (incapacitated && ritual.active) {
+      ritual.hall = undefined
+      offering(0)
+    }
+    for (const note of account.notices.splice(0)) {
+      if (note.type === 'chat') room.hear(note.name, note.text)
+      if (note.type === 'reply') journal.reply(note.turn, note.response)
+      if (note.type === 'note') message(note.text)
+      if (note.type === 'pickup' && playing) audio.pickup(note.water ? 'flask' : 'clasp')
+      if (note.type === 'relay') relay.start(note.target)
+    }
+    const active =
+      playing &&
+      !incapacitated &&
+      !journal.visible() &&
+      !ritual.active &&
+      !room.typing() &&
+      !relay.target &&
+      !blocked
+    if (active && trigger && tools.handsFree) fire()
+    const { slip, landed, changedMount } = shared.simulate(
+      dt,
+      keys,
+      range('motion') / 100,
+      zoom(),
+      (x, z, yaw, side, speed) => {
+        if (!active) return
+        const { worm, drum, rock } = terrain.conditions(x, z)
+        if (!rock) world.tracks.add(x, z, yaw, side, speed)
+        audio.step(side, speed, worm, drum, rock, player.shuffle > 0.5 && !!side && !rock)
+      },
+      active,
+    )
+    if (slip || changedMount) {
+      release()
+      tools.close()
+    }
+    if (landed && playing) audio.tumble(player.footing.side)
+    clock += dt
+    windTime += dt * wind
+    world.tracks.fade(dt, wind)
+    followSand(0)
+    if (!player.mounted && !incapacitated && !blocked) player.follow(...world.works.waves)
+    if (!blocked && !relay.target) prompts()
+    if (playing) instruments(dt)
+  }
   function simulate(dt: number, waiting: boolean, wind: number) {
     if (journal.visible()) return
     const oldX = player.x,
@@ -1236,11 +1400,6 @@ async function main() {
           zoom(),
           sandwalk,
         )
-      if (!player.free && !player.mounted) {
-        world.works.collide(player)
-        world.lockers.collide(player)
-        if (!flight.consumed) resolve(player, flight.dock)
-      }
     }
     if (!waiting) {
       world.company.step(playing ? dt : 0, player)
@@ -1257,30 +1416,7 @@ async function main() {
         battle.cancelAttack()
       if (engage && trigger && tools.handsFree) fire()
       battle.step(playing ? dt : 0, player, engage && !player.mounted)
-      world.sites.refresh(player.x, player.z, found, gear, zoom() > 1)
-      const busy = player.free || player.mounted || worm.caught || player.footing.down
-      site = busy ? undefined : world.sites.nearby(player)
-      const hooks = riding.prompt(worm, player)
-      action = busy
-        ? undefined
-        : hooks
-          ? { label: hooks, run: () => player.jump() }
-          : flight.nearby(player)
-            ? { label: 'Board ornithopter', run: recover }
-            : interactions.nearby(player)
-      const rise = player.footing.waiting && !dead()
-      collect.hidden = !site && !action && !rise
-      if (rise && playing) collect.textContent = touch ? 'Get up' : 'Space  ·  Get up'
-      else if (action && playing) collect.textContent = (touch ? '' : 'E  ·  ') + action.label
-      else if (site && playing)
-        collect.textContent =
-          (touch ? '' : 'E  ·  ') +
-          'Recover ' +
-          (site.item
-            ? labels[site.item].toLowerCase()
-            : gear.thermometer
-              ? 'water'
-              : 'water & thermometer')
+      prompts()
       life.sample(
         sky.solar,
         flight.active ? 0.27 : world.exposure(player.x, player.z),
@@ -1297,17 +1433,10 @@ async function main() {
           life.advance(dt, jumps)
         }
         jumps = 0
-        const visible = visibleGear()
-        hud(life, player, visible, range('motion') / 100)
-        if (visible.paracompass) {
-          map ??= paracompass(terrain, exploration)
-          map.update(player.x, player.z, player.yaw, world.sites.flags, dt)
-        } else if (map) el('paracompass').hidden = true
+        instruments(dt)
         if (life.dead || journey.defeat) pause()
         else {
-          const { charges, count } = worm.state
-          const previous = charges.length
-          const locked = charges.reduce((n, w) => n + Number(w.locked), 0)
+          const { charges } = worm.state
           const speed = Math.hypot(player.x - oldX, player.z - oldZ) / dt
           const natural = !rescue && !encounter && !swarm && !player.free
           if (natural) world.works.cutting(worm, life.time, dt)
@@ -1325,14 +1454,6 @@ async function main() {
             document.body.classList.add('engulfed')
             message('')
           }
-          if (
-            worm.caught ||
-            count !== worm.state.count ||
-            previous !== charges.length ||
-            locked !== charges.reduce((n, w) => n + Number(w.locked), 0) ||
-            life.time - checkpoint >= 5
-          )
-            saveRun()
         }
       }
     }
@@ -1342,7 +1463,7 @@ async function main() {
       windTime += dt * wind
     }
     followSand(playing && !waiting && !dead() ? dt : 0)
-    if (playing && !waiting && !dead() && world.works.strike(life.time)) saveRun()
+    if (playing && !waiting && !dead()) world.works.strike(life.time)
   }
   // Resolve every body against the same two instants, even if diagnostic
   // speed divides one rendered frame into several simulation steps.
@@ -1353,14 +1474,19 @@ async function main() {
       // The strongest nearby shock owns the camera. Keep the simulation
       // order intact and give the killing charge priority through blackout.
       const approaches = worm.caught && !playing ? [] : charges
-      const pairs = approaches.map(
-        (w, i) => [w, wormView(w, terrain, player, i === 0 ? engulfed : 0)] as const,
-      )
+      const pairs = approaches.map((w, i) => {
+        // An online charge already includes the elapsed time since contact.
+        const v = wormView(w, terrain, player, !account && i === 0 ? engulfed : 0)
+        const bite = account?.latest.self.engulf
+        if (bite && i === 0 && v.radial) v.swallowed = clamp(engulfed / bite.duration)
+        return [w, v] as const
+      })
       if (!worm.caught) pairs.sort(([, a], [, b]) => b.shake - a.shake || a.range / a.r - b.range / b.r)
       views.clear()
       for (const [w, v] of pairs) views.set(w, v)
       world.works.waves = [...views.values()]
     }
+    if (account) return
     terrain.scour.update(views, clock, windTime)
     world.company.rideSand(dt, before)
     if (engulfed || (!charges.length && !before.length && !player.footing.down)) return
@@ -1372,14 +1498,16 @@ async function main() {
     } else if (reaction === 'land') audio.tumble(player.footing.side)
   }
   function tick(dt: number) {
-    if (journal.visible()) return
-    if (ritual.active) offering(playing ? dt : 0)
-    sky = heavens(life.time, life.calendar)
+    if (!account && journal.visible()) return
+    if (ritual.active) offering(playing || account ? dt : 0)
     const wind = range('wind') * 0.01
-    if (relay.frame(world, player, playing ? dt : 0, life.time, clock, windTime, wind, sky)) return
+    if (account) receive(dt, wind)
+    sky = heavens(life.time, life.calendar)
+    if (relay.frame(world, player, playing || account ? dt : 0, life.time, clock, windTime, wind, sky))
+      return
     const status = world.advance(returning ? 0 : player.x, returning ? 0 : player.z, sky)
     if (returning && status === 'ready') {
-      player = new Player(terrain)
+      player = new Player(terrain, collide)
       returning = false
       el('enter').removeAttribute('disabled')
       el('enter').querySelector('span')!.textContent = 'Enter desert'
@@ -1401,7 +1529,7 @@ async function main() {
     // the pickup clock race ahead of an approaching mouth.
     const rate = playing && !account ? Number(gameSpeed.value) : 1
     const steps = Math.ceil(rate * Math.max(1, dt / 0.06))
-    for (let i = 0; !ritual.active && i < steps; i++) {
+    for (let i = 0; !account && !ritual.active && i < steps; i++) {
       if (i > 0) {
         // Even at maximum diagnostic speed, stop within a single
         // physics step of the guard while the worker catches up.
@@ -1439,7 +1567,7 @@ async function main() {
       local,
       shelter(player.x, player.y, player.z),
     )
-    tools.update(player.yaw, playing && !dead() && !player.footing.down)
+    tools.update(player.yaw, playing && !dead() && !player.footing.down && !room?.typing())
     const camera = world.camera
     const breathing = ((0.008 + 0.009 * player.sprint) * Math.sin(clock * 1.43) * range('motion')) / 100
     camera.position.set(player.x, player.y + player.eye + player.bob + breathing, player.z)
@@ -1469,10 +1597,13 @@ async function main() {
       camera.position.y += 200 - player.footing.height
     } else if (view && !player.free && !player.mounted)
       wormCamera(camera, view, range('motion') / 100, engulfed)
-    const blast = street?.step(life.time, journey, player, (f) => audio.weapon(f))
+    const { crater, age } = world.works
+    const blast =
+      street?.step(life.time, journey, player, (f) => audio.weapon(f)) ??
+      (crater && shock?.observe(age, crater, player, (f) => audio.weapon(f)))
     if (blast) {
       world.works.age = blast.age
-      if (blast.age < 2) {
+      if (blast.age < 2 && shelter(player.x, player.y, player.z) < 0.85 && !worm.caught) {
         blackout.style.background = '#fff4d6'
         blackout.style.opacity = String(0.77 * Math.exp(-blast.age * 3.41))
       } else if (blackout.style.background) {
@@ -1573,12 +1704,32 @@ async function main() {
   let idle = 0
   engine.runRenderLoop(() => {
     const delta = engine.getDeltaTime() / 1000
+    // Resize before drawing. Resizing the back buffer between scene.render()
+    // and WebGPU's end-of-frame submit destroys the frame being submitted.
+    if (playing && res.value === '0' && delta > 0 && delta < 0.15) {
+      measure += delta
+      frames++
+      if (measure > 2) {
+        const fps = frames / measure
+        const prev = autoHeight
+        if (fps < 52) {
+          autoHeight = Math.max(720, Math.round(Math.min(engine.getRenderHeight(), autoHeight) * 0.85))
+          margin = 0
+        } else if (fps > 58 && ++margin >= 3) {
+          autoHeight = Math.min(MAX_HEIGHT, Math.round(autoHeight * 1.08))
+          margin = 0
+        }
+        if (prev !== autoHeight) resize()
+        frames = measure = 0
+      }
+    }
     // Keep the animated menu light on battery. Bypass the idle cap for
-    // live tuning and profiling, and freeze the landscape when paused.
-    if (!playing && !first && stats.hidden && !panel.open) {
+    // live tuning and profiling. The host keeps running in menus.
+    const background = document.hidden || !document.hasFocus()
+    if (!playing && !first && (background || (stats.hidden && !panel.open))) {
       idle += delta
-      if (idle < 0.031) return
-      tick(Math.min(idle, 0.06))
+      if (idle < (background ? 1 / 12 : 0.031)) return
+      tick(Math.min(idle, background ? 0.12 : 0.06))
       idle = 0
       return
     }
@@ -1622,23 +1773,6 @@ async function main() {
           : []),
       ].join('   ·   ')
       count = elapsed = 0
-    }
-    if (playing && res.value === '0' && delta > 0 && delta < 0.15) {
-      measure += delta
-      frames++
-      if (measure > 2) {
-        const fps = frames / measure
-        const prev = autoHeight
-        if (fps < 52) {
-          autoHeight = Math.max(720, Math.round(Math.min(engine.getRenderHeight(), autoHeight) * 0.85))
-          margin = 0
-        } else if (fps > 58 && ++margin >= 3) {
-          autoHeight = Math.min(MAX_HEIGHT, Math.round(autoHeight * 1.08))
-          margin = 0
-        }
-        if (prev !== autoHeight) resize()
-        frames = measure = 0
-      }
     }
   })
 }

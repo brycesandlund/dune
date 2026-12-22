@@ -1,0 +1,533 @@
+#lobby {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(18px, 5.5vh, 72px) var(--edge);
+  overflow: auto;
+  background:
+    linear-gradient(
+      96deg,
+      rgba(20, 14, 13, 0.86),
+      rgba(27, 16, 12, 0.54) 32%,
+      rgba(25, 18, 15, 0.05) 64%
+    ),
+    linear-gradient(to top, #160d09ab, transparent 24%, transparent 76%, #19110e52),
+    #342922 url('/first-light.webp') 64% center / cover;
+}
+#lobby header,
+#lobby footer,
+.ergTitle,
+.seedLabel,
+.seedRow,
+#testVisit {
+  display: flex;
+  align-items: center;
+}
+#lobby header,
+#lobby footer,
+.seedLabel {
+  justify-content: space-between;
+}
+.ergTitle {
+  gap: 18px;
+  text-transform: uppercase;
+  font-weight: 500;
+  font-size: 14px;
+  letter-spacing: 0.31em;
+}
+#lobby header,
+#lobby footer {
+  text-shadow: 0 1px 9px #190e0cbd;
+}
+#lobby footer {
+  min-height: 36px;
+  color: #fff0d6dc;
+}
+#testVisit {
+  gap: 12px;
+  text-decoration: none;
+  color: inherit;
+  padding: 10px 0;
+}
+#testVisit svg {
+  stroke: currentColor;
+  fill: none;
+  width: 19px;
+  stroke-width: 1.7;
+}
+#testVisit:hover {
+  color: #ffcf87;
+}
+#joinWorld {
+  margin: 32px 0 16px clamp(0px, 3.3vw, 74px);
+  width: min(386px, 100%);
+  flex-shrink: 0;
+  animation: appear 0.5s ease-out;
+}
+#lobby h1 {
+  font-size: clamp(46px, 5.6vw, 92px);
+  letter-spacing: 0.19em;
+  line-height: 1.07;
+  font-weight: 320;
+  margin: 0 0 0 -0.04em;
+  text-transform: uppercase;
+}
+#joinWorld p {
+  font-size: clamp(16px, 1.35vw, 19px);
+  line-height: 1.4;
+  letter-spacing: 0.025em;
+  margin: 10px 0 clamp(24px, 5vh, 54px);
+  color: #fce8ce;
+}
+#lobby label {
+  height: auto;
+  border: none;
+}
+#lobby .mono {
+  font-size: 12px;
+  letter-spacing: 0.19em;
+}
+#lobby input:not([type='radio']) {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 53px;
+  margin: 0;
+  padding: 0 16px;
+  cursor: text;
+  color: var(--paper);
+  background: transparent;
+  border: 0;
+  font:
+    400 20px 'IBM Plex Mono',
+    monospace;
+  letter-spacing: 0.12em;
+}
+#lobby .seedRow {
+  background: #20150f52;
+  border: 1px solid #ffe5bd75;
+  border-radius: 2px;
+}
+.seedLabel {
+  height: 28px;
+  margin-bottom: 4px;
+}
+#lobby #recent {
+  padding: 5px 0;
+  color: #ffdbab;
+  gap: 6px;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+}
+#recent svg {
+  width: 16px;
+}
+.seedRow button {
+  width: 50px;
+  height: 32px;
+  border-left: 1px solid #ffe5bd41;
+}
+#lobby .seedRow button:hover,
+#lobby #recent:hover {
+  color: #ffc274;
+}
+#chooseTraveller,
+#returning {
+  margin: 26px 0 30px;
+  padding: 0;
+  border: 0;
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+#chooseTraveller legend,
+#returning .mono {
+  padding: 0;
+  margin-bottom: 11px;
+}
+#lobby #chooseTraveller label {
+  position: relative;
+  flex: 1;
+  cursor: pointer;
+}
+#chooseTraveller input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+}
+#chooseTraveller span {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 49px;
+  width: 100%;
+  color: #f9e6d1c9;
+  gap: 13px;
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  border: 1px solid #ffe5bd55;
+  background: #20150f52;
+  border-radius: 2px;
+  transition: 0.18s;
+}
+#chooseTraveller span:before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+  border: 1px solid #ffe5bd75;
+}
+#chooseTraveller input:checked + span {
+  color: var(--paper);
+  border-color: #ffd59a;
+  background: #e1ae692d;
+}
+#chooseTraveller input:checked + span:before {
+  background: #ffce89;
+  border-color: #ffce89;
+}
+#chooseTraveller input:focus-visible + span {
+  outline: 2px solid #ffc578;
+  outline-offset: 3px;
+}
+#chooseTraveller label:hover span {
+  background: #e1ae6920;
+}
+#returning {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0;
+}
+#returning .mono {
+  grid-column: span 2;
+}
+#returning strong {
+  font-size: 25px;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  line-height: 49px;
+}
+#returning small {
+  text-transform: capitalize;
+  color: #ffdda7;
+  font-size: 15px;
+}
+#join {
+  width: 100%;
+  justify-content: space-between;
+  height: 59px;
+}
+#lobby button:disabled {
+  opacity: 0.57;
+  cursor: default;
+}
+#joinStatus,
+#keyStatus {
+  font-size: 15px;
+  margin-top: 10px;
+  color: #ffddaf;
+  min-height: 22px;
+}
+#lobby dialog {
+  width: min(444px, 94vw);
+  margin: auto;
+  max-height: 88dvh;
+}
+#lobby dialog .icon {
+  padding: 0;
+  letter-spacing: 0;
+  font-size: 24px;
+}
+#worldChoices button {
+  display: flex;
+  width: 100%;
+  padding: 16px 4px;
+  justify-content: space-between;
+  border-top: 1px solid #ffe5bd38;
+}
+#worldChoices button:hover,
+#generateKey:hover {
+  color: #ffca83;
+}
+#lobby dialog p {
+  font-size: 16px;
+  line-height: 1.45;
+  color: #fae7cf;
+}
+#backup small {
+  display: block;
+  font-size: 14px;
+  line-height: 1.44;
+  color: #f7ddc0c4;
+  margin: 8px 0 16px;
+}
+#backup button:not(.icon) {
+  font-size: 12px;
+  letter-spacing: 0.14em;
+}
+#secret code {
+  display: block;
+  color: #ffd797;
+  font-size: 14px;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+#secret button,
+#generateKey {
+  color: #ffdaa2;
+  padding: 8px 0;
+}
+#backup #generateKey:disabled {
+  display: none;
+}
+#backup #recover {
+  margin-top: 24px;
+  padding-top: 22px;
+  border-top: 1px solid #ffe5bd38;
+}
+#backup #privateKey {
+  border: 1px solid #ffe5bd70;
+  margin-top: 12px;
+  font-size: 15px;
+  letter-spacing: 0.03em;
+}
+#recover .enter {
+  height: 46px;
+  width: 100%;
+}
+@media (max-width: 780px) {
+  #lobby {
+    background-image:
+      linear-gradient(0deg, #100906e8, #1c0e09a1 52%, #21130e30 85%), url('/first-light.webp');
+    background-size: cover;
+    background-position: 66% center;
+  }
+  #joinWorld {
+    margin: auto 0 2vh;
+    padding-top: 19vh;
+    align-self: center;
+  }
+  #lobby h1 {
+    font-size: clamp(34px, 10vw, 55px);
+  }
+  .ergTitle {
+    font-size: 11px;
+    gap: 10px;
+    letter-spacing: 0.2em;
+  }
+  .ergTitle img {
+    width: 34px;
+    height: 34px;
+  }
+  #lobby .secondary,
+  #lobby footer {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    gap: 8px;
+  }
+}
+@media (max-height: 680px) {
+  #joinWorld {
+    padding-top: 0;
+    margin-top: 14px;
+    margin-bottom: 0;
+  }
+  #joinWorld h1 {
+    font-size: clamp(34px, 7vh, 56px);
+  }
+  #joinWorld p {
+    margin: 6px 0 14px;
+  }
+  #chooseTraveller,
+  #returning {
+    margin: 14px 0 18px;
+  }
+  #lobby {
+    padding-block: 14px;
+  }
+}
+
+body:not(.multiplayer) .shared {
+  display: none;
+}
+#identity {
+  display: block;
+  font-size: 16px;
+  margin-bottom: 5px;
+  letter-spacing: 0.19em;
+}
+.multiplayer #coordinates {
+  letter-spacing: 0.14em;
+  margin-top: 5px;
+}
+.multiplayer #saveAlert {
+  max-width: 90vw;
+  z-index: 3;
+  font-size: 16px;
+}
+.multiplayer #paused {
+  letter-spacing: 0.16em;
+  color: #ffe3b0;
+  text-shadow: 0 1px 7px #211511;
+}
+#presence {
+  margin-bottom: 18px;
+  text-shadow: 0 1px 6px #1c130e;
+}
+.worldActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 clamp(14px, 2.2vw, 50px);
+}
+.worldActions button {
+  font-size: 12px;
+  letter-spacing: 0.14em;
+}
+#casualty h2 {
+  font-size: clamp(23px, 3.3vw, 46px);
+  letter-spacing: 0.145em;
+  font-weight: 380;
+}
+#casualty p {
+  font-size: 17px;
+  line-height: 1.35;
+  color: #f2dfc6;
+  margin: 10px 0 16px;
+}
+#casualty time {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 19px;
+  color: #ffd38a;
+}
+#nearby {
+  position: fixed;
+  left: var(--edge);
+  top: 17%;
+  width: min(410px, 85vw);
+  z-index: 1;
+  pointer-events: none;
+}
+#voices {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-height: 24vh;
+  overflow: hidden;
+  justify-content: safe flex-end;
+}
+#voices p {
+  padding: 7px 12px;
+  margin: 0;
+  background: linear-gradient(90deg, #130f0ede, #130f0e9e);
+  text-shadow: 0 1px 3px #120b08;
+  color: #fff6e9;
+  line-height: 1.25;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  animation: appear 0.25s;
+}
+#voices strong {
+  display: inline-block;
+  margin-right: 12px;
+  font-weight: 550;
+  color: #ffcf85;
+  letter-spacing: 0.05em;
+}
+#nearby:has(#speak[hidden]) p.old {
+  display: none;
+}
+#speak {
+  display: flex;
+  align-items: center;
+  background: #140f0ee6;
+  border: 1px solid #fff1d570;
+  margin-top: 5px;
+  pointer-events: auto;
+}
+#speak input {
+  flex: 1;
+  padding: 12px;
+  font: inherit;
+  background: none;
+  color: var(--paper);
+  border: 0;
+  cursor: text;
+}
+#speak button {
+  height: 38px;
+  width: 40px;
+}
+#speak input:focus-visible {
+  outline: none;
+}
+#speak:focus-within {
+  border-color: #ffdb94;
+}
+#nearby:has(#speak:not([hidden])) #voices {
+  pointer-events: auto;
+  overflow: auto;
+  user-select: text;
+}
+@media (max-width: 800px) {
+  #presence {
+    margin-bottom: 12px;
+  }
+  .worldActions button {
+    font-size: 10px;
+    line-height: 1.45;
+    letter-spacing: 0.06em;
+    gap: 6px;
+  }
+  .worldActions button svg {
+    width: 14px;
+  }
+  .multiplayer #paused {
+    font-size: 10px;
+    letter-spacing: 0.08em;
+  }
+  #casualty p {
+    font-size: 15px;
+  }
+  .multiplayer #location {
+    display: flex;
+    top: 4vh;
+    gap: 10px;
+  }
+  .multiplayer #identity {
+    max-width: 54vw;
+    letter-spacing: 0.07em;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .multiplayer #coordinates {
+    font-size: 9px;
+  }
+}
+@media (max-height: 590px) {
+  .multiplayer main {
+    bottom: 5vh;
+  }
+  .worldActions button {
+    padding-block: 7px;
+  }
+  #casualty p {
+    font-size: 14px;
+    margin: 4px 0;
+  }
+  #casualty h2 {
+    font-size: 20px;
+  }
+  .multiplayer #paused {
+    margin-bottom: 9px;
+  }
+  #presence {
+    margin-bottom: 8px;
+  }
+}

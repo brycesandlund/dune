@@ -1,0 +1,184 @@
+import type { Journey } from '../journey.ts'
+import {
+  decodeFrame,
+  type WireFrame,
+  STEP_SECONDS,
+  type Action,
+  type Frame,
+  type Identity,
+  type Input,
+  type Journal,
+  type Join,
+  type Ledger,
+  type Notice,
+  type Packet,
+  type Sex,
+  type Welcome,
+} from './protocol.ts'
+
+// The transport consumes reliable deltas immediately, even when assets
+// are loading or rendering has been suspended in a background tab.
+export class Channel {
+  readonly seed: number
+  identity!: Identity
+  calendar = 0
+  latest!: Frame
+  inventory!: Journal
+  ledger!: Ledger
+  visits: number[] = []
+  frames: Frame[] = []
+  notices: Notice[] = []
+  revision = 0
+  epoch = 0
+  ended = ''
+  online = false
+  received = 0
+  seq = 0
+  private sex: Sex
+  private ws?: WebSocket
+  // An automatic retry must never replace a newer tab or start a new life.
+  private readonly session = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+  private closed = false
+  private pending: Action[] = []
+  private sent = -Infinity
+  private retry = 0
+  private backoff = 350
+  private constructor(seed: number, sex: Sex) {
+    this.seed = seed
+    this.sex = sex
+  }
+  static async open(seed: number, sex: Sex) {
+    const c = new Channel(seed, sex)
+    await new Promise<void>((resolve, reject) => c.connect(resolve, reject))
+    window.addEventListener('pagehide', () => c.close(), { once: true })
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted) location.reload()
+    })
+    return c
+  }
+  get run() {
+    const { time, self, plane } = this.latest
+    const { x, z, yaw, pitch, water, equipped, shield, hooks } = self
+    const journey: Journey = {
+      equipped,
+      shield,
+      hooks,
+      marks: [...this.inventory.marks, ...this.ledger.marks],
+      damage: { ...this.ledger.damage },
+      releasedAt: this.ledger.releasedAt,
+      flight: { x: plane.x, y: plane.y, z: plane.z, yaw: plane.yaw, piloted: plane.piloted },
+    }
+    return {
+      seed: this.seed,
+      calendar: this.calendar,
+      time,
+      x,
+      z,
+      yaw,
+      pitch,
+      water,
+      journey,
+      found: this.inventory.found.slice(),
+      explored: this.visits.splice(0),
+    }
+  }
+  private receive(raw: WireFrame) {
+    const frame = decodeFrame(raw, this.frames.at(-1))
+    this.received = performance.now()
+    this.latest = frame
+    if (frame.inventory) this.inventory = frame.inventory
+    if (frame.ledger) this.ledger = frame.ledger
+    if (frame.inventory || frame.ledger) this.revision++
+    if (frame.visits) for (const key of frame.visits) this.visits.push(key)
+    this.frames.push(frame)
+    if (this.frames.length > 8) this.frames.shift()
+  }
+  private accept(packet: Welcome) {
+    this.epoch++
+    this.online = true
+    this.identity = packet.identity
+    this.calendar = packet.calendar
+    this.seq = 0
+    this.sent = -Infinity
+    this.backoff = 350
+    this.frames.length = 0
+    this.notices.length = 0
+    this.visits.length = 0
+    this.receive(packet.frame)
+  }
+  private connect(ready?: () => void, failed?: (e: Error) => void) {
+    const url = new URL('/api/world', location.href)
+    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const ws = (this.ws = new WebSocket(url))
+    const timeout = window.setTimeout(() => ws.close(), 10500)
+    ws.onopen = () => {
+      const join: Join = {
+        type: 'join',
+        seed: this.seed,
+        sex: this.sex,
+        session: this.session,
+        resume: this.identity?.id,
+      }
+      ws.send(JSON.stringify(join))
+    }
+    ws.onmessage = (e) => {
+      if (this.closed || ws !== this.ws) return
+      const packet = JSON.parse(e.data) as Packet
+      if (packet.type === 'joined') {
+        clearTimeout(timeout)
+        if (this.identity && this.identity.id !== packet.identity.id) {
+          this.ended = 'Your traveller changed. Return to the world list.'
+          this.close()
+          return
+        }
+        this.accept(packet)
+        ready?.()
+      } else if (packet.type === 'frame') this.receive(packet)
+      else if (packet.type === 'error' || packet.type === 'expired') {
+        const reason =
+          packet.type === 'error'
+            ? packet.message
+            : 'Your revival window ended. Start a new life in this world.'
+        this.ended = reason
+        this.close()
+        failed?.(new Error(reason))
+      } else {
+        if (this.notices.length >= 64) this.notices.shift()
+        this.notices.push(packet)
+      }
+    }
+    ws.onclose = () => {
+      clearTimeout(timeout)
+      if (this.closed || ws !== this.ws) return
+      this.online = false
+      this.pending.length = 0
+      if (!this.identity) {
+        failed?.(new Error('Could not reach the world. Check your connection and allow cookies.'))
+        return
+      }
+      this.retry = window.setTimeout(() => this.connect(), this.backoff)
+      this.backoff = Math.min(4000, this.backoff * 1.7)
+    }
+  }
+  close() {
+    this.closed = true
+    this.online = false
+    clearTimeout(this.retry)
+    this.ws?.close()
+  }
+  act = (action: Action) => {
+    if (this.online && this.pending.length < 8) this.pending.push(action)
+  }
+  input(mask: number, yaw: number, pitch: number, now: number, aboard = false) {
+    const ws = this.ws
+    if (!this.online || ws?.readyState !== WebSocket.OPEN || ws.bufferedAmount > 16384) return
+    const delay = now - this.sent
+    if (delay < STEP_SECONDS * 1000 - 1 && !this.pending.length) return
+    const packet: Input = { type: 'input', seq: ++this.seq, mask, yaw, pitch }
+    if (aboard) packet.aboard = true
+    if (this.pending.length) packet.actions = this.pending.splice(0, 4)
+    this.sent = now
+    ws.send(JSON.stringify(packet))
+    return packet
+  }
+}

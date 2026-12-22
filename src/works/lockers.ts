@@ -1,3 +1,4 @@
+import { rackId } from '../online/protocol.ts'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Direction } from '../cycle.ts'
 import { has, type Journey } from '../journey.ts'
@@ -6,7 +7,7 @@ import { type Weapon, weapons } from '../arms.ts'
 import type { Terrain } from '../terrain.ts'
 import { blade } from '../arms.ts'
 import { Model, iron, steel, brass, lamp, hazard, rubber, shell, sides, type Paint } from './model.ts'
-import { crate } from './salvage.ts'
+import { crate } from './cargo.ts'
 import { weapon } from './arms.ts'
 import type { Works } from './scene.ts'
 import { drape, night, pipe, carbon } from '../people/cloth.ts'
@@ -177,6 +178,10 @@ interface Locker extends Find {
   gear: Mesh
 }
 export class Lockers {
+  spent?: Set<string>
+  private available(l: Locker, j: Journey) {
+    return !this.spent?.has(rackId(l)) && !has(j, l.id)
+  }
   private nearby = new Map<string, Locker>()
   private terrain: Terrain
   private works: Works
@@ -229,14 +234,15 @@ export class Lockers {
     for (const l of this.nearby.values()) {
       l.base.position.y = this.works.floor(l.x, l.z)
       const live = this.works.fixture(
-        's' + Math.round(l.x) + ',' + Math.round(l.z),
+        rackId(l),
         l.base.position,
-        0.59,
-        0.39,
-        l.id === 'stillsuit' ? 2.38 : 1.23,
+        l.id === 'stillsuit' ? 0.74 : 0.705,
+        l.id === 'stillsuit' ? 0.46 : 0.536,
+        l.id === 'stillsuit' ? 2.38 : 1.735,
+        l.base.rotation.y,
       )
       l.base.setEnabled(live)
-      l.gear.setEnabled(live && !has(j, l.id))
+      l.gear.setEnabled(live && this.available(l, j))
       this.works.casters.push(l.base, l.gear)
     }
   }
@@ -245,21 +251,11 @@ export class Lockers {
       d = 2.95
     for (const l of this.nearby.values()) {
       const dist = Math.hypot(p.x - l.x, p.z - l.z, p.y - l.base.position.y)
-      if (dist < d && l.base.isEnabled() && !has(j, l.id)) {
+      if (dist < d && l.base.isEnabled() && this.available(l, j)) {
         d = dist
         best = l
       }
     }
     return best
-  }
-  collide(p: Direction) {
-    for (const l of this.nearby.values()) {
-      if (!l.base.isEnabled()) continue
-      const a = p.x - l.x,
-        b = p.z - l.z
-      if (Math.abs(a) > 0.978 || Math.abs(b) > 0.76 || p.y > l.base.position.y + 1.35) continue
-      if (0.978 - Math.abs(a) < 0.76 - Math.abs(b)) p.x = l.x + Math.sign(a || 1) * 0.978
-      else p.z = l.z + Math.sign(b || 1) * 0.76
-    }
   }
 }

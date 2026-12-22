@@ -1,8 +1,10 @@
+import { dye, gaiter, ridingCoat, linenSleeve, wrapDye } from './dyes.ts'
 import { coat } from './civic.ts'
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Works } from '../works/scene.ts'
-import { sides, type Model } from '../works/model.ts'
+import { hookHead } from '../works/hooks.ts'
+import { brass, iron, sides, Model } from '../works/model.ts'
 import { clamp, mix, smooth } from '../geography.ts'
 import { weapon } from '../works/arms.ts'
 import { blade } from '../arms.ts'
@@ -14,35 +16,98 @@ export function rig(person: Person, works: Works) {
   const local = person.local,
     v = person.post.variant,
     w = person.post.weapon
+  const visitor = person.traveller
+  const robe = visitor && !visitor.suited
   const role = person.post.role,
-    civic = role === 'marshal' || role === 'artisan'
-  const group = (civic ? role : local ? 'guide' : 'sentry') + v + '/'
+    civic = !!robe || role === 'marshal' || role === 'artisan'
+  const group = robe
+    ? 'robe' + visitor.outfit + '/'
+    : (civic ? role : local ? 'guide' : 'sentry') + v + '/'
   const parts: Mesh[] = []
   function mount(name: string, make: () => Model, parent?: Mesh, x = 0, y = 0, z = 0) {
-    const mesh = works.instance(group + name, make)
+    const fabric = robe && name === 'head'
+    const mesh = works.instance(
+      (name === w ? 'equipment/' : group) + name,
+      fabric ? () => dye(make(), wrapDye(visitor.outfit), v === 3 ? 0.78 : 1) : make,
+    )
     parts.push(mesh)
     if (parent) mesh.parent = parent
     mesh.position.set(x, y, z)
     return mesh
   }
-  const chest = mount('body', () => (civic ? coat(v, role === 'marshal') : body(local, v)))
+  const chest = mount('body', () =>
+    civic ? coat(v, role === 'marshal', visitor?.outfit) : body(local, v),
+  )
   const mantle = local && !civic ? mount('cloak', () => cloak(v), chest, 0, 0.49, -0.18) : undefined
   const headMesh = mount('head', () => head(local, v), chest, 0, neck, 0.009)
   chest.scaling.setAll(person.scale)
+  if (visitor?.woman) {
+    chest.scaling.x *= 0.89
+    chest.scaling.z *= 0.94
+    headMesh.scaling.set(1.06, 0.965, 1.02)
+  }
   const limbs = sides.map((s) => {
-    const upper = mount('upper' + s, () => leg(local, true, s, v), chest, s * 0.1, 0.0)
-    const shin = mount('shin', () => leg(local, false, s, v), upper, 0, -thigh)
+    const upper = mount(
+      'upper' + s,
+      () => (robe ? ridingCoat(visitor.outfit, s) : leg(local, true, s, v)),
+      chest,
+      s * 0.1,
+      0.0,
+    )
+    const shin = mount(
+      'shin' + (robe ? s : ''),
+      () => (robe ? gaiter(visitor.outfit, s) : leg(local, false, s, v)),
+      upper,
+      0,
+      -thigh,
+    )
     const foot = mount('boot', () => shoe(local), shin, 0, -calf)
     const sleeveTop = mount(
       'shoulder' + s,
-      () => sleeve(local, false, s, v),
+      () => (robe ? linenSleeve(visitor.outfit, s, false) : sleeve(local, false, s, v)),
       chest,
       s * 0.232,
       shoulder,
       -0.014,
     )
-    const hand = mount('hand' + s, () => sleeve(local, true, s, v), sleeveTop, 0, -arm)
-    return { s, upper, shin, foot, sleeveTop, hand }
+    const hand = mount(
+      'hand' + s,
+      () => (robe ? linenSleeve(visitor.outfit, s, true) : sleeve(local, true, s, v)),
+      sleeveTop,
+      0,
+      -arm,
+    )
+    const hook = visitor?.hooks
+      ? mount('hook' + s, () => hookHead(s), hand, 0, -reach, 0.139)
+      : undefined
+    const grip = visitor?.hooks
+      ? mount(
+          'handle',
+          () => {
+            const m = new Model()
+            m.rail(iron, [0, 0, -0.144], [0, 0, 0.139], 0.016, 10)
+            for (const z of [-0.101, 0.115]) m.rail(brass, [0, 0, z], [0, 0, z + 0.011], 0.019, 10)
+            return m
+          },
+          hand,
+          0,
+          -reach,
+          0,
+        )
+      : undefined
+    const line = visitor?.hooks
+      ? mount(
+          'rider line' + s,
+          () => {
+            const m = new Model()
+            m.rail([0.127, 0.08, 0.052, 4], [0, 0, 0], [s * 0.8, -0.88, 1.6], 0.011, 7)
+            return m
+          },
+          chest,
+        )
+      : undefined
+    if (hook) hook.rotation.x = Math.PI / 2
+    return { s, upper, shin, foot, sleeveTop, hand, hook, grip, line }
   })
   const edged = blade(w)
   const gun = mount(w, () => weapon(w), edged ? limbs[0].hand : chest)
@@ -80,11 +145,20 @@ export function rig(person: Person, works: Works) {
     const footing = person.footing
     const brace = footing.brace * (1 - fall)
     const kneel = footing.drop * (1 - fall)
-    const tip = footing.pitch * (1 - fall)
+    const riding = !!visitor?.riding
+    const crouch = (riding ? 0.42 : (visitor?.crouch ?? 0)) * (1 - fall) * (1 - kneel)
+    const tip = footing.pitch * (1 - fall) + crouch * 0.535
     const roll = footing.roll * (1 - fall)
     const heave = (0.016 + 0.026 * run) * walk * Math.cos((gait - 0.54) * 2)
     const scale = person.scale
-    const height = hip + 0.004 * breath - 0.026 * walk - heave - 0.832 * fall - footing.sink * (1 - fall)
+    const height =
+      hip -
+      crouch * 0.427 +
+      0.004 * breath -
+      0.026 * walk -
+      heave -
+      0.832 * fall -
+      footing.sink * (1 - fall)
     chest.position.set(person.x, person.y + height * scale, person.z)
     const lean = (0.057 + 0.124 * run) * walk
     chest.rotation.set(
@@ -128,7 +202,7 @@ export function rig(person: Person, works: Works) {
     // ground speed at contact and release, then swing the leg through.
     const length = person.stepLength / scale
     const support = 0.68 / length
-    for (const { s, upper, shin, foot, sleeveTop, hand } of limbs) {
+    for (const { s, upper, shin, foot, sleeveTop, hand, hook, grip, line } of limbs) {
       const phase = gait + (s === 1 ? 0 : Math.PI)
       const f = (phase / Math.PI) % 2
       const t = clamp((f - support) / (2 - support))
@@ -140,8 +214,11 @@ export function rig(person: Person, works: Works) {
         walk * (0.11 + 0.147 * run) * Math.sin(t * Math.PI) ** 2 * (1 + 0.63 * Math.cos(t * Math.PI))
       const x = person.x + scale * (forward * Math.sin(yaw) + s * 0.137 * Math.cos(yaw))
       const z = person.z + scale * (forward * Math.cos(yaw) - s * 0.137 * Math.sin(yaw))
-      const under = works.floor(x, z) - 0.03
-      const drop = clamp((chest.position.y - under) / scale - 0.088 - rise, 0.54, 0.881)
+      const under =
+        riding || visitor?.airborne
+          ? person.y + (visitor?.airborne ? 0.12 + 0.07 * s : 0)
+          : works.floor(x, z) - 0.03
+      const drop = clamp((chest.position.y - under) / scale - 0.088 - rise, 0.54 - crouch * 0.24, 0.881)
       const span = clamp(Math.hypot(forward, drop), 0.18, thigh + calf - 0.0002)
       const bend = Math.acos(
         clamp((span * span - thigh * thigh - calf * calf) / (2 * thigh * calf), -1, 1),
@@ -158,16 +235,33 @@ export function rig(person: Person, works: Works) {
         shin.rotation.x = mix(shin.rotation.x, 1.7 + knee - Math.atan(footing.grade), kneel)
         foot.rotation.x = mix(foot.rotation.x, -0.3, kneel)
       } else upper.rotation.x -= tip
-      if (!edged && !person.disarmed && fall < 0.18 && (s === -1 || w !== 'maula')) {
+      if (hook && grip && line) {
+        hook.setEnabled(!riding && fall < 0.18)
+        grip.setEnabled(fall < 0.18)
+        line.setEnabled(riding)
+      }
+      if (riding && line) {
+        upper.rotation.z = s * 0.19
+        reachPoint.set(s * 0.241, 0.237 + 0.035 * Math.sin(time * 3.1 + s), 0.488)
+        grasp(sleeveTop, hand, reachPoint, s)
+        line.position.copyFrom(reachPoint)
+      } else if (!edged && !person.disarmed && fall < 0.18 && (s === -1 || w !== 'maula')) {
         grasp(sleeveTop, hand, s === -1 ? gun.position : foregrip, s)
       } else {
         sleeveTop.rotationQuaternion = hand.rotationQuaternion = null
         sleeveTop.rotation.set(
-          0.158 + Math.cos(phase) * walk * (0.32 + run * 0.38),
+          0.158 -
+            crouch * 0.52 -
+            (visitor?.hooks ? 0.58 : 0) +
+            Math.cos(phase) * walk * (0.32 + run * 0.38),
           0,
-          (0.103 + fall * 0.68 + person.hurt * 0.56) * s,
+          (0.132 + crouch * 0.193 + fall * 0.68 + person.hurt * 0.56) * s,
         )
         hand.rotation.set(-0.255 - walk * 0.27 - run * 0.54, 0, 0)
+      }
+      if (edged && visitor && !person.disarmed && s === -1) {
+        sleeveTop.rotation.x -= aim * 1.08
+        hand.rotation.x -= aim * 0.83
       }
       if (brace && (person.disarmed || s === 1 || edged)) {
         // Invert the leaning chest transform to reach a patch of ground

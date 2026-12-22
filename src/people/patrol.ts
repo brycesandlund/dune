@@ -75,6 +75,17 @@ export class Person implements Direction {
   z: number
   y = 0
   yaw: number
+  // Present only on a render replica. No traveller runs through patrol AI.
+  traveller?: {
+    outfit: number
+    woman: boolean
+    suited: boolean
+    crouch: number
+    shield: boolean
+    riding: boolean
+    hooks: boolean
+    airborne: boolean
+  }
   // A field exercise can supply a moving destination and sight line
   // without changing the patrol or its ordinary steering rules.
   duty?: { destination?: Point; aim?: Direction; pace: number }
@@ -115,6 +126,7 @@ export class Person implements Direction {
     return this.post.role !== 'guard'
   }
   get scale() {
+    if (this.traveller) return 1
     return this.local ? [0.965, 1.017, 1.06, 1][this.post.variant] : 1.052 + 0.018 * this.post.variant
   }
   get label() {

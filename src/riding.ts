@@ -71,12 +71,13 @@ export class Riding {
     save: () => void,
     tell: (line: string, ms?: number) => void,
     fate: () => number = Math.random,
+    resume = true,
   ) {
     this.fate = fate
     this.j = j
     this.save = save
     this.tell = tell
-    this.active = worm.state.charges.find((w) => w.hooks)
+    if (resume) this.active = worm.state.charges.find((w) => w.hooks)
     if (this.active) {
       p.mounted = true
       this.pose(this.active, p)

@@ -1,0 +1,127 @@
+import { rescueTarget } from './commands.ts'
+import type { Room } from './room.ts'
+import { distance } from '../src/combat.ts'
+import type { Traveller } from './character.ts'
+import {
+  packOther,
+  packApproach,
+  type WireFrame,
+  type Actor,
+  type Effects,
+  type PackedOther,
+} from '../src/online/protocol.ts'
+
+const q = (n: number) => Math.round(n * 1000) / 1000
+
+// Compare rounded, public values. A row containing a new footing object
+// is always sent so a falling body keeps animating even when stationary.
+function changes<Row extends unknown[]>(previous: Row[], rows: Row[]) {
+  return rows.map((row, i) => {
+    const old = previous[i]
+    return old?.length === row.length && row.every((v, k) => old[k] === v) ? i : row
+  })
+}
+
+// Each socket has its own cursor. Never advance it when skipping a
+// congested connection, and always send a complete first snapshot.
+export class Snapshot {
+  private ledger = ''
+  private inventory = ''
+  private visited = 0
+  private people: Actor[] = []
+  private players: PackedOther[] = []
+  frame(room: Room, t: Traveller): WireFrame {
+    const { field, history } = room
+    const f = field.plane
+    const scour = field.ground.scour
+    const actors: Actor[] = [],
+      players: PackedOther[] = [],
+      flashes: Effects[] = []
+    const { bank, pitch, above, power, blades, climb, threat } = f
+    const frame: WireFrame = {
+      type: 'frame',
+      time: room.time,
+      self: { ...t.self(t.riding.active && room.id(t.riding.active)), rescue: rescueTarget(room, t) },
+      players: [],
+      actors,
+      flashes,
+      rockets: [],
+      plane: {
+        ...f.ship,
+        driver: room.pilot?.identity.id,
+        bank,
+        pitch,
+        above,
+        power,
+        blades,
+        climb,
+        threat,
+      },
+      worms: room.worm.state.charges.map((w) => packApproach(w, room.id(w))),
+      pressure: t.pressure,
+      scour: scour.profile.slice(0, 8 * scour.count),
+    }
+    for (const other of room.party.values()) {
+      if (other !== t && distance(t.p, other.p) < 930) players.push(packOther(other.other()))
+      for (const fx of other.battle.flashes) {
+        if (fx.remaining <= 0 || Math.min(distance(fx.from, t.p), distance(fx.to, t.p)) > 1800) continue
+        // Only the wearer gets a camera flash. The other players see a
+        // pulse travelling over that person's field at the impact point.
+        const field =
+          other !== t && fx.field && 'direction' in fx.field
+            ? { ...fx.field, holder: other.identity.id }
+            : fx.field
+        flashes.push({ ...fx, field, id: room.id(fx), mine: other === t && fx.mine })
+      }
+      for (const rocket of other.battle.rockets)
+        if (distance(t.p, rocket.tip) < 930) frame.rockets.push(rocket)
+    }
+    for (const [id, a] of room.people) {
+      if (distance(a, t.p) > 930) continue
+      const actor: Actor = [
+        id,
+        q(a.x),
+        q(a.y),
+        q(a.z),
+        q(a.yaw),
+        q(a.speed),
+        q(a.stride),
+        q(a.gaze),
+        q(a.pitch),
+        q(a.aiming),
+        q(a.hp),
+        q(a.fall),
+        q(a.hurt),
+        +a.disarmed,
+      ]
+      if (a.footing.down || a.footing.height) actor.push({ ...a.footing })
+      actors.push(actor)
+    }
+    frame.players = changes(this.players, players)
+    frame.actors = changes(this.people, actors)
+    this.players = players
+    this.people = actors
+    const ledger = {
+      marks: history.marks,
+      damage: history.damage ?? {},
+      releasedAt: history.releasedAt,
+      spent: [...room.spent.keys()],
+    }
+    const digest = JSON.stringify(ledger)
+    if (this.ledger !== digest) {
+      this.ledger = digest
+      frame.ledger = ledger
+    }
+    const inventory = { marks: t.j.marks, found: t.found }
+    const items = JSON.stringify(inventory)
+    if (this.inventory !== items) {
+      this.inventory = items
+      frame.inventory = inventory
+    }
+    if (t.route.route.length > this.visited) {
+      frame.visits = t.route.route.slice(this.visited)
+      this.visited = t.route.route.length
+    }
+    return frame
+  }
+}

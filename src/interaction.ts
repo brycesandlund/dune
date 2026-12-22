@@ -1,3 +1,5 @@
+import { talkHeight, talkRange } from './people/lessons.ts'
+import { rackId, type Action as Command } from './online/protocol.ts'
 import type { createWorld } from './world.ts'
 import {
   has,
@@ -29,20 +31,21 @@ export function interaction(
   message: (line: string, ms?: number) => void,
   pickup: (kind: 'flask' | 'clasp') => void,
   offer: (b: Burrow) => void,
+  send?: (a: Command) => void,
 ) {
-  function nearest(p: Player, reach = 3.25) {
+  function nearest(p: Player, reach = talkRange) {
     let best = reach,
       found: Person | undefined
     for (const person of world.company.people.values()) {
-      if (person.hp <= 0 || person.footing.down) continue
+      if (person.traveller || person.hp <= 0 || person.footing.down) continue
       const x = person.x - p.x,
         z = person.z - p.z,
         y = person.y - p.y
       const d = Math.hypot(x, y, z)
-      if (d >= best || d < 0.01 || (person.local && d > 3.25)) continue
+      if (d >= best || d < 0.01 || (person.local && d > talkRange)) continue
       if (d > 1.6 && (x * Math.sin(p.yaw) + z * Math.cos(p.yaw)) / d < 0.31) continue
       if (
-        world.works.trace({ x: p.x, y: p.y + 1.26, z: p.z }, { x: x / d, y: y / d, z: z / d }, d) <
+        world.works.trace({ x: p.x, y: p.y + talkHeight, z: p.z }, { x: x / d, y: y / d, z: z / d }, d) <
         d - 0.18
       )
         continue
@@ -66,6 +69,7 @@ export function interaction(
       return {
         label: 'Recover ' + supplies[item.id],
         run: () => {
+          if (send) return send({ kind: 'take', id: rackId(item) })
           if (!award(j, item.id)) return
           pickup('clasp')
           let hint = ''
@@ -98,6 +102,7 @@ export function interaction(
     if (has(j, 'extractor') && life.water < 0.995)
       for (const person of world.company.people.values()) {
         if (
+          person.traveller ||
           person.hp > 0 ||
           person.local ||
           Math.hypot(person.x - p.x, person.y - p.y, person.z - p.z) > 2.7
@@ -108,6 +113,7 @@ export function interaction(
         return {
           label: 'Reclaim water',
           run: () => {
+            if (send) return send({ kind: 'extract', id: person.post.id })
             if (!award(j, key)) return
             pickup('flask')
             life.water = Math.min(1, life.water + recovered)

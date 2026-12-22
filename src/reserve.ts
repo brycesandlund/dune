@@ -77,7 +77,7 @@ export class StreetView {
   readonly target = '@519,255'
   readonly point = targetPoint(this.target)
   private ignition: number
-  private arrival = Infinity
+  private wave = new ShockWave(true)
   constructor(time: number) {
     this.ignition = time + 3
   }
@@ -85,12 +85,31 @@ export class StreetView {
     const age = time - this.ignition
     if (age < 0) return
     if (journey.releasedAt === undefined && !releaseReserve(journey, this.target, this.ignition)) return
-    if (
-      this.arrival === Infinity &&
-      wavefront(age) >= Math.hypot(player.x - this.point.x, player.z - this.point.z)
-    ) {
-      this.arrival = time
-      const from = { x: this.point.x, y: 0, z: this.point.z }
+    return this.wave.observe(age, this.point, player, sound)
+  }
+}
+
+// Each observer hears the front at their own position. Joining inside
+// an old scar must never replay the impact.
+export class ShockWave {
+  private arrival = Infinity
+  private observed: boolean
+  constructor(presentAtRelease = false) {
+    this.observed = presentAtRelease
+  }
+  observe(
+    age: number,
+    point: { x: number; z: number },
+    player: Pick<Player, 'x' | 'z'>,
+    sound: (f: Flash) => void,
+  ) {
+    const d = Math.hypot(player.x - point.x, player.z - point.z)
+    if (age < 0 || d > 20600) return
+    if (!this.observed && age > 0.16 && wavefront(age - 0.16) > d) this.arrival = -Infinity
+    this.observed = true
+    if (age < relayDuration && this.arrival === Infinity && wavefront(age) >= d) {
+      this.arrival = age
+      const from = { ...point, y: 0 }
       sound({
         kind: 'atomic',
         mine: false,
@@ -100,7 +119,7 @@ export class StreetView {
         duration: relayDuration,
       })
     }
-    return { age, impact: time - this.arrival }
+    return { age, impact: age - this.arrival }
   }
 }
 

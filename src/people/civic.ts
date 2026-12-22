@@ -2,15 +2,21 @@ import { Model, brass, shade, sides, iron, rubber, type Paint } from '../works/m
 import type { Works } from '../works/scene.ts'
 import { clamp } from '../geography.ts'
 import { drape, canvas, belt, night, carbon, sand, signal } from './cloth.ts'
+import { braid, clothDye, hemLength, wrapDye } from './dyes.ts'
 import { cover, weave, cloak } from './kit.ts'
 import type { Person } from './patrol.ts'
 
 const cloaks: Paint[] = [[0.12, 0.257, 0.226, 4], [0.63, 0.282, 0.122, 4], sand, [0.341, 0.184, 0.17, 4]]
 const uniform: Paint = [0.054, 0.118, 0.113, 4]
-export function coat(v: number, marshal: boolean) {
+export function coat(v: number, marshal: boolean, outfit?: number) {
   const m = new Model()
-  const c = marshal ? uniform : cloaks[v]
-  const sash = marshal ? belt : shade(cloaks[(v + 3) % 4], 0.69)
+  const c = outfit !== undefined ? clothDye(outfit) : marshal ? uniform : cloaks[v]
+  const sash =
+    outfit !== undefined
+      ? shade(wrapDye(outfit), 0.69)
+      : marshal
+        ? belt
+        : shade(cloaks[(v + 3) % 4], 0.69)
   drape(
     m,
     c,
@@ -53,7 +59,7 @@ export function coat(v: number, marshal: boolean) {
     28,
     0.019,
   )
-  const scarf = marshal ? uniform : shade(cover(v), 1.373)
+  const scarf = outfit !== undefined ? wrapDye(outfit) : marshal ? uniform : shade(cover(v), 1.373)
   for (let j = 0; j < 4; j++) {
     const y = 0.429 + j * 0.037,
       w = 0.248 - j * 0.032
@@ -70,31 +76,45 @@ export function coat(v: number, marshal: boolean) {
       j % 2 ? 0.044 : -0.037,
     )
   }
-  // Pleated cloak with a heavier embroidered hem.
-  drape(
-    m,
-    c,
-    [
-      [-0.624, 0.357, 0.226, -0.128],
-      [-0.47, 0.324, 0.208, -0.119],
-      [-0.282, 0.268, 0.212, -0.072],
-      [-0.124, 0.229, 0.171, -0.05],
-      [-0.09, 0.213, 0.151, -0.046],
-    ],
-    0.064,
-    36,
-  )
-  drape(
-    m,
-    sash,
-    [
-      [-0.638, 0.364, 0.235, -0.128],
-      [-0.612, 0.362, 0.234, -0.128],
-      [-0.59, 0.352, 0.23, -0.128],
-    ],
-    0.062,
-    36,
-  )
+  // Citizens wear an unbroken cloak. Travellers wear a split riding coat.
+  if (outfit === undefined) {
+    drape(
+      m,
+      c,
+      [
+        [-0.624, 0.357, 0.226, -0.128],
+        [-0.47, 0.324, 0.208, -0.119],
+        [-0.282, 0.268, 0.212, -0.072],
+        [-0.124, 0.229, 0.171, -0.05],
+        [-0.09, 0.213, 0.151, -0.046],
+      ],
+      0.064,
+      36,
+    )
+    drape(
+      m,
+      sash,
+      [
+        [-0.638, 0.364, 0.235, -0.128],
+        [-0.612, 0.362, 0.234, -0.128],
+        [-0.59, 0.352, 0.23, -0.128],
+      ],
+      0.062,
+      36,
+    )
+  } else {
+    // Two bands of contrasting braid, with a stitched facing.
+    const trim = braid(outfit)
+    for (const s of sides) {
+      const x = 0.03 * s
+      m.rail(trim, [x, 0.127, 0.16], [x, 0.444, 0.157], 0.005, 6)
+      for (let i = 0; i < 9; i++) {
+        const y = 0.139 + 0.032 * i
+        m.rail(trim, [x, y, 0.16], [x * 1.48, y + 0.014, 0.16], 0.0022, 5)
+        m.rail(trim, [x * 1.48, y + 0.014, 0.16], [x, y + 0.029, 0.16], 0.0022, 5)
+      }
+    }
+  }
   m.box(brass, 0, 0.083, 0.165, 0.067, 0.052, 0.018, 0.012)
   for (const s of sides) {
     m.rail(marshal ? brass : sash, [s * 0.181, 0.507, 0.123], [0.022 * s, 0.128, 0.151], 0.014, 7)
@@ -110,16 +130,31 @@ export function coat(v: number, marshal: boolean) {
 // left and right sides in counterphase and keep the full rig up close.
 export function distant(person: Person, works: Works) {
   const { role, variant: v } = person.post
-  const civic = role === 'artisan' || role === 'marshal'
-  const c = role === 'marshal' ? uniform : civic ? cloaks[v] : person.local ? night : carbon
-  const prefix = 'far ' + role + v
+  const visitor = person.traveller
+  const robe = visitor && !visitor.suited
+  const civic = !!robe || role === 'artisan' || role === 'marshal'
+  const c = robe
+    ? clothDye(visitor.outfit)
+    : role === 'marshal'
+      ? uniform
+      : civic
+        ? cloaks[v]
+        : person.local
+          ? night
+          : carbon
+  const prefix = robe ? 'far robe ' + visitor.outfit : 'far ' + role + v
   const body = works.instance(prefix, () => {
     const m = new Model()
     drape(
       m,
       c,
       [
-        [civic ? -0.638 : -0.09, civic ? 0.36 : 0.165, civic ? 0.23 : 0.136, civic ? -0.128 : 0],
+        [
+          robe ? -hemLength(visitor.outfit) : civic ? -0.638 : -0.09,
+          civic ? 0.34 : 0.165,
+          civic ? 0.23 : 0.136,
+          robe ? -0.06 : civic ? -0.128 : 0,
+        ],
         [civic ? -0.26 : -0.03, civic ? 0.265 : 0.172, civic ? 0.207 : 0.139, civic ? -0.072 : 0],
         [0.08, 0.176, 0.136],
         [0.45, 0.23, 0.129],
@@ -130,7 +165,7 @@ export function distant(person: Person, works: Works) {
     )
     drape(
       m,
-      person.local ? cover(v) : iron,
+      robe ? wrapDye(visitor.outfit) : person.local ? cover(v) : iron,
       [
         [0.455, 0.223, 0.167],
         [0.59, 0.14, 0.14],
@@ -154,6 +189,7 @@ export function distant(person: Person, works: Works) {
     return m
   })
   body.scaling.setAll(person.scale)
+  if (visitor?.woman) body.scaling.x *= 0.9
   const mantle =
     person.local && !civic ? works.instance(prefix + ' cloak', () => cloak(v, true)) : undefined
   if (mantle) {
@@ -164,7 +200,7 @@ export function distant(person: Person, works: Works) {
     const limb = works.instance(prefix + ' ' + s, () => {
       const m = new Model()
       m.rail(
-        civic ? canvas : person.local ? shade(weave(v), 0.76) : c,
+        robe ? shade(c, 0.52) : civic ? canvas : person.local ? shade(weave(v), 0.76) : c,
         [s * 0.093, 0.04, 0],
         [s * 0.13, -0.81, 0.01],
         0.108,
@@ -188,7 +224,12 @@ export function distant(person: Person, works: Works) {
     body.position.set(
       person.x,
       person.y +
-        (0.922 - 0.018 * walk * Math.cos(gait * 2) - 0.81 * fall - f.sink * live) * person.scale,
+        (0.922 -
+          (visitor?.crouch ?? 0) * 0.383 -
+          0.018 * walk * Math.cos(gait * 2) -
+          0.81 * fall -
+          f.sink * live) *
+          person.scale,
       person.z,
     )
     body.rotation.set(

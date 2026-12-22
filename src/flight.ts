@@ -92,8 +92,9 @@ export class Flight {
     this.blades = Number(this.ship.piloted)
     this.alignDock()
   }
+  remote = false
   get active() {
-    return this.ship.piloted
+    return this.ship.piloted && !this.remote
   }
   get wrecked() {
     return this.j.marks.includes('wreck/scout') || this.broken
@@ -105,17 +106,17 @@ export class Flight {
     return this.j.damage?.['dock.0'] === 101
   }
   nearby(p: Player) {
-    if (this.wrecked || p.free || p.airborne || p.mounted) return false
+    if (this.ship.piloted || this.wrecked || p.free || p.airborne || p.mounted) return false
     return distance(p, this.ship) < 5.47
   }
   // A parked craft keeps its saved landing spot. Its gear and collision
   // hull follow temporary waves, then settle into any remaining trough.
   settle(y: number) {
-    if (this.active || y === this.ship.y) return
+    if (this.ship.piloted || y === this.ship.y) return
     this.ship.y = y
     this.alignDock()
   }
-  private alignDock() {
+  alignDock() {
     const s = this.ship
     Object.assign(this.dock.site, { x: s.x, z: s.z, cos: Math.cos(s.yaw), sin: -Math.sin(s.yaw) })
     Object.assign(this.dock.boxes[0], { low: s.y - 0.3, high: s.y + 4.4 })
@@ -236,6 +237,7 @@ export class Flight {
     battle: Battle,
     active: boolean,
     sortie?: { x: number; z: number; active: boolean },
+    airborneTarget = this.active,
   ) {
     const ship = this.sentry
     const lost = Number(
@@ -262,7 +264,7 @@ export class Flight {
     Object.assign(this.hull.boxes[0], { low: ship.y - 2.4, high: ship.y + 2.65 })
     if (!active || p.free) return
     if (sortie) this.attack = sortie.active ? 4 : 0
-    else if (this.active)
+    else if (airborneTarget)
       this.attack = Math.max(this.attack, Math.hypot(p.x - station.x, p.z - station.z) < 320 ? 7 : 0)
     else if (battle.hot > 0) this.attack = 4
     this.attack = Math.max(0, this.attack - dt)
@@ -274,13 +276,13 @@ export class Flight {
     this.threat = clamp(this.threat + dt * (seen ? 0.33 : -0.67))
     if (this.threat < 1 || !seen || this.cooldown > 0) return
     this.shot++
-    const hit = !this.active ? this.shot % 2 === 0 : this.power < 0.6 || this.shot % 3 === 0
+    const hit = !airborneTarget ? this.shot % 2 === 0 : this.power < 0.6 || this.shot % 3 === 0
     if (!hit) {
       target.x -= 6
       target.y -= 4
     }
     if (battle.incoming('lasgun', ship, target, 0.21, hit))
-      battle.wound(this.active ? 0.18 : 0.146, p, false, !this.active && this.j.shield, ship)
+      battle.wound(airborneTarget ? 0.18 : 0.146, p, false, !airborneTarget && battle.j.shield, ship)
     this.cooldown = 1.91
   }
 }

@@ -50,6 +50,7 @@ import glslangJS from '@babylonjs/core/assets/glslang/glslang.js?url'
 import glslangWasm from '@babylonjs/core/assets/glslang/glslang.wasm?url'
 import twgslJS from '@babylonjs/core/assets/twgsl/twgsl.js?url'
 import twgslWasm from '@babylonjs/core/assets/twgsl/twgsl.wasm?url'
+import { clothDye } from './people/dyes.ts'
 import { travelClothes } from './outfit.ts'
 import { Robe } from './robe.ts'
 import { Pose } from './pose.ts'
@@ -76,26 +77,50 @@ import { CORNER_HORIZON, HORIZON, nextCenter, terrainFocus } from './stream.ts'
 import { openTerrain, landscape } from './landscape.ts'
 import { LANES, N, STEP, rand } from './terrain.ts'
 
+async function startGPU(canvas: HTMLCanvasElement) {
+  if (!(await WebGPUEngine.IsSupportedAsync)) return
+  const gpu = new WebGPUEngine(canvas, {
+    antialias: !new URLSearchParams(location.search).has('noaa'),
+    audioEngine: false,
+    // A 24-bit fixed depth buffer loses metres of separation at the
+    // skyline with a 5 cm near plane. No passes use stencil. Request
+    // depth32float and keep precision where the distant cliffs meet.
+    stencil: false,
+  })
+  await gpu.initAsync(
+    { jsPath: glslangJS, wasmPath: glslangWasm },
+    { jsPath: twgslJS, wasmPath: twgslWasm },
+  )
+  await gpu.prepareGlslangAndTintAsync()
+  gpu.useReverseDepthBuffer = true
+  return gpu
+}
+
 export async function createEngine(canvas: HTMLCanvasElement) {
-  if (!location.search.includes('webgl') && (await WebGPUEngine.IsSupportedAsync)) {
+  if (!new URLSearchParams(location.search).has('webgl')) {
+    // Under contention a second window can wait indefinitely for a GPU
+    // device. Fall back in place, preserving the existing world connection.
+    const startup = startGPU(canvas)
+    let timer: number | undefined
     try {
-      const gpu = new WebGPUEngine(canvas, {
-        antialias: !new URLSearchParams(location.search).has('noaa'),
-        audioEngine: false,
-        // A 24-bit fixed depth buffer loses metres of separation at the
-        // skyline with a 5 cm near plane. No passes use stencil. Request
-        // depth32float and keep precision where the distant cliffs meet.
-        stencil: false,
+      const deadline = new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => reject(new Error('WebGPU startup timed out')), 5500)
       })
-      await gpu.initAsync(
-        { jsPath: glslangJS, wasmPath: glslangWasm },
-        { jsPath: twgslJS, wasmPath: twgslWasm },
-      )
-      await gpu.prepareGlslangAndTintAsync()
-      gpu.useReverseDepthBuffer = true
-      return gpu
+      const gpu = await Promise.race([startup, deadline])
+      if (gpu) return gpu
     } catch (e) {
       console.warn('Trying WebGL 2', e)
+      // A canvas cannot change context type. Retire a late device on its
+      // original canvas without letting it take over the running game.
+      const fresh = canvas.cloneNode(false) as HTMLCanvasElement
+      canvas.replaceWith(fresh)
+      canvas = fresh
+      void startup.then(
+        (late) => late?.dispose(),
+        () => {},
+      )
+    } finally {
+      clearTimeout(timer)
     }
   }
   return new Engine(canvas, false, { audioEngine: false, stencil: false })
@@ -107,6 +132,7 @@ export async function createWorld(
   skyState: Sky,
   start?: { x: number; z: number },
   journey = newJourney(),
+  outfit = 28,
 ) {
   const scene = new Scene(engine)
   let current = projection(skyState.key)
@@ -347,6 +373,7 @@ export async function createWorld(
         'worldViewProjection',
         'pose',
         'suited',
+        'robeDye',
         'armed',
         'beltLight',
         'airLight',
@@ -358,6 +385,8 @@ export async function createWorld(
       samplers: ['grain', 'washVolume', 'shadows', 'oldShadows'],
     },
   )
+  const tint = clothDye(outfit)
+  clothes.setVector3('robeDye', new Vector3(tint[0], tint[1], tint[2]))
   clothes.backFaceCulling = false
   clothes.setTexture('grain', grain)
   body.material = clothes
@@ -619,8 +648,18 @@ export async function createWorld(
       clothes.setMatrices('pose', pose.bones)
       clothes.setArray4('joints', pose.joints)
       // As the neck pitches forward the eyes clear the chest and belt.
-      camera.position.x += Math.sin(player.yaw) * pose.lean
-      camera.position.z += Math.cos(player.yaw) * pose.lean
+      const x = Math.sin(player.yaw),
+        z = Math.cos(player.yaw)
+      let lean = pose.lean
+      // Looking down from a crouch can move the eye past the shoulders
+      // and straight into a lid even when both boots are outside.
+      if (lean > 0.25) {
+        const gap = camera.minZ + 0.055
+        const span = works.trace(camera.position, { x, y: 0, z }, lean + gap)
+        lean = Math.max(0, span - gap)
+      }
+      camera.position.x += x * lean
+      camera.position.z += z * lean
       if (player.footing.down) {
         const sand = player.surfaceAt(camera.position.x, camera.position.z)
         camera.position.y += player.footing.lean * (sand - player.y)
@@ -758,6 +797,7 @@ export async function createWorld(
     aircraft.update(seconds, camera.rotation.x)
     works.done()
     fields.pose(body.isEnabled())
+    fields.travellers(company.people, camera.position, sun, storm)
     for (const mat of [clothes, machinery]) {
       mat.setVector4('beltLight', fields.beltLight)
       mat.setVector4('airLight', fields.airLight)

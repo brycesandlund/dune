@@ -1,15 +1,12 @@
 import { narration } from './narrator.mjs'
 import { defineConfig } from 'vite'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
-import { api, runStore } from './runs.mjs'
+import { multiplayer } from './server/hub.mjs'
 
 function mount(server) {
-  const store = runStore(process.env.ERG_DB || join(homedir(), '.sirocco-runs.sqlite'))
-  server.middlewares.use(api(store))
+  const host = multiplayer(server.httpServer)
+  server.middlewares.use(host.accounts)
   server.middlewares.use(narration())
-  server.httpServer?.once('close', store.close)
 }
 export default defineConfig({
-  plugins: [{ name: 'anonymous-runs', configureServer: mount, configurePreviewServer: mount }],
+  plugins: [{ name: 'shared-desert', configureServer: mount, configurePreviewServer: mount }],
 })

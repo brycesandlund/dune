@@ -1,12 +1,14 @@
 import { distant } from './civic.ts'
 import { escape, engulfing } from '../works/disturbance.ts'
 import { award, type Journey } from '../journey.ts'
-import { city, burrows, under, mentors } from '../landmarks.ts'
+import { posts } from './posts.ts'
 import type { Direction } from '../cycle.ts'
 import type { Works } from '../works/scene.ts'
 import type { WormView } from '../worm.ts'
 import type { Terrain } from '../terrain.ts'
-import { guardPost, Person, type Posting } from './patrol.ts'
+import { mix, clamp } from '../geography.ts'
+import type { Actor, Other } from '../online/protocol.ts'
+import { Person, yawDelta, type Posting } from './patrol.ts'
 import { rig } from './rig.ts'
 
 export const maxSupports = 12
@@ -43,135 +45,129 @@ export class Company {
       wanted.add(post.id)
       if (!this.people.has(post.id)) this.people.set(post.id, new Person(post))
     }
-    for (const site of terrain.sites) {
-      if (Math.hypot(site.x - terrain.cx, site.z - terrain.cz) > 1090) continue
-      for (const post of guardPost(site)) include(post)
-    }
-    if (Math.hypot(city.x - terrain.cx, city.z - terrain.cz) < 1200) {
-      include({
-        id: 'marshal',
-        role: 'marshal',
-        variant: 1,
-        ...mentors().marshal,
-        weapon: 'sword',
-        yaw: 1.57,
-        route: [],
-      })
-      for (const s of [-1, 1])
-        for (let k = 0; k < 6; k++) {
-          const x = city.x + 93.5 + k * 49
-          const z = city.z + 41.57 * s
-          include({
-            id: 'stall/' + s + '/' + k,
-            role: 'artisan',
-            variant: (k + s + 1) % 4,
-            x: x + 0.61 * s,
-            z,
-            weapon: 'crysknife',
-            yaw: s === 1 ? Math.PI : 0,
-            route: [],
-          })
-          const a = x - 21 + 5 * ((k + 1) % 3),
-            b = z - 11.7 * s
-          const start = { x: a, z: b }
-          const end = { x: a + 33 + 12 * (k % 4), z: b - 1.31 * s }
-          include({
-            id: 'buyer/' + s + '/' + k,
-            role: 'artisan',
-            variant: (k + 2) % 4,
-            ...(s === 1 ? start : end),
-            yaw: s * 1.57,
-            weapon: 'crysknife',
-            route: s === 1 ? [end, start] : [start, end],
-          })
-          if (k % 2)
-            include({
-              id: 'walk/' + s + '/' + k,
-              role: 'artisan',
-              variant: (k + 1) % 4,
-              x: x - 6,
-              z: city.z + s * 5,
-              weapon: 'crysknife',
-              yaw: s === 1 ? Math.PI : 0,
-              route: [
-                { x: x - 5, z: city.z - 9 * s },
-                { x: x + 9, z: city.z - 12 * s },
-                { x: x + 15, z: city.z + 15 * s },
-                { x: x - 7, z: city.z + 11 * s },
-              ],
-            })
-        }
-      for (let k = 0; k < 5; k++) {
-        const x = city.x + 82 * k + 25,
-          z = city.z + (k % 2 ? 24 : -24)
-        include({
-          id: 'city/' + k,
-          role: 'scout',
-          variant: k % 4,
-          x,
-          z,
-          weapon: 'maula',
-          yaw: k % 2 ? 1.57 : -1.57,
-          route: [
-            { x: x + 115, z },
-            { x: x + 77, z: z * 0.99 },
-            { x, z },
-          ],
-        })
-      }
-    }
-    for (const b of burrows) {
-      if (b.vault || Math.hypot(b.x - terrain.cx, b.z - terrain.cz) > 970) continue
-      // The stills are worked in pairs. Others cross the hall to the
-      // basin or take water back towards the public steps.
-      for (const s of [-1, 1]) {
-        const point = (x: number, z: number) => under(b, x * s, z)
-        const seats = [point(10.25, -2.34), point(10.1, -0.86), point(9.24, 16.8), point(9.89, 18.48)]
-        for (const [i, seat] of seats.entries()) {
-          include({
-            id: b.name + '/steward/' + s + '/' + i,
-            role: 'keeper',
-            variant: (i + (s > 0 ? 1 : 2)) % 4,
-            ...seat,
-            weapon: 'crysknife',
-            yaw: (i % 2 ? -2.43 : 0.32) * s + (b.turn === 1 ? 0 : Math.PI),
-            route: [],
-          })
-        }
-        const route = [
-          point(3.28, -18),
-          point(7.28, -8),
-          point(7.7, 15),
-          point(3.97, 22),
-          point(1.77, 14),
-        ]
-        if (s < 0) route.reverse()
-        include({
-          id: b.name + '/bearer/' + s,
-          role: 'keeper',
-          variant: s + 1,
-          ...route[4],
-          weapon: 'crysknife',
-          yaw: 0,
-          route,
-        })
-      }
-      for (let i = 0; i < 4; i++)
-        include({
-          id: b.name + i,
-          role: i === 0 && b.turn === 1 ? 'adept' : i === 1 && b.turn === 1 ? 'rider' : 'scout',
-          variant: [3, 2, 1, 0][i],
-          ...under(b, [-14, 15, -6, 16][i], [8, 14, -34, -7][i]),
-          weapon: i === 2 ? 'maula' : 'crysknife',
-          route: i < 2 ? [] : [under(b, 3, -29), under(b, 11, 4), under(b, -8, -4)],
-          yaw: (i % 2 ? -0.4 : 0.4) + (b.turn === 1 ? Math.PI : 0),
-        })
-    }
+    posts(terrain, include)
     for (const [id, p] of this.people)
       if (!p.duty && !wanted.has(id)) {
         this.models.get(p)?.dispose()
         this.models.delete(p)
         this.people.delete(id)
+      }
+  }
+  private registry = new Map<string, Posting>()
+  private visible = new Set<string>()
+  private actors = new Map<string, Actor>()
+  private lookupAt = ''
+  // Post geometry is deterministic, but patrol decisions, injuries and
+  // motion come from the host. Peers are never selectable dialogue NPCs.
+  replicate(
+    before: Actor[],
+    after: Actor[],
+    others: Other[],
+    alpha: number,
+    dt: number,
+    print: (p: Person, side: number) => void,
+  ) {
+    const { terrain, actors, visible, registry } = this
+    const centre = terrain.cx + ',' + terrain.cz
+    if (this.lookupAt !== centre) {
+      this.lookupAt = centre
+      registry.clear()
+      posts(terrain, (p) => registry.set(p.id, p))
+    }
+    visible.clear()
+    actors.clear()
+    for (const a of before) actors.set(a[0], a)
+    for (const a of after) {
+      const id = a[0],
+        post = registry.get(id)
+      if (!post) continue
+      visible.add(id)
+      let p = this.people.get(id)
+      if (!p) this.people.set(id, (p = new Person(post)))
+      const prev = actors.get(id) ?? a
+      p.x = mix(prev[1], a[1], alpha)
+      p.y = mix(prev[2], a[2], alpha)
+      p.z = mix(prev[3], a[3], alpha)
+      p.yaw = prev[4] + yawDelta(a[4], prev[4]) * alpha
+      p.speed = mix(prev[5], a[5], alpha)
+      p.stride = mix(prev[6], a[6], alpha)
+      p.gaze = mix(prev[7], a[7], alpha)
+      p.pitch = mix(prev[8], a[8], alpha)
+      p.aiming = mix(prev[9], a[9], alpha)
+      p.hp = a[10]
+      p.fall = mix(prev[11], a[11], alpha)
+      p.hurt = a[12]
+      p.disarmed = !!a[13]
+      if (a[14]) Object.assign(p.footing, a[14])
+      else p.footing.reset()
+    }
+    for (const peer of others) {
+      const { id, x, y, z, yaw, pitch, outfit, shield, suited, down, equipped, phase } = peer
+      visible.add(id)
+      let p = this.people.get(id)
+      if (!p) {
+        p = new Person({
+          id,
+          x,
+          z,
+          yaw,
+          role: 'scout',
+          variant: outfit % 4,
+          weapon: equipped ?? 'maula',
+          route: [],
+        })
+        p.traveller = {
+          outfit,
+          woman: peer.sex === 'woman',
+          shield,
+          suited,
+          crouch: 0,
+          hooks: !!peer.hooks,
+          riding: peer.mounted,
+          airborne: peer.airborne,
+        }
+        p.stride = phase
+        p.fall = Number(down)
+        this.people.set(id, p)
+      }
+      const look = p.traveller!
+      if (
+        look.suited !== suited ||
+        look.hooks !== !!peer.hooks ||
+        (equipped && p.post.weapon !== equipped)
+      ) {
+        this.models.get(p)?.dispose()
+        this.models.delete(p)
+        look.suited = suited
+        if (equipped) p.post.weapon = equipped
+      }
+      look.shield = shield
+      look.hooks = !!peer.hooks
+      look.riding = peer.mounted
+      look.airborne = peer.airborne
+      look.crouch = clamp((1.7 - peer.stance) / 0.68)
+      p.x = x
+      p.y = y - 0.025
+      p.z = z
+      p.yaw = yaw
+      p.pitch = pitch
+      p.speed = peer.airborne || peer.mounted || down ? 0 : Math.hypot(peer.vx, peer.vz)
+      if (p.speed > 0.2 && Math.floor(phase) > Math.floor(p.stride))
+        print(p, Math.floor(phase) % 2 ? 1 : -1)
+      p.stride = phase
+      p.disarmed = !equipped
+      p.aiming = mix(p.aiming, peer.firing > 0 ? 1 : 0, 1 - Math.exp(-dt * 19))
+      p.hp = down ? 0 : 1
+      p.fall = mix(p.fall, Number(down), 1 - Math.exp(-dt * 5))
+      if (peer.slip && !down) Object.assign(p.footing, peer.slip)
+      else p.footing.reset()
+    }
+    for (const [id, p] of this.people)
+      if (!visible.has(id)) {
+        this.models.get(p)?.dispose()
+        this.models.delete(p)
+        this.people.delete(id)
+        if (this.focus === p) this.focus = undefined
       }
   }
   step(dt: number, player: Direction) {
@@ -252,9 +248,10 @@ export class Company {
   }
   render(time: number, eye: Direction, zoom: number) {
     for (const p of this.people.values()) {
-      const d = this.works.destroyed(p.post.x, p.post.z)
-        ? Infinity
-        : Math.hypot(p.x - eye.x, p.z - eye.z, p.y - eye.y)
+      const d =
+        !p.traveller && this.works.destroyed(p.post.x, p.post.z)
+          ? Infinity
+          : Math.hypot(p.x - eye.x, p.z - eye.z, p.y - eye.y)
       let model = this.models.get(p)
       if (d > Math.min(889, 203 * zoom) + (model ? 36 : 0)) {
         if (model) {

@@ -1,0 +1,322 @@
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import WebSocket from 'ws'
+import { multiplayer } from '../server/hub.mjs'
+import { openStore } from '../server/store.mjs'
+import { decodeFrame, GRACE_MS, REVIVE_MS } from '../src/online/protocol.ts'
+
+const timeout = () => AbortSignal.timeout(4000)
+async function host(t, filename = ':memory:', start = 100) {
+  let now = start
+  const store = openStore(filename)
+  const server = createServer((req, res) => game.accounts(req, res, () => res.writeHead(404).end()))
+  const game = multiplayer(server, { store, automatic: false, clock: () => now })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + server.address().port
+  const clients = new Set()
+  const url = origin.replace('http', 'ws') + '/api/world'
+  function stop() {
+    if (!server.listening) return
+    game.close()
+    for (const ws of clients) ws.terminate()
+    server.close()
+    server.closeAllConnections()
+  }
+  t.after(stop)
+  async function visit(cookie = '', path = '', data, from = origin) {
+    const r = await fetch(origin + '/api/traveller' + path, {
+      method: data ? 'POST' : 'GET',
+      headers: { Cookie: cookie, Origin: from, 'Content-Type': 'application/json' },
+      body: data ? JSON.stringify(data) : undefined,
+      signal: timeout(),
+    })
+    return {
+      data: await r.json(),
+      status: r.status,
+      cookie: r.headers.get('set-cookie')?.split(';')[0] ?? cookie,
+    }
+  }
+  async function enter(cookie, seed, sex = 'woman', details = {}) {
+    const ws = new WebSocket(url, { headers: { Origin: origin, Cookie: cookie } })
+    clients.add(ws)
+    const first = next(ws)
+    await once(ws, 'open', { signal: timeout() })
+    ws.send(JSON.stringify({ type: 'join', seed, sex, ...details }))
+    const packet = await first
+    const peer = game.worlds.get(seed)?.peers.get(store.owner(cookie.split('=')[1]))
+    return { ws, packet, serverSocket: peer?.ws }
+  }
+  return {
+    game,
+    store,
+    stop,
+    enter,
+    visit,
+    origin,
+    url,
+    advance(ms) {
+      now += ms
+      game.tick(now)
+    },
+    room(seed) {
+      return game.worlds.get(seed)?.room
+    },
+  }
+}
+const previous = new WeakMap()
+async function next(ws) {
+  const [raw] = await once(ws, 'message', { signal: timeout() })
+  const p = JSON.parse(raw.toString())
+  if (p.type === 'joined') previous.set(ws, (p.frame = decodeFrame(p.frame)))
+  if (p.type === 'frame') {
+    const frame = decodeFrame(p, previous.get(ws))
+    previous.set(ws, frame)
+    return frame
+  }
+  return p
+}
+async function disconnect({ ws, serverSocket }) {
+  const closed = Promise.all([ws, serverSocket].map((s) => once(s, 'close', { signal: timeout() })))
+  ws.close()
+  await closed
+}
+
+test('real WebSockets create one shared seed, isolate other seeds and unload empty rooms', async (t) => {
+  const h = await host(t)
+  const [a, b, c] = await Promise.all([h.visit(), h.visit(), h.visit()])
+  const [left, right, far] = await Promise.all([
+    h.enter(a.cookie, 0),
+    h.enter(b.cookie, 0, 'man'),
+    h.enter(c.cookie, 1),
+  ])
+  assert.equal(h.game.worlds.size, 2)
+  for (const client of [left, right, far]) assert.equal(client.packet.type, 'joined')
+  assert.equal(h.room(0).party.size, 2)
+  assert.equal(h.room(1).party.size, 1)
+  const frames = [left, right, far].map((c) => next(c.ws))
+  h.advance(80)
+  const [one, two, three] = await Promise.all(frames)
+  assert.equal(one.time, two.time)
+  assert.equal(one.players[0].id, right.packet.identity.id)
+  assert.equal(two.players[0].id, left.packet.identity.id)
+  assert.equal(three.players.length, 0)
+  assert.equal(one.inventory, undefined)
+  assert.equal(one.ledger, undefined)
+  assert.equal(one.players[0].name, undefined)
+  assert.ok(!JSON.stringify(one).includes(a.cookie.split('=')[1]))
+  assert.equal((await h.visit(a.cookie)).data.worlds.length, 1)
+  await disconnect(right)
+  await disconnect(left)
+  h.advance(GRACE_MS - 1)
+  assert.ok(h.room(0))
+  const before = h.room(0).time
+  h.advance(41)
+  assert.ok(!h.room(0))
+  h.advance(9999999)
+  const again = await h.enter(a.cookie, 0)
+  assert.equal(again.packet.frame.time, before)
+  assert.deepEqual(again.packet.identity, left.packet.identity)
+  assert.equal(again.packet.frame.players.length, 0)
+})
+
+test('16 concurrent sockets, a full room, recovery substitution and safe replacement of a live socket', async (t) => {
+  const h = await host(t)
+  const users = await Promise.all(Array.from({ length: 17 }, () => h.visit()))
+  const peers = await Promise.all(users.slice(0, 16).map((c) => h.enter(c.cookie, 29)))
+  assert.ok(peers.every((c) => c.packet.type === 'joined'))
+  assert.equal(h.room(29).party.size, 16)
+  const blocked = await h.enter(users[16].cookie, 29)
+  assert.match(blocked.packet.message, /full/)
+  const old = peers[0]
+  const oldMessage = next(old.ws)
+  const key = await h.visit(users[0].cookie, '/key', {})
+  const restored = await h.visit('', '/recover', { key: key.data.key.toLowerCase() })
+  assert.notEqual(restored.cookie, users[0].cookie)
+  const recovered = await h.enter(restored.cookie, 29)
+  assert.deepEqual(recovered.packet.identity, old.packet.identity)
+  assert.match((await oldMessage).message, /another device/)
+  assert.equal(h.room(29).party.size, 16)
+  const frame = next(recovered.ws)
+  h.advance(80)
+  const result = await frame
+  assert.equal(result.players.length, 15)
+  assert.ok(h.room(29).party.get(h.store.owner(restored.cookie.split('=')[1])).online)
+})
+
+test('an automatic reconnect can resume its own life but never steal a newer session or resurrect a dead one', async (t) => {
+  const h = await host(t)
+  const { cookie } = await h.visit()
+  const player = await h.enter(cookie, 75, 'man', { session: 'old' })
+  const resume = player.packet.identity.id
+  await disconnect(player)
+  const retry = await h.enter(cookie, 75, 'man', { session: 'old', resume })
+  assert.equal(retry.packet.identity.id, resume)
+  const out = next(retry.ws)
+  const other = await h.enter(cookie, 75, 'woman', { session: 'new' })
+  assert.match((await out).message, /another device/)
+  const stale = await h.enter(cookie, 75, 'man', { session: 'old', resume })
+  assert.equal(stale.packet.type, 'error')
+  const room = h.room(75)
+  room.down(room.party.values().next().value, 'combat', 100)
+  const expired = next(other.ws)
+  h.advance(REVIVE_MS)
+  assert.equal((await expired).type, 'expired')
+  const dead = await h.enter(cookie, 75, 'woman', { session: 'new', resume })
+  assert.equal(dead.packet.type, 'expired')
+  assert.equal((await h.visit(cookie)).data.worlds.length, 0)
+})
+
+test('keys rotate, malformed joins and cross-origin changes fail, and a stale input closes only its sender', async (t) => {
+  const h = await host(t)
+  const a = await h.visit()
+  const first = await h.visit(a.cookie, '/key', {})
+  const second = await h.visit(a.cookie, '/key', {})
+  assert.equal((await h.visit('', '/recover', first.data)).status, 400)
+  assert.equal((await h.visit('', '/recover', second.data, 'http://elsewhere.invalid')).status, 403)
+  assert.equal((await h.visit('', '/recover', second.data)).status, 200)
+  for (const seed of [-1, 1.5, 2 ** 32, '7109']) {
+    const { packet } = await h.enter(a.cookie, seed)
+    assert.equal(packet.type, 'error')
+  }
+  assert.equal(h.game.worlds.size, 0)
+  const { ws } = await h.enter(a.cookie, 7109)
+  const b = await h.enter((await h.visit()).cookie, 7109)
+  const fail = next(ws)
+  const packet = JSON.stringify({ type: 'input', seq: 1, mask: 1, yaw: 0, pitch: 0 })
+  ws.send(packet)
+  ws.send(packet)
+  assert.match((await fail).message, /Invalid input/)
+  const other = next(b.ws)
+  h.advance(80)
+  assert.equal((await other).type, 'frame')
+  const denied = new WebSocket(h.url, { headers: { Cookie: a.cookie, Origin: 'https://other.invalid' } })
+  const [err] = await once(denied, 'error', { signal: timeout() })
+  assert.match(err.message, /403/)
+})
+
+test('SQLite restart keeps separate characters, shared losses and connected-time death', async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), 'sirocco-'))
+  const filename = join(folder, 'world.sqlite')
+  try {
+    const h = await host(t, filename)
+    const a = await h.visit(),
+      b = await h.visit()
+    const key = await h.visit(a.cookie, '/key', {})
+    const { packet } = await h.enter(a.cookie, 42)
+    const friend = await h.enter(b.cookie, 42)
+    const room = h.room(42)
+    const p = room.party.get(h.store.owner(a.cookie.slice('sirocco='.length)))
+    p.j.marks.push('handbook')
+    p.life.water = 0.52
+    p.route.visit(p.p.x, p.p.z)
+    room.history.damage = { 'w0.3': 75 }
+    room.spent.set('0,0', room.time + 90)
+    room.down(p, 'worm', 100)
+    h.advance(15000)
+    const time = room.time
+    h.stop()
+    const again = await host(t, filename, 99999999)
+    const nextDevice = await again.visit('', '/recover', key.data)
+    assert.equal(nextDevice.data.worlds[0].left, REVIVE_MS - 15000)
+    const resumed = await again.enter(nextDevice.cookie, 42)
+    const self = resumed.packet.frame
+    assert.deepEqual(resumed.packet.identity, packet.identity)
+    assert.equal(self.time, time)
+    assert.equal(self.self.down.left, REVIVE_MS - 15000)
+    assert.deepEqual(self.inventory.marks, ['handbook'])
+    assert.equal(self.visits.length, 1)
+    assert.equal(self.self.water, 0.52)
+    assert.deepEqual(self.ledger.damage, { 'w0.3': 75 })
+    assert.deepEqual(self.ledger.spent, ['0,0'])
+    const helper = await again.enter(b.cookie, 42)
+    assert.deepEqual(helper.packet.identity, friend.packet.identity)
+    assert.equal(helper.packet.frame.players[0].down, true)
+    assert.ok(!helper.packet.frame.inventory.marks.includes('handbook'))
+    const expired = next(resumed.ws)
+    again.advance(REVIVE_MS - 15000)
+    assert.equal((await expired).type, 'expired')
+    assert.equal((await again.visit(a.cookie)).data.worlds.length, 0)
+    const fresh = await again.enter(a.cookie, 42, 'man')
+    assert.notEqual(fresh.packet.identity.id, packet.identity.id)
+    assert.equal(fresh.packet.frame.self.down, undefined)
+    assert.deepEqual(fresh.packet.frame.inventory.marks, [])
+    assert.deepEqual(fresh.packet.frame.ledger.damage, { 'w0.3': 75 })
+    assert.equal(fresh.packet.frame.players.length, 1)
+    again.stop()
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+})
+
+test('returning to the lobby displays the stopped revival clock before the next save', async (t) => {
+  const h = await host(t)
+  const { cookie } = await h.visit()
+  const client = await h.enter(cookie, 14)
+  const room = h.room(14)
+  room.down(room.party.values().next().value, 'combat', 100)
+  h.advance(80)
+  h.advance(1450)
+  await disconnect(client)
+  const lobby = await h.visit(cookie)
+  assert.equal(lobby.data.worlds[0].left, REVIVE_MS - 1530)
+  h.advance(2000)
+  assert.deepEqual((await h.visit(cookie)).data, lobby.data)
+})
+
+test('a restarting host defers automatic reconnection until it owns the seed', async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), 'sirocco-'))
+  const db = join(folder, 'restart.sqlite')
+  const first = await host(t, db)
+  const second = await host(t, db)
+  try {
+    const { cookie } = await first.visit()
+    const { packet } = await first.enter(cookie, 924)
+    const denied = await second.enter(cookie, 924)
+    assert.match(denied.packet.message, /already hosted/)
+    const ws = new WebSocket(second.url, { headers: { Origin: second.origin, Cookie: cookie } })
+    const end = once(ws, 'close', { signal: timeout() })
+    await once(ws, 'open', { signal: timeout() })
+    const resume = packet.identity.id
+    ws.send(JSON.stringify({ type: 'join', seed: 924, sex: 'man', resume }))
+    const [code] = await end
+    assert.equal(code, 1013)
+    assert.equal(second.room(924), undefined)
+    second.advance(8200)
+    const retry = await second.enter(cookie, 924, 'man', { resume })
+    assert.equal(retry.packet.type, 'joined')
+    assert.deepEqual(retry.packet.identity, packet.identity)
+    assert.equal(retry.packet.frame.time, packet.frame.time)
+  } finally {
+    // The first process stopped ticking without releasing its lease.
+    first.game.worlds.clear()
+    first.stop()
+    second.stop()
+    await rm(folder, { recursive: true, force: true })
+  }
+})
+
+test('two hosts cannot simulate and checkpoint the same world concurrently', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'sirocco-'))
+  const filename = join(folder, 'world.sqlite')
+  const a = openStore(filename),
+    b = openStore(filename)
+  try {
+    a.acquire(42, 0)
+    assert.throws(() => b.acquire(42, 100), /active/)
+    b.acquire(42, 9000)
+    assert.throws(
+      () => a.commit({ seed: 42, departures: [], party: [], save: () => ({}) }, 9001),
+      /another host/,
+    )
+  } finally {
+    a.close()
+    b.close()
+    await rm(folder, { recursive: true, force: true })
+  }
+})

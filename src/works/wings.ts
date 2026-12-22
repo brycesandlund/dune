@@ -310,7 +310,7 @@ export function hangar(scene: Scene, works: Works, state: Flight) {
   function update(seconds: number, look: number) {
     const { sentry, ship, active, blades, pitch, bank } = state
     const lost = state.broken || (state.wrecked && !works.delayed && works.destroyed(ship.x, ship.z))
-    if (!state.wrecked && !active) works.parked(state.dock)
+    if (!state.wrecked && !ship.piloted) works.parked(state.dock)
     mine.pose(
       ship.x,
       ship.y - (state.consumed ? 1000 : lost ? 2.42 : 0),

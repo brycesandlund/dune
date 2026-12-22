@@ -2,6 +2,7 @@ varying vec3 surfaceNormal;
 varying vec4 dye;
 varying vec2 cloth;
 uniform float suited;
+uniform vec3 robeDye;
 uniform vec4 joints[18];
 // Soft occlusion from the head, torso and limbs. Fade at the surface
 // facing the light to keep a limb from shadowing its own lit side.
@@ -39,7 +40,7 @@ void main(){
     float edge=robe?abs(cloth.x)-.064:cloth.y+.504;
     float along=robe?cloth.y:cloth.x;
     edge+=.00085*yarn;
-    vec3 base=vec3(.576,.409,.263);
+    vec3 base=robeDye;
     if(robe){
       vec3 linen=vec3(.912,.846,.702);
       base=mix(linen,base,smoothstep(-.002-aa,-.002+aa,edge));
