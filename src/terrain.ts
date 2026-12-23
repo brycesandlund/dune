@@ -1,3 +1,4 @@
+import { south } from './campaign/atlas.ts'
 import { insideValley, wards } from './plateau.ts'
 import {
   city,
@@ -240,10 +241,11 @@ export class Terrain implements Field {
       this.bedrock(rect, rock[0], rock[1], rock[2], rock[3])
     }
     for (const piece of rubble) this.rock(rect, ...piece)
-    if (insideValley(this.cx, this.cz, HALF + 302)) {
+    const southern = Math.abs(this.cx - south.x) < HALF + 370
+    if (southern || insideValley(this.cx, this.cz, HALF + 302)) {
       for (let j = rect.bottom; j < rect.top; j++) {
         const z = this.cz + j * STEP - HALF
-        if (Math.abs(z - city.z) > wards.side + 144) continue
+        if (southern ? Math.abs(z - south.z) > 370 : Math.abs(z - city.z) > wards.side + 144) continue
         for (let i = rect.left; i < rect.right; i++) {
           const x = this.cx + i * STEP - HALF,
             weight = urbanFoundation(x, z)

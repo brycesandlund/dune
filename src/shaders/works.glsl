@@ -4,6 +4,7 @@ varying vec4 paint;
 varying vec2 st;
 varying float rack;
 varying float damage;
+uniform float houseColour;
 uniform vec4 scuffs[8];
 
 // Wear follows the masonry. Recent strikes also char a broken patch
@@ -63,6 +64,9 @@ vec3 finishMetal(vec3 n,vec3 rd, float dist, float shine){
   float seams=1.-smoothstep(.0,.025,min(min(st.x,st.y),1.-max(st.x,st.y)));
   float faceUp=max(.0,n.y);
   vec3 base=paint.rgb;
+  if(kind>10.5 && kind<11.5 && base.r<.16 && houseColour>.5){
+    base=houseColour>1.5?vec3(.04,.152,.26):vec3(.33,.038,.02);
+  }
   if(kind>5.5 && kind<6.5){
     float mark=fract(dot(rawPos,vec3(.63,.37,.43)));
     base*=mix(.085,1.,smoothstep(.35,.45,mark));
@@ -107,6 +111,15 @@ vec3 finishMetal(vec3 n,vec3 rd, float dist, float shine){
   albedo*=1.+.14*detail*(rib+1.21*(fibre.r-.5))+.17*cloth*(speck.g-.5);
   float dust=detail*smoothstep(.41,.69,flake.r*.5+speck.g*.4+fibre.g*.1);
   albedo+=dust*vec3(.061,.039,.014)*(.24+faceUp);
+  if(kind>4.3&&kind<4.47){
+    // The grain follows the body, even while it bounds across the sand.
+    vec2 coat=vec2(p.x+.62*p.z,p.y+.53*p.z-.41*abs(p.x));
+    vec2 gust=textureLod(grain,coat*vec2(.17,.07),log2(max(1.,thin*72.))).rg;
+    vec3 hairs=textureLod(grain,coat*vec2(4.31,1.08)+gust*.022,log2(max(1.,thin*1430.))).rgb;
+    float weaveLight=dot(hairs-.5,vec3(.46,.27,.24))+.42*(gust.x-.5);
+    albedo=base*(1.13+weaveLight+.24*speck.g);
+    n=normalize(n+(hairs-.5)*.19);
+  }
   float finishScale=kind>12.5&&kind<13.5?.05:1.;
   n=normalize(n+finishScale*((.036+.17*worn)*(flake-.5)+.069*(speck-.5)));
   float incidence=sat(dot(sun,n));
@@ -165,7 +178,7 @@ void main(){
   vec3 n=normalize(norm);
   if(dot(rd,n)>0.)n=-n;
   bool cityBlock=rack>3.5;
-  float edge=cityBlock?(rack>4.5?smoothstep(314.,474.,dist):smoothstep(2500.,3250.,dist)):smoothstep(1310.,1610.,dist);
+  float edge=(cityBlock||rack<0.)?(rack>4.5?smoothstep(314.,474.,dist):smoothstep(2500.,3250.,dist)):smoothstep(1310.,1610.,dist);
   if(pulse.y>.5 && rack<4.5)edge=0.;
   if(edge>randomPixel(gl_FragCoord.xy))discard;
   float near=1.-smoothstep(804.,937.,length(delta.xz));
@@ -241,7 +254,8 @@ void main(){
     // deeper occlusion at street level below the far shadow cascade.
     float high=smoothstep(3.,64.,rawPos.y);
     col*=mix(.71+.29*high,1.,sat(n.y))*(.89+.11*high);
-    haze=1.-exp(-dist*.00063*exp(-.0016*max(0.,point.y)));
+    haze=1.-exp(-dist*.00067*exp(-.0013*max(0.,point.y)));
+    haze=mix(haze,1.,smoothstep(1890.,3020.,dist));
   }
   if(cliff||pulse.y>.5)haze=1.-exp(-terrainDepth(dist));
   col=mix(col,aerialLight(rd),haze*(1.-underCover*0.954));

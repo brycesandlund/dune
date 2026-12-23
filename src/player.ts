@@ -1,3 +1,4 @@
+import { headwind } from './campaign/atlas.ts'
 import { footfall, gait, sandPace, stepSpan, strideRise } from './gait.ts'
 import { Terrain, clamp, mix } from './terrain.ts'
 import { Footing } from './footing.ts'
@@ -34,6 +35,7 @@ export class Player {
   exposure = 1
   free = false
   mounted = false
+  floating = false
   vy = 0
   airborne = false
   readonly footing = new Footing(true)
@@ -69,10 +71,10 @@ export class Player {
     if (this.airborne) this.y += f.height - previous
     else if (previous || f.height || f.down) this.y = this.ground.sample(this.x, this.z) + f.height
   }
-  rideSand(dt: number, before: WormView[], waves: WormView[]) {
+  rideSand(dt: number, before: WormView[], waves: WormView[], braced = false) {
     this.follow(...waves)
     if (this.airborne || this.mounted || this.free) return
-    const stability = 1 + 0.31 * clamp((1.7 - this.stance) / 0.68)
+    const stability = braced ? 4 : 1 + 0.31 * clamp((1.7 - this.stance) / 0.68)
     const reaction = this.footing.react(dt, this.ground, this, before, waves, stability)
     if (reaction === 'slip') this.vx = this.vz = 0
     return reaction
@@ -104,6 +106,36 @@ export class Player {
     this.arrowLook(dt, keys, zoom)
     const sin = Math.sin(this.yaw),
       cos = Math.cos(this.yaw)
+    if (this.floating && !this.mounted && !this.free) {
+      const speed = (run ? 29 : 13) / Math.max(1, Math.hypot(strafe, walk))
+      const f = 1 - Math.exp(-dt * 3.7)
+      this.vx = mix(this.vx, speed * (sin * walk + cos * strafe), f)
+      this.vz = mix(this.vz, speed * (cos * walk - sin * strafe), f)
+      headwind(this)
+      const up = pressed('Space') - Number(crouch)
+      this.vy = mix(this.vy, (run ? 17 : 9) * up, 1 - Math.exp(-dt * 5))
+      this.bob = mix(this.bob, 0, f)
+      this.roll = mix(this.roll, -strafe * 0.071 * motion, f)
+      this.sprint = 0
+      this.stance = mix(this.stance, 1.7, f)
+      const parts = Math.max(1, Math.ceil((dt * Math.hypot(this.vx, this.vz, this.vy)) / 0.34))
+      for (let i = 0; i < parts; i++) {
+        const x = this.x + (this.vx * dt) / parts,
+          z = this.z + (this.vz * dt) / parts
+        const floor = this.surfaceAt(x, z)
+        if (floor <= this.y + 0.38) {
+          this.x = x
+          this.z = z
+        }
+        const bed = this.surfaceAt(this.x, this.z)
+        const h = this.y + (this.vy * dt) / parts
+        this.y = clamp(h, bed + 0.1, Math.max(850, bed + 4))
+        if (this.y !== h) this.vy = 0
+        this.collide?.(this)
+      }
+      this.airborne = true
+      return
+    }
     const shuffle = sandwalk && !crouch && !this.free && !this.airborne && !this.footing.down
     this.shuffle = mix(this.shuffle, Number(shuffle), 1 - Math.exp(-dt * 12))
     const speed = this.free
@@ -122,6 +154,7 @@ export class Player {
     const forward = walk * (this.free ? Math.cos(this.pitch) : 1)
     this.vx = mix(this.vx, (sin * forward + cos * strafe) * f, smooth)
     this.vz = mix(this.vz, (cos * forward - sin * strafe) * f, smooth)
+    if (!this.free) headwind(this)
     const g = this.ground
     let dx = this.vx * dt,
       dz = this.vz * dt

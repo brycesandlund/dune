@@ -1,3 +1,6 @@
+import { falls } from '../campaign/cover.ts'
+import { councilPlan } from '../campaign/refuge.ts'
+import { south } from '../campaign/atlas.ts'
 import { groundRise } from './disturbance.ts'
 import { released } from '../journey.ts'
 import type { WormView, Worm } from '../worm.ts'
@@ -25,6 +28,7 @@ import type { Terrain } from '../terrain.ts'
 import { type Basin, clamp, smooth } from '../geography.ts'
 import { atBasin } from './operation.ts'
 import { carryall, rotor, hoist } from './carrier.ts'
+import { beetle } from './beetle.ts'
 import { harvester, cutter } from './crawler.ts'
 import { sides, type Model } from './model.ts'
 
@@ -189,6 +193,7 @@ export class Works {
       return m
     }
     const deck = mount('harvester', harvester),
+      heavy = mount('ribbed harvester', beetle),
       drum = mount('intake', cutter),
       ship = mount('carry-all', carryall),
       cables = mount('hoist', hoist)
@@ -201,6 +206,7 @@ export class Works {
       belt.getVerticesData('normal') as Float32Array,
     )
     let last = 0
+    heavy.parent = deck
     belt.parent = deck
     drum.parent = deck
     drum.position.set(55.68, 3.35, 0)
@@ -218,6 +224,8 @@ export class Works {
     const update = (seconds: number, eye: Vector3) => {
       const { bed, op, pitch, tilt } = step(seconds, this.waves)
       deck.setEnabled(!bed.hidden)
+      deck.isVisible = !engine.heavy
+      heavy.setEnabled(engine.heavy)
       deck.rotation.x = pitch
       deck.rotation.z = bed.roll
       ship.rotation.z = tilt
@@ -408,6 +416,18 @@ export class Works {
     this.cz = terrain.cz
     const keep = new Set<string>()
     this.districts(keep)
+    if (Math.hypot(this.cx - south.x, this.cz - south.z) < 1560) {
+      keep.add('camp')
+      if (!this.plants.has('camp')) {
+        const { model, boxes } = councilPlan()
+        this.plants.set(
+          'camp',
+          this.build('camp', { ...south, cos: 1, sin: 0 }, cityLevel, 217, boxes, [
+            [model, 'southern court'],
+          ]),
+        )
+      }
+    }
     for (const b of burrows) {
       if (Math.hypot(b.x - this.cx, b.z - this.cz) > 1530) continue
       keep.add(b.name)
@@ -462,12 +482,15 @@ export class Works {
     }
   }
   collide(p: Direction, radius = 0.38) {
+    if (this.j.war) for (const i of this.j.war.lost) resolve(p, falls[i], radius)
     for (const plant of this.plants.values()) resolve(p, plant, radius)
     // The grounded aircraft already has its own movable hull.
     for (const [id, d] of this.fixtures)
-      if (id !== 'dock') resolve(p, { site: d.site, boxes: d.boxes, reach: 3 }, radius)
+      if (id !== 'dock')
+        resolve(p, { site: d.site, boxes: d.boxes, reach: id.startsWith('f') ? 13 : 3 }, radius)
   }
   trace(p: Direction, v: Direction, range: number) {
+    if (this.j.war) for (const i of this.j.war.lost) range = obstruction(p, v, range, falls[i])
     for (const plant of this.plants.values()) range = obstruction(p, v, range, plant)
     for (const d of this.fixtures.values())
       range = obstruction(p, v, range, { site: d.site, boxes: d.boxes, reach: 12 })

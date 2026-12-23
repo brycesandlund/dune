@@ -1,0 +1,130 @@
+import { burrows } from '../landmarks.ts'
+import type { Person } from '../people/patrol.ts'
+import type { Lesson } from '../people/lessons.ts'
+import { lastHooks, chapter, rally, orderReady, scouts, siegeUnderway, type War } from './state.ts'
+
+type Witness = Pick<Person, 'post' | 'allied' | 'liberated' | 'local'>
+function councilWords(w: War, t: number) {
+  if (w.victory)
+    return 'The gates are ours. Our children can visit the northern wells again. The cistern will take you back to the city.'
+  if (w.rallyAt)
+    return 'Our riders have left for Arrakeen. Go to the blue water under the striped canopy and follow them north.'
+  if (t < w.occupied)
+    return 'The north still flies the hawk. If Arrakeen falls, call us here at the cistern. Until then, you can return to the pass.'
+  return 'We heard you ride through the storm. Stand at the cistern under the high canopy and call us. We will follow your banner north.'
+}
+
+export function welcome(person: Witness, w: War | undefined, time: number) {
+  if (!w) return
+  const { post } = person
+  if (post.id.startsWith('tribe/')) {
+    return [
+      councilWords(w, time),
+      'Every hearth sent a rider to the council. Have you come to ask us to fight?',
+      'The storm hides us from their ships. What news from the north?',
+      'Leave your hooks by the shade. The elders are meeting at the water.',
+    ][post.variant]
+  }
+  if (person.liberated)
+    return w.victory
+      ? 'Our standard flies over the keep again.'
+      : 'The front is moving. Stay with the column.'
+  if (person.allied) {
+    if (time >= w.invasion) return 'Get off the open road. Their missiles are finding the batteries.'
+    if (post.id.startsWith('gate/') || post.id.startsWith('ward/'))
+      return 'The avenue leads to the keep. What are you looking for?'
+    return 'Stay clear of the tracks. You can hear that crawler through a hundred dunes.'
+  }
+  if (person.local && post.role === 'artisan' && time >= w.occupied && !w.victory)
+    return 'They changed the flags before we could bury our own. Speak quietly.'
+}
+
+export function dispatches(person: Witness, w: War, t: number, raw: string): Lesson | undefined {
+  if (!person.local || /^\s*v\s*:/i.test(raw)) return
+  const words = raw.toLowerCase().replace(/[’']/g, '')
+  const local = person.post.id.startsWith('tribe/')
+  const stage = chapter(w, t)
+  const report = scouts(w, t)
+  const reply = (words: string) => ({ words })
+  if (/\b(stone ?burners?|blind(ness)?|flash)\b/.test(words))
+    return reply(
+      'The spice crews keep stone burners by the rocket racks. You have twelve seconds to get behind stone. Turn away. Some who looked into the light never saw again.',
+    )
+  if (/\b(suspensors?|harness|float|anti[ -]?gravity)\b/.test(words))
+    return reply(
+      'I saw a suspensor harness beside a long cutter in the salvage yard. It lifts a single rider. The storm will drive you back if you try to fly south.',
+    )
+  if (
+    local &&
+    /\b(war|south|tribes?|arrakeen|army|men|fight|rally|north|water|return|battle|oath|pool|join|recruit|follow|help|rise|attack|march|lead|council|elders?|cistern|fundamentalists?)\b/.test(
+      words,
+    )
+  )
+    return reply(councilWords(w, t))
+  if (
+    /\b(siege|save|falling|fallen|defen[cs]e|save the sietches|defend|delay|invasion|when will|attack next)\b/.test(
+      words,
+    )
+  ) {
+    if (w.victory) return reply('The last of their ships has gone. We are counting our dead.')
+    if (report) return reply(report.name + '. ' + report.info + '.')
+    if (stage === 'invasion')
+      return reply(
+        'The guns at the eastern gate are still firing. Bring down the big troop ships before they unload.',
+      )
+    if (stage === 'peace')
+      return reply(
+        'Our night watch looks for a ring among the stars. When the scouts see the fleet, you will have four minutes to reach the eastern gate.',
+      )
+    if (w.lost.length === w.sieges.length)
+      return reply(
+        'The last northern hall is buried. Take the hooks at South Pass. The tribes beyond the storm are still there.',
+      )
+    const raid = siegeUnderway(w)
+    if (raid)
+      return reply(
+        burrows[raid.index].name +
+          (raid.support
+            ? ' is surrounded. Get clear of the mountain.'
+            : ' is under fire. Bring down the siege ship with rockets or a heavy beam.'),
+      )
+    if (stage === 'liberation')
+      return reply('Their ships will keep firing until we take the palace. Keep the army moving.')
+    return reply(
+      'Their sieges depend on spice. Cut down harvesters and their carriers to buy us time. When the rockets come, aim for the siege ship.',
+    )
+  }
+  if (
+    /\b(south|southern|cross(ing)? the storm|recruit|council|tribes?|fundamentalists?)\b/.test(words)
+  ) {
+    if (w.victory)
+      return reply('The tribes have taken the city. Their standards fly all the way to the palace.')
+    if (w.rallyAt) {
+      const flag = rally[w.orders.length]
+      return reply(
+        'Meet the column at ' +
+          flag.name +
+          '. ' +
+          (orderReady(w, t)
+            ? flag.order + '.'
+            : 'Wait for the riders. Give the order at the blue flags.'),
+      )
+    }
+    return reply(
+      (lastHooks(w)
+        ? 'The last hooks are at South Pass.'
+        : 'Learn the hooks from Hadir in Sietch Tabr. Follow your field notes to South Pass.') +
+        ' Call a worm there. Ride straight through the storm until you find the southern council.',
+    )
+  }
+  if (person.allied)
+    return reply(
+      w.victory
+        ? 'The fighting is over. Walk in peace.'
+        : stage === 'liberation'
+          ? 'Watch the blue standards and give the next order there.'
+          : 'The Atreides hold this ground. You are free to pass.',
+    )
+  if (local)
+    return reply('All our families share the water in that cistern. What would you ask of the tribes?')
+}

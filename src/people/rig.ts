@@ -8,7 +8,7 @@ import { brass, iron, sides, Model } from '../works/model.ts'
 import { clamp, mix, smooth } from '../geography.ts'
 import { weapon } from '../works/arms.ts'
 import { blade } from '../arms.ts'
-import { head } from './faces.ts'
+import { guardHelm, head } from './faces.ts'
 import { body, cloak, arm, neck, shoulder, hip, leg, shoe, sleeve, thigh, calf, reach } from './kit.ts'
 import type { Person } from './patrol.ts'
 
@@ -18,11 +18,14 @@ export function rig(person: Person, works: Works) {
     w = person.post.weapon
   const visitor = person.traveller
   const robe = visitor && !visitor.suited
+  const hawk = person.allied && !person.liberated
   const role = person.post.role,
     civic = !!robe || role === 'marshal' || role === 'artisan'
-  const group = robe
-    ? 'robe' + visitor.outfit + '/'
-    : (civic ? role : local ? 'guide' : 'sentry') + v + '/'
+  const group = hawk
+    ? 'hawk' + v + '/'
+    : robe
+      ? 'robe' + visitor.outfit + '/'
+      : (civic ? role : local ? 'guide' : 'sentry') + v + '/'
   const parts: Mesh[] = []
   function mount(name: string, make: () => Model, parent?: Mesh, x = 0, y = 0, z = 0) {
     const fabric = robe && name === 'head'
@@ -36,10 +39,11 @@ export function rig(person: Person, works: Works) {
     return mesh
   }
   const chest = mount('body', () =>
-    civic ? coat(v, role === 'marshal', visitor?.outfit) : body(local, v),
+    hawk ? coat(v, true) : civic ? coat(v, role === 'marshal', visitor?.outfit) : body(local, v),
   )
-  const mantle = local && !civic ? mount('cloak', () => cloak(v), chest, 0, 0.49, -0.18) : undefined
-  const headMesh = mount('head', () => head(local, v), chest, 0, neck, 0.009)
+  const mantle =
+    local && !hawk && !civic ? mount('cloak', () => cloak(v), chest, 0, 0.49, -0.18) : undefined
+  const headMesh = mount('head', () => (hawk ? guardHelm(v) : head(local, v)), chest, 0, neck, 0.009)
   chest.scaling.setAll(person.scale)
   if (visitor?.woman) {
     chest.scaling.x *= 0.89

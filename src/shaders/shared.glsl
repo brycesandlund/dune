@@ -3,6 +3,7 @@ uniform vec3 eye;
 // sun is the dominant light for surface shading, solar the actual star.
 uniform vec3 sun;
 uniform vec3 solar;
+uniform vec4 fronts[4];
 uniform vec4 firelight; // position and reach of the brightest flash
 uniform vec2 pulse; // pressure radius in scar units, survey camera + coarse bed blend
 uniform vec4 canopy; // centre height, radius, turnover and wind offset in scar units
@@ -77,9 +78,12 @@ float nightSkyFill(vec3 n){
 // The front is opaque well before it reaches a sunlit slope. Project the
 // path to the light up to the rolling roof. The shadow retreats up cliffs
 // as the storm passes and falls on the other side at sunrise.
+// The taller equatorial wall runs along the true east-west axis.
+float windAxis(vec2 P){return (sandstorm.w>900.?dot(P,vec2(-.98366661,-.18)):P.y);}
+float windCross(vec2 P){return sandstorm.w>900.?dot(P,vec2(-.18,.98366661)):P.x;}
 float stormBeam(vec3 p){
-  float depth=p.z-sandstorm.x;
-  float travel=sun.z*clamp((sandstorm.w-p.y)/max(.16,sun.y),0.,2400.);
+  float depth=windAxis(p.xz)-sandstorm.x;
+  float travel=windAxis(sun.xz)*clamp((sandstorm.w-p.y)/max(.16,sun.y),0.,2400.);
   float shade=min(depth+max(0.,travel),sandstorm.y-depth-min(0.,travel));
   float feather=116.+abs(travel)*.19;
   float intercepted=smoothstep(-feather,feather,shade)
@@ -93,7 +97,7 @@ float stormCover(float z){
 // Air between the observer and the mountain shares the same shade. Using
 // the clear midday horizon here left luminous cut-outs against the front.
 vec3 aerialLight(vec3 rd){
-  float shade=(.35*stormCover(eye.z)+.65*stormCover(point.z))*(1.-skyLight.x);
+  float shade=(.35*stormCover(windAxis(eye.xz))+.65*stormCover(windAxis(point.xz)))*(1.-skyLight.x);
   vec3 sky=air(rd)*mix(vec3(1.),vec3(.391,.403,.448),shade);
   // Airborne dust catches the large flash, including in moonlight.
   if(firelight.w>90.){
@@ -152,12 +156,25 @@ vec3 fireGlow(float phase){
   return heat*mix(vec3(1.,.886,.61),vec3(1.,.334,.057),smoothstep(.001,.164,phase));
 }
 vec3 surfaceLight(vec3 col,vec3 receiver){
-  float shade=stormCover(point.z);
+  float shade=stormCover(windAxis(point.xz));
   col*=mix(vec3(1.),vec3(.55,.58,.656),shade*(1.-skyLight.x));
   float lum=dot(col,vec3(.3,.56,.14));
   vec3 dusk=mix(vec3(.55,.50,.66),vec3(1.),smoothstep(-.12,.06,solar.y));
   vec3 silver=vec3(.73,.811,.957)*(.052+lum*(.26+.31*min(1.,skyLight.y)));
   col=mix(col*dusk,silver,skyLight.x);
+  // Warm bounce from the nearest impacts. Distances use world space,
+  // so even the far side of a moving column goes briefly into relief.
+  if(fronts[0].w>.0){
+    float bounce=0.;
+    for(int i=0;i<4;i++){
+      vec3 delta=fronts[i].xyz-point;
+      float d=length(delta);
+      float f=1.-smoothstep(.0,max(1.,fronts[i].w),d);
+      float beam=.09+.91*sat(dot(receiver,delta/max(.01,d)));
+      bounce+=f*f*beam;
+    }
+    col+=vec3(1.,.423,.113)*(bounce/(1.+.36*bounce))*(.049+lum*1.34)*(1.1+.73*skyLight.x);
+  }
   if(firelight.w>.0){
     float flash=1.-smoothstep(.0,firelight.w,length(point-firelight.xyz));
     col+=vec3(1.,.489,.136)*(col+.38)*flash*flash*(1.07+skyLight.x);
@@ -257,7 +274,7 @@ vec3 dustCanopy(vec3 col,vec3 rd,float farT){
   float t=(1100.-eye.y)/rd.y;
   if(t<0.||t>farT)return col;
   vec2 p=eye.xz+t*rd.xz;
-  p.y-=sandstorm.x;
+  p=vec2(windCross(p),windAxis(p)-sandstorm.x);
   float cover=smoothstep(-1050.,360.,p.y)*(1.-smoothstep(sandstorm.y,sandstorm.y+780.,p.y));
   if(cover<=0.)return col;
   vec2 uv=p*vec2(.0017,.0021)-sandstorm.z*vec2(.005,.019);
@@ -270,10 +287,11 @@ vec3 dustCanopy(vec3 col,vec3 rd,float farT){
 }
 vec3 stormLight(vec3 col, vec3 rd, float farT, float nearT){
   col=dustCanopy(col,rd,farT);
-  float depth=eye.z-sandstorm.x;
+  float depth=windAxis(eye.xz)-sandstorm.x;
   float width=sandstorm.y;
   float clock=sandstorm.z;
-  float slope=abs(rd.z)<.00001?.00001:rd.z;
+  float along=windAxis(rd.xz);
+  float slope=abs(along)<.00001?.00001:along;
   vec2 limits=(vec2(-230.,width+138.)-depth)/slope;
   float start=max(nearT,min(limits.x,limits.y));
   float end=min(farT,max(limits.x,limits.y));
@@ -300,7 +318,8 @@ vec3 stormLight(vec3 col, vec3 rd, float farT, float nearT){
     float d=t+stepLen*(.5+mix(.13,.56,smoothstep(1.,19.,stepLen))*(jitter-.5));
     vec3 p=eye+rd*d;
     if(rd.y>0. && p.y>sandstorm.w+232.)break;
-    float deep=depth+rd.z*d;
+    float deep=depth+along*d;
+    p.x=windCross(p.xz);
     // Flow and breakup remain visible in the opaque interior, where
     // neither the leading edge nor the cloud roof can affect the ray.
     float inside=smoothstep(220.,310.,deep)*smoothstep(445.,525.,width-deep)
@@ -391,7 +410,7 @@ vec3 finishAt(vec3 col,float d){
 #ifdef DOWNWASH
   col=tailings(col,normalize(point-eye),d);
 #endif
-  float depth=eye.z-sandstorm.x;
+  float depth=windAxis(eye.xz)-sandstorm.x;
   float clear=0.;
   float night=skyLight.x;
 #ifdef DOWNWASH

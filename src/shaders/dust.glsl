@@ -10,7 +10,7 @@ void main(){
   float amount=a*a*smoothstep(.31,.84,n)*strength*wind;
   vec3 col=mix(vec3(.83,.486,.227),vec3(1.,.84,.56),sat(dot(normalize(point-eye),sun)));
   if(strength<0.){
-    float fleck=(.23+.21*sin(clockTime*2.6+seed*60.))*a*(-strength)*mix(wind,1.65,stormWind(point.z));
+    float fleck=(.23+.21*sin(clockTime*2.6+seed*60.))*a*(-strength)*mix(wind,1.65,stormWind(windAxis(point.xz)));
     vec3 ordinary=desertGrade(mix(vec3(.28,.128,.064),vec3(1.,.87,.58),step(.3,seed)));
     float glint=pow(max(0.,sin(53.*seed+clockTime*(1.1+seed))),8.);
     vec3 copper=mix(vec3(.64,.395,.235),vec3(1.,.82,.54),.43*seed+glint*.53);
@@ -30,7 +30,7 @@ void main(){
     gl_FragColor=vec4(haze,.119*veil*smoothstep(0.,1.4,wind)*(.86+.38*forward));
   }else gl_FragColor=vec4(desertGrade(col),.38*amount);
   gl_FragColor.rgb=surfaceLight(gl_FragColor.rgb);
-  float z=point.z-sandstorm.x;
+  float z=windAxis(point.xz)-sandstorm.x;
   float depth=min(z,sandstorm.y-z);
   gl_FragColor.a*=1.-smoothstep(3.,15.,length(eye-point))*smoothstep(-110.,5.,depth);
 }

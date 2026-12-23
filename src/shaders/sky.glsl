@@ -50,6 +50,55 @@ vec3 heavens(vec3 rd,float pixel,float clearSky){
   return (stars*clearSky+band)*smoothstep(.012,.31,rd.y)/(1.+skyLight.y*.45);
 }
 
+uniform vec2 armada; // elapsed seconds, silhouette opacity
+// A hollow transit hulk in low orbit, distant enough to have no parallax
+// at street scale. Intersect the outer cylinder, throat and radial rim.
+vec3 transit(vec3 sky,vec3 rd,float pixel){
+  vec3 forward=normalize(vec3(.89,.498,.37));
+  vec3 axis=normalize(vec3(.965,.226,-.034));
+  vec3 across=normalize(cross(axis,vec3(0.,1.,0.))), up=cross(across,axis);
+  vec3 ray=vec3(dot(rd,axis),dot(rd,up),dot(rd,across));
+  vec3 origin=vec3(dot(forward,axis),dot(forward,up),dot(forward,across))*(-3.);
+  origin.z+=.00046*(armada.x-80.);
+  float halfLen=1.05,outer=.735,inner=.632,hit=100.;
+  float t=(-halfLen-origin.x)/max(.0001,ray.x);
+  vec2 rim=origin.yz+t*ray.yz;
+  float r=length(rim);
+  bool endFace=t>.0&&r<outer&&r>inner;
+  if(endFace)hit=t;
+  bool interior=false;
+  for(int j=0;j<2;j++){
+    float radius=(j==0)?outer:inner;
+    float a=dot(ray.yz,ray.yz);
+    float b=dot(ray.yz,origin.yz);
+    float c=dot(origin.yz,origin.yz)-radius*radius;
+    float d=b*b-a*c;
+    if(d<=0.)continue;
+    float h=(-b+sqrt(d)*(j==0?-1.:1.))/max(.0001,a);
+    if(h<.0||h>=hit||abs(origin.x+h*ray.x)>halfLen)continue;
+    hit=h;
+    interior=j==1;
+    endFace=false;
+  }
+  if(hit>90.)return sky;
+  vec3 q=origin+ray*hit;
+  vec2 n=normalize(q.yz);
+  float a=atan(n.y,n.x)/6.2831853+.5;
+  float panel=skyNoise(floor(vec2(a*104.,q.x*33.)));
+  float shine=pow(sat(dot(n,normalize(vec2(.76,-.66)))),2.5);
+  float ring=exp(-abs(abs(q.x)-1.034)*109.);
+  float crown=exp(-abs(r-.722)*85.);
+  float seam=smoothstep(.973,.992,fract(q.x*6.57));
+  vec3 steel=vec3(.016,.02,.029)*(1.+.71*panel+.43*seam);
+  if(interior)steel*=.41;
+  if(endFace)steel+=vec3(.032,.04,.061)+vec3(.981,.728,.519)*shine*(.38+.62*crown);
+  else steel+=vec3(.164,.199,.269)*shine*(.55+ring)*(.61+.38*panel);
+  float windows=smoothstep(.76,.91,skyNoise(floor(vec2(216.*a,q.x*17.))));
+  steel+=vec3(1.,.512,.159)*windows*ring*.84;
+  float dock=mod(floor(a*43.),7.);
+  if(dock<.1 && endFace)steel*=.25;
+  return mix(sky,steel,armada.y);
+}
 void main(){
   vec3 rd=normalize(point-eye);
   float d=distance(rd,solar);
@@ -68,6 +117,23 @@ void main(){
   col+=vec3(.077,.089,.12)*(haloA+haloB)*dark*(1.-e);
   col=satellite(col,rd,moonA,.099,false,pixel,e);
   col=satellite(col,rd,moonB,.052,true,pixel,e);
+  if(armada.y>.0){
+    // Smoke above the lower city catches the firelight, leaving the
+    // incoming aircraft dark against the underside of the cloud.
+    if(rd.x>.0)col=transit(col,rd,pixel);
+    float t=armada.x;
+    float shroud=smoothstep(18.,61.,t)*armada.y;
+    vec2 uv=(eye.xz+vec2(1560.,-255.))*.001+rd.xz*(.58/(y+.185));
+    vec2 p=uv*vec2(2.3,3.4)-t*vec2(.024,.01);
+    p+=vec2(skyNoise(p*1.33),skyNoise(p*1.43+4.3))*1.42;
+    float cloud=.39*skyNoise(p*.75)+.27*skyNoise(p*2.19)+.19*skyNoise(p*4.58)+
+                .106*skyNoise(p*9.17)+.044*skyNoise(p*23.);
+    float density=smoothstep(.17,.927,cloud+.31*(1.-y));
+    float glint=.92+.12*cos(t*1.65+uv.x)+.07*cos(t*2.1+uv.y*3.);
+    float glow=shroud*glint*density*(1.-smoothstep(.21,.815,y));
+    col=mix(col,vec3(.136,.128,.143),.47*glow);
+    col+=vec3(.221,.098,.037)*glow*exp(-.095*dot(uv,uv));
+  }
   col+=skyVeil(rd,y,d);
   col*=distantDustShade(rd);
   float disc=(1.-smoothstep(.031,.033,d))*smoothstep(-pixel,pixel,rd.y);

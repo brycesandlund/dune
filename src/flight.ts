@@ -1,3 +1,4 @@
+import { headwind } from './campaign/atlas.ts'
 import { clamp, mix, smooth } from './geography.ts'
 import { released, type Journey } from './journey.ts'
 import { struck, scarOf } from './strikes.ts'
@@ -189,6 +190,7 @@ export class Flight {
     this.climb = mix(this.climb, lift * (fast ? 38 : 20) * spin, f)
     p.vx = mix(p.vx, velocity * (sin * walk + cos * strafe), acc)
     p.vz = mix(p.vz, velocity * (cos * walk - sin * strafe), acc)
+    headwind(p)
     const speed = Math.hypot(p.vx, p.vz)
     const top = 1240
     const forward = { x: speed > 0 ? p.vx / speed : 0, z: speed > 0 ? p.vz / speed : 0, y: 0 }

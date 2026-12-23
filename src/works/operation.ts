@@ -125,9 +125,24 @@ export function thumperTarget(
 // Freeze the cut exactly where power was lost. A carried load falls
 // out of the sling and the surviving pilot climbs clear. Rebuilding
 // from the recorded second keeps a disabled machine where it fell.
-export function disabledOperation(time: number, offset: number, truck: number, ship: number) {
+export function disabledOperation(
+  time: number,
+  offset: number,
+  truck: number,
+  ship: number,
+  arrival = -Infinity,
+  heavy = false,
+) {
   const lost = Math.min(truck, ship)
-  const job = operation(Math.min(time, lost), offset)
+  const sample = Math.min(time, lost)
+  const job = operation(sample, offset)
+  // A relief load descends into the return leg with its cables already
+  // under tension. Damage freezes it at its real altitude, even in transit.
+  if (sample < arrival + 36) job.elevation += 2630 * clamp(1 - (sample - arrival) / 36) ** 2
+  if (heavy) {
+    job.clearance += 25
+    job.cables *= 1.18
+  }
   if (!Number.isFinite(lost)) return job
   const falling = Math.max(0, time - lost)
   const airborne = job.elevation

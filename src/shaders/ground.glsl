@@ -85,7 +85,7 @@ void main(){
   track=vec2(sat(dent*46.),sat(rim*178.));
 #endif
   // Loose sand can blow across the bed, but cannot climb exposed walls.
-  float squall=stormWind(point.z);
+  float squall=stormWind(windAxis(point.xz));
   float sandWind=mix(wind,1.65,squall)*(1.-smoothstep(.02,.38,rock))*smoothstep(.45,.76,normalize(slope).y);
   vec3 sand=duneMaterial(p,n,rd,shadow,day,dist,track,sandWind,field.ra);
   if(upheaval.x>.001){
@@ -196,7 +196,7 @@ void main(){
   if(squall>0.){
     // Sheets race downwind above the saltating grains. They reach
     // the foreground before the dense wall hides the next ridge.
-    vec2 path=vec2(p.y-sandstorm.x,p.x-5.5*sandstorm.z);
+    vec2 path=vec2(windAxis(p)-sandstorm.x,windCross(p)-5.5*sandstorm.z);
     vec3 gust=eddies(path*vec2(.056,.226));
     vec2 lines=path*vec2(.27,2.7)+gust.rg+vec2(-.8,.21)*sandstorm.z;
     float scouring=.56*gust.b+.3*skyNoise(lines)+.14*skyNoise(lines*vec2(1.9,4.4));

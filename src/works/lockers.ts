@@ -137,10 +137,41 @@ function hangingSuit() {
   m.post(steel, 0, 0.565, 0, 0.093, 0.005, 24)
   return m
 }
+export function stoneBurner() {
+  const m = new Model()
+  m.post(iron, 0, -0.224, 0, 0.183, 0.404, 24, 0.122)
+  for (const y of [-0.214, -0.17, 0.093, 0.134, 0.18])
+    m.post(y === 0.134 ? brass : steel, 0, y, 0, y < 0 ? 0.187 : 0.139, 0.03, 24)
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6,
+      x = Math.sin(a),
+      z = Math.cos(a)
+    m.rail(i % 3 ? rubber : brass, [x * 0.177, -0.15, z * 0.177], [x * 0.136, 0.11, z * 0.136], 0.014, 7)
+  }
+  m.post(rubber, 0, 0.188, 0, 0.12, 0.035, 24)
+  m.post([1.93, 0.44, 0.095, 3], 0, 0.218, 0, 0.07, 0.011, 24)
+  return m
+}
 function object(gear: Supply) {
   if (gear === 'stillsuit') return hangingSuit()
   if (Object.hasOwn(weapons, gear)) return weapon(gear as Weapon)
   const m = new Model()
+  if (gear === 'burner') return stoneBurner()
+  if (gear === 'suspensor') {
+    for (const s of sides) {
+      const x = s * 0.157
+      m.rail(rubber, [x, -0.17, 0], [x, 0.18, 0.014], 0.028, 8)
+      m.rail(steel, [x, 0.18, 0.014], [x * 0.7, 0.241, 0], 0.023, 8)
+      m.rail(iron, [x * 0.7, 0.241, 0], [x, -0.14, -0.11], 0.026, 9)
+      m.post(iron, x, -0.155, -0.058, 0.07, 0.25, 14, 0.06)
+      for (let i = 0; i < 6; i++)
+        m.post(i === 2 ? mint : brass, x, -0.14 + i * 0.039, -0.058, 0.071, 0.009, 14)
+    }
+    m.box(rubber, 0, -0.14, -0.04, 0.477, 0.092, 0.177, 0.02)
+    m.box(steel, 0, -0.14, -0.14, 0.115, 0.068, 0.02, 0.006)
+    m.box(mint, 0, -0.14, -0.155, 0.082, 0.012, 0.01)
+    return m
+  }
   if (gear === 'handbook') {
     m.box(shell, 0, 0, 0, 0.307, 0.394, 0.044, 0.009)
     for (const s of sides) {

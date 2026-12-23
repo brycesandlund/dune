@@ -22,13 +22,18 @@ export function presence(channel: Channel, p: Player, quiet: () => void, resume:
     paused = el('paused'),
     enter = el('enter') as HTMLButtonElement
   const label = el('identity')
-  label.textContent = identity.name + '  ·  Seed ' + seed
+  label.textContent = channel.practice
+    ? 'Campaign visit   ·   Unsaved'
+    : identity.name + '  ·  Seed ' + seed
   label.hidden = false
   document.body.classList.add('multiplayer')
   el('presence').hidden = el('nearby').hidden = false
   el('leave').onclick = () => {
     channel.close()
     const url = new URL(location.href)
+    url.searchParams.delete('campaign')
+    url.searchParams.delete('at')
+    url.searchParams.delete('stream')
     url.searchParams.set('seed', String(seed))
     location.replace(url)
   }

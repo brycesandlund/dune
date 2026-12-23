@@ -1,0 +1,102 @@
+#passage {
+  position: fixed;
+  inset: 0;
+  z-index: 28;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at 50% 130%, #58351c, #1e1510 68%, #110e0c);
+  color: var(--paper);
+  opacity: 0;
+  transition: opacity 0.7s;
+  text-transform: uppercase;
+}
+#passage.veil {
+  opacity: 1;
+  transition: none;
+}
+#passage[hidden] {
+  display: none;
+}
+#passage span {
+  display: flex;
+  align-items: center;
+  gap: 1.8em;
+  color: #dcad77;
+  font-size: clamp(11px, 1vw, 15px);
+  letter-spacing: 0.31em;
+}
+#passage span::before,
+#passage span::after {
+  content: '';
+  width: 6vw;
+  height: 1px;
+  background: #d09b5e88;
+}
+#passage strong {
+  padding-left: 0.35em;
+  letter-spacing: 0.35em;
+  font-weight: 410;
+  font-size: clamp(17px, 3.6vw, 72px);
+  margin-top: 0.54em;
+}
+#afterimage {
+  position: fixed;
+  inset: 0;
+  opacity: 0;
+  background: white;
+  pointer-events: none;
+}
+#afterimage.dim {
+  background: #171513;
+}
+#situation {
+  position: fixed;
+  inset: clamp(46px, 8vh, 92px) auto auto 50%;
+  transform: translateX(-50%);
+  text-transform: uppercase;
+  text-align: center;
+  pointer-events: none;
+  color: var(--paper);
+  text-shadow:
+    0 1px 6px #120c06,
+    0 1px 3px #0009;
+  font-size: clamp(12px, 1.45vh, 17px);
+  letter-spacing: 0.21em;
+  width: max-content;
+  max-width: 53vw;
+}
+#situation strong {
+  font-weight: 540;
+}
+#situation span {
+  display: block;
+  font:
+    11px 'IBM Plex Mono',
+    monospace;
+  letter-spacing: 0.09em;
+  margin-top: 0.34rem;
+}
+#situation i {
+  display: block;
+  width: 14px;
+  height: 16px;
+  margin: 0.58rem auto 0;
+  background: var(--paper);
+  clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%);
+  filter: drop-shadow(0 1px 4px #37251d);
+}
+#situation.urgent strong {
+  color: #ffdbc2;
+}
+@media (max-width: 720px) {
+  #situation {
+    top: 13vh;
+    max-width: 82vw;
+  }
+  #situation span {
+    font-size: 10px;
+  }
+}

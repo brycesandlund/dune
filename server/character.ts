@@ -68,6 +68,8 @@ export interface SavedCharacter {
   pressure: number
   rockets: Battle['rockets']
   drink?: number
+  sight?: Self['sight']
+  floating?: boolean
 }
 // Battle uses its existing swept blade, sphere traces and explosion
 // falloff for both sentinels and players. Never add a player to patrol AI.
@@ -110,6 +112,7 @@ export class Traveller {
   speed = 0
   visibility = 1
   nextLight = 0
+  sight?: Self['sight']
   lastSay = -Infinity
   lastPlant = -Infinity
   drink?: number
@@ -129,6 +132,8 @@ export class Traveller {
       this.pressure = saved.pressure
       this.down = saved.down
       this.drink = saved.drink
+      this.sight = saved.sight
+      p.floating = !!saved.floating && has(this.j, 'suspensor')
     }
     this.countedAt = now
     this.target = new Opponent({
@@ -250,6 +255,8 @@ export class Traveller {
       equipped,
       hooks,
       down: this.down,
+      sight: this.sight,
+      floating: this.p.floating || undefined,
       engulf: this.engulf,
       riding,
       footing: f.down || f.height ? { ...f } : undefined,
@@ -271,6 +278,8 @@ export class Traveller {
       recovery,
       cooldown,
       down: this.down,
+      sight: this.sight,
+      floating: this.p.floating || undefined,
       drink: this.drink,
       rockets,
     }

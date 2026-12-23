@@ -51,11 +51,36 @@ export function lean(h: Hooks, dt: number, correction: number, seed: number) {
   const t = h.time
   const buck =
     0.82 * Math.sin(t * 3.139 + seed) + 0.55 * Math.sin(t * 1.58) + 0.46 * Math.sin(t * 5.12 - seed)
+  // Once both lines have been tensioned, the anchored hooks return
+  // the saddle to centre. Keep the original, risky scramble to mount.
+  if (h.secured) {
+    h.speed += ((correction * 0.65 - h.roll) * 12 + 0.42 * buck - 5.3 * h.speed) * dt
+    h.roll = clamp(h.roll + dt * h.speed, -0.91, 0.91)
+    return false
+  }
   const force = h.roll * 2.6 + buck + 0.176 * h.side + correction * 3.25
   h.speed += (force - 1.67 * h.speed) * dt
   h.roll += dt * h.speed
   return Math.abs(h.roll) >= 1
 }
+export function haul(h: Hooks, r: number, dt: number, keys: Set<string>) {
+  const up = keys.has('KeyW') || keys.has('Space')
+  const down = keys.has('KeyS') || keys.has('KeyC')
+  let arc = h.arc ?? 0
+  const lift = h.heave ?? 0
+  if (h.secured && up && !h.raised && !arc && !h.exit) arc = 0.0001
+  h.raised = !!h.secured && up
+  if (arc) {
+    arc += ((down ? 1.54 : 1) * dt) / (2.7 + 0.32 * Math.sqrt(r))
+    h.arc = arc >= 1 ? 0 : arc
+    // A rounded launch, free crest and weighted return to the sand.
+    const wave = Math.sin(Math.PI * h.arc)
+    h.heave = (1.35 + 4 / Math.sqrt(r)) * wave * wave + Math.min(lift, 0) * Math.exp(-dt * 3)
+  } else {
+    h.heave = mix(lift, down && !h.exit && h.secured ? -0.58 : 0, 1 - Math.exp(-dt * 2.35))
+  }
+}
+
 const pickup = (w: Charge, time: number) =>
   smooth(clamp(time / (1.07 + Math.min(1.6, w.radius * 0.014))))
 export class Riding {
@@ -83,6 +108,33 @@ export class Riding {
       this.pose(this.active, p)
     }
   }
+  // A trained rider can plant the hooks in the sand against the
+  // shoulder of a passing worm. Running, the mouth and an eruption
+  // underfoot are just as hazardous as they are with empty hands.
+  bracing(worm: Worm, p: Player) {
+    if (
+      !hooksDrawn(this.j) ||
+      p.mounted ||
+      p.airborne ||
+      p.footing.down ||
+      Math.hypot(p.vx, p.vz) > 1.35
+    )
+      return false
+    let fixed = false
+    for (const w of worm.state.charges) {
+      if (!w.locked || w.dive || w.hooks) continue
+      const dx = (p.x - w.x) / w.radius,
+        dz = (p.z - w.z) / w.radius
+      if (w.below) {
+        if (Math.hypot(dx, dz) < 1.5) return false
+        continue
+      }
+      const side = Math.abs(dx * w.dz - dz * w.dx),
+        ahead = dx * w.dx + dz * w.dz
+      if (ahead > -1.6 && ahead < 3.1 && side > 0.95 && side < 1.41 + 1.86 / w.radius) fixed = true
+    }
+    return fixed
+  }
   prompt(worm: Worm, p: Player) {
     if (!has(this.j, 'ride') || p.free || p.mounted) return
     for (const w of worm.state.charges) {
@@ -93,6 +145,10 @@ export class Riding {
   use(worm: Worm, p: Player) {
     if (this.active) {
       const hooks = this.active.hooks!
+      if (hooks.arc) {
+        this.tell('Release after landing', 1100)
+        return true
+      }
       if (!hooks.exit) hooks.exit = 0.001
       return true
     }
@@ -149,7 +205,7 @@ export class Riding {
     const mount = rising * (1 - slide)
     const v = wormView(w, p.ground, p)
     const a = Math.PI * 0.5 + mix(h.side * 1.44, h.roll * 0.72, mount)
-    const [u, high, d] = hookPoint(a, w.age, w.radius, v.lift)
+    const [u, high, d] = hookPoint(a, w.age, w.radius, v.lift, v.bow)
     const offset = u - h.side * w.radius * (0.255 * (1 - mount) + 0.25 * slide)
     const across = mix(h.across, -offset, rising)
     const back = mix(h.back, d, rising)
@@ -185,6 +241,8 @@ export class Riding {
       h.exit = 0.001
       this.tell('Lost your grip', 1100)
     }
+    if (h.time >= 3.3 && Math.abs(h.roll + h.speed * 0.42) < 0.83 && !h.exit) h.secured = true
+    haul(h, w.radius, dt, keys)
     if (!h.exit) {
       // Pull the inside rope by shifting weight. Counter-steering checks
       // the lean. Free look is relative to the changing heading.
@@ -195,13 +253,12 @@ export class Riding {
       w.dz = Math.cos(angle)
       p.yaw += turn
     }
-    if (h.time > 29 && h.time - dt <= 29 && !h.exit)
-      this.tell('The rings are closing  ·  Release with E', 1300)
-    if (h.time > 32 || w.dive) h.exit = Math.max(0.001, h.exit)
+    if (w.dive) h.exit = Math.max(0.001, h.exit)
     if (h.exit) h.exit += dt
     this.pose(w, p)
     if (h.exit >= 1.38 || !worm.state.charges.includes(w)) {
       delete w.hooks
+      w.age = Math.min(323, w.age)
       p.mounted = false
       p.y = p.ground.sample(p.x, p.z)
       p.roll = p.bob = 0

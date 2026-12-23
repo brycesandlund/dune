@@ -1,3 +1,4 @@
+import { dropPost, friendly, relieved } from '../campaign/people.ts'
 import { distant } from './civic.ts'
 import { escape, engulfing } from '../works/disturbance.ts'
 import { award, type Journey } from '../journey.ts'
@@ -20,6 +21,7 @@ export class Company {
   private terrain: Terrain
   private works: Works
   private centre = ''
+  time = 0
   focus?: Person
   private j: Journey
   constructor(terrain: Terrain, works: Works, j: Journey) {
@@ -79,11 +81,19 @@ export class Company {
     for (const a of before) actors.set(a[0], a)
     for (const a of after) {
       const id = a[0],
-        post = registry.get(id)
+        post = registry.get(id) ?? dropPost(this.j.war, id)
       if (!post) continue
       visible.add(id)
       let p = this.people.get(id)
       if (!p) this.people.set(id, (p = new Person(post)))
+      const allied = post.role === 'guard' && friendly(this.j.war, this.time, post)
+      const liberated = relieved(this.j.war, this.time, post)
+      if (p.allied !== allied || p.liberated !== liberated) {
+        this.models.get(p)?.dispose()
+        this.models.delete(p)
+        p.allied = allied
+        p.liberated = liberated
+      }
       const prev = actors.get(id) ?? a
       p.x = mix(prev[1], a[1], alpha)
       p.y = mix(prev[2], a[2], alpha)

@@ -27,6 +27,8 @@ export type Reward = Skill | Supply
 export const recovered = 0.183
 export type Defeat = 'combat' | 'water of life' | 'fall' | 'blast'
 export interface Journey {
+  // Public calendar on the replica. Private character saves contain no world state.
+  war?: import('./campaign/state.ts').War
   flight?: Airframe
   marks: string[]
   // Independent of inventory and quest flags. Only local damage needs
@@ -86,7 +88,7 @@ export function validDamage(before: Journey['damage'], next: Journey['damage']) 
   for (const k of Object.keys(next)) {
     // Extra suffixes are cleared piles of masonry on a large city lot.
     if (next[k] === 101 && /^[abw]\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(k)) continue
-    if (!/^(?:dock|[abgw]\d{1,3}|[ypsl]-?\d{1,7},-?\d{1,7})\.\d{1,3}$/.test(k)) return false
+    if (!/^(?:camp|pass|dock|[abgwf]\d{1,3}|[ypsl]-?\d{1,7},-?\d{1,7})\.\d{1,3}$/.test(k)) return false
     if (!Number.isSafeInteger(next[k]) || next[k] < 1 || next[k] > 101) return false
   }
   return true

@@ -16,6 +16,8 @@ uniform vec4 maw;
 uniform vec4 course;
 uniform vec4 eruption;
 uniform float closure;
+uniform float heave;
+uniform float bow;
 
 void main(){
   float t=course.z*sqrt(19./maw.w), d=position.z;
@@ -84,6 +86,14 @@ void main(){
       q.z+=fold*(.08+.14*step(1.5,color.x)*color.z);
     }
   }
+  // Carry the collar and the rider together. The long tail stays
+  // rooted in the dune even at the top of a breaching arc.
+  if(bow!=0.){
+    float tilt=bow*(1.-smoothstep(.48,2.35,d));
+    vec2 pivot=vec2(0.,.329);
+    q.yz=pivot+mat2(cos(tilt),sin(tilt),-sin(tilt),cos(tilt))*(q.yz-pivot);
+  }
+  q.y-=heave*smoothstep(.85,3.6,d);
   vec2 xz=across*q.x-axis*(eruption.z>.5?q.y:q.z);
   point=maw.xyz+maw.w*vec3(xz.x,eruption.z>.5?-q.z:q.y,xz.y);
 #ifdef CAST_DEPTH

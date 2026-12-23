@@ -1,3 +1,4 @@
+import { belt, latitude } from './campaign/atlas.ts'
 import { cellSeed, clamp, smooth } from './geography.ts'
 
 // A front spans X and travels towards -Z. At any point, distance along
@@ -15,15 +16,22 @@ export function frontAt(seed: number, time: number, z: number) {
   return (band + offset) * spacing - stormSpeed * time
 }
 
-export function stormAt(seed: number, time: number, z: number, preview?: number) {
+export function stormAt(seed: number, time: number, z: number, preview?: number, x?: number) {
   const front = preview === undefined ? frontAt(seed, time, z) : preview - stormSpeed * time
+  // Roaming fronts still cross the belt. The higher, fixed front
+  // occupies the same place for every rider, including observers on foot.
+  if (preview === undefined && x !== undefined) {
+    const d = Math.abs(latitude(x, z) - belt - 660)
+    if (d < 3920 && (d < 1100 || d < Math.abs(z - front - 660)))
+      return { front: belt, width: 1320, height: 980 }
+  }
   return { front, width: 1320, height: 720 }
 }
 
 // Only the listener and their clothing use local conditions. Shaders get
 // the same front over the whole landscape, even as the listener crosses it.
-export function stormExposure({ front, width }: ReturnType<typeof stormAt>, z: number) {
-  const depth = z - front
+export function stormExposure({ front, width, height }: ReturnType<typeof stormAt>, z: number, x = 0) {
+  const depth = (height > 900 ? latitude(x, z) : z) - front
   const distance = Math.max(-depth, depth - width, 0)
   const wind = smooth(clamp(1 - distance / 260))
   const rumble =

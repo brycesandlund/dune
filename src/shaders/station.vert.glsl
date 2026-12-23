@@ -16,7 +16,7 @@ void main(){
   postNormal=normal;
   if(color.a>1.5){
     float t=p.x;
-    float depth=world[3].z-sandstorm.x;
+    float depth=(sandstorm.w>900.?dot(world[3].xz,vec2(-.98366661,-.18)):world[3].xz.y)-sandstorm.x;
     float rush=smoothstep(-260.,0.,min(depth,sandstorm.y-depth));
     float span=min(1.,wind*2.+rush);
     // Finish on a whole cycle so changing distant bands cannot snap the flag.

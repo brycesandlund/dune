@@ -1,3 +1,4 @@
+import formation from '../shaders/formation.glsl?raw'
 import { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -13,14 +14,23 @@ export const castMaps = ['localDepth', 'wideDepth']
 
 // Light-space depth is stored in two 8-bit channels. This works on the
 // WebGL path without requiring floating-point render-target extensions.
-const vertexSource = `
+const vertexSource =
+  formation +
+  `
 precision highp float;
 attribute vec3 position;
+#ifdef INSTANCES
+attribute vec4 color;
+#endif
 uniform mat4 world;
 uniform mat4 beam;
 varying float depth;
 void main(){
+#ifdef INSTANCES
+  vec3 clip=(beam*vec4(formation(position,floor((color.a+.01)/16.)),1.)).xyz;
+#else
   vec3 clip=(beam*world*vec4(position,1.)).xyz;
+#endif
   depth=clip.z;
   gl_Position=vec4(clip.xy*2.-1.,depth,1.);
 #ifdef USE_REVERSE_DEPTHBUFFER
@@ -66,7 +76,7 @@ export function castShadows(scene: Scene, receivers: ShaderMaterial[]) {
       'cast ' + i,
       scene,
       { vertexSource, fragmentSource },
-      { attributes: ['position'], uniforms: ['world', 'beam'] },
+      { attributes: ['position', 'color'], uniforms: ['world', 'beam'] },
     )
     caster.backFaceCulling = false
     const beam = new Matrix()
@@ -133,7 +143,7 @@ export function castShadows(scene: Scene, receivers: ShaderMaterial[]) {
         if (!mesh.isEnabled() || !mesh.isVisible) continue
         mesh.computeWorldMatrix()
         const b = mesh.getBoundingInfo().boundingSphere
-        if (outside(b.centerWorld, b.radiusWorld)) continue
+        if (!mesh.hasThinInstances && outside(b.centerWorld, b.radiusWorld)) continue
         if (!assigned.has(mesh)) {
           depth.setMaterialForRendering(mesh, caster)
           assigned.add(mesh)

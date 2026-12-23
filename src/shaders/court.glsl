@@ -1,6 +1,28 @@
 uniform vec4 capital;
+// Compacted sand around the cistern, under tent awnings and along
+// the spoke roads. Keep the cliff texture on the enclosing ridges.
+vec3 campCourt(vec2 p,vec3 original,float span,float shadow){
+  float r=length(p);
+  if(r>254.)return original;
+  float hollow=rockNoise(.132*p,span*.2);
+  float stepWear=rockNoise(p*.601,span*.59);
+  float scuff=rockNoise(p*4.2,span*4.);
+  float grains=rockNoise(p*21.,span*21.);
+  float path=min(abs(p.x),abs(p.y));
+  float ring=abs(mod(r-23.,28.)-14.);
+  float worn=mix(ring,min(abs(r-10.),abs(r-25.)),1.-smoothstep(25.,42.,r));
+  float lane=1.-smoothstep(1.,6.4,min(worn,path)+1.7*(stepWear-.5)+3.*(hollow-.45));
+  vec3 earth=mix(vec3(.655,.445,.265),vec3(.445,.275,.144),.76*lane+.19*(1.-smoothstep(7.,14.,r)));
+  float paths=.097*(hollow-.5)+.161*(stepWear-.5)+.24*(scuff-.5)+.21*(grains-.5);
+  float edges=1.-smoothstep(7.,8.5,r);
+  float stripes=1.-smoothstep(.034,.123+span,min(abs(r-8.45),abs(r-9.02)));
+  vec3 albedo=earth*(.991+paths-.033*edges-.241*stripes);
+  vec3 light=vec3(.423,.379,.354)+vec3(1.08,.927,.781)*shadow*sat(sun.y);
+  return mix(light*albedo,original,smoothstep(164.,246.,r+17.*(hollow-.5)));
+}
 vec3 paving(vec3 original,float span,float shadow){
   vec2 p=point.xz-capital.xz;
+  if(capital.w>1.5)return campCourt(p,original,span,shadow);
   if(capital.w<.5 || p.x>559. || p.x< -2750. || abs(p.y)>1116.)return original;
   vec2 lane=abs(p);
   float spill=rockNoise(p*.231,span);
@@ -39,6 +61,15 @@ float lantern(vec3 d,vec3 n,float r){
 vec3 streetlight(vec3 col,vec3 albedo,vec3 n){
   if(capital.w<.5)return col;
   vec3 p=point-capital.xyz;
+  if(capital.w>1.5){
+    // Lanterns hang from the eight poles surrounding the water court.
+    if(dot(p.xz,p.xz)>484.)return col;
+    vec2 q=abs(p.xz);
+    vec3 lamp=vec3(max(q.x,q.y),p.y,min(q.x,q.y));
+    vec3 l=vec3(8.59,4.61,3.56)-lamp;
+    float glow=.52/(1.+dot(l,l)/14.)+.58/(1.+dot(p,p)/27.);
+    return col+vec3(1.,.544,.243)*(.36+skyLight.x)*glow*(albedo+.095);
+  }
   if(abs(p.z)>135.||p.x< -86.||p.x>570.||p.y>36.)return col;
   // A hit on the court leaves the distant wards and their paving intact.
   if(scorch.z>0. && length(point.xz-scorch.xy)<scorch.z*min(pulse.x,1.))return col;

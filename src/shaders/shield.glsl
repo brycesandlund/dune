@@ -35,8 +35,10 @@ void main(){
   float d=max(.01,length(dir));
   vec3 rd=dir/d;
   // A field must go dark behind the storm, even with a clear observer.
-  float a=min(point.z,eye.z)-sandstorm.x;
-  float b=max(point.z,eye.z)-sandstorm.x;
+  float face=(sandstorm.w>900.?dot(point.xz,vec2(-.98366661,-.18)):point.xz.y);
+  float observer=(sandstorm.w>900.?dot(eye.xz,vec2(-.98366661,-.18)):eye.xz.y);
+  float a=min(face,observer)-sandstorm.x;
+  float b=max(face,observer)-sandstorm.x;
   float fog=smoothstep(-154.,40.,b)*(1.-smoothstep(sandstorm.y-40.,sandstorm.y+91.,a));
   float visibility=(1.-smoothstep(580.,1030.,d))*exp(-d*(.0016+fog*.11));
   vec3 n=normalize(facing);

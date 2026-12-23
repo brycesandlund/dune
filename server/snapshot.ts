@@ -102,6 +102,7 @@ export class Snapshot {
     this.players = players
     this.people = actors
     const ledger = {
+      war: room.war,
       marks: history.marks,
       damage: history.damage ?? {},
       releasedAt: history.releasedAt,

@@ -47,6 +47,28 @@ export class Channel {
     this.seed = seed
     this.sex = sex
   }
+  practice?: ReturnType<typeof import('../campaign/rehearsal.ts').rehearsal>
+  static async visit(name: string, params: URLSearchParams) {
+    const { rehearsal } = await import('../campaign/rehearsal.ts')
+    const trip = rehearsal(name, params)
+    const c = new Channel(trip.seed, 'woman')
+    c.practice = trip
+    c.accept({
+      type: 'joined',
+      seed: trip.seed,
+      identity: trip.identity,
+      calendar: trip.calendar,
+      frame: trip.start,
+    })
+    return c
+  }
+  advance(dt: number) {
+    if (!this.practice || !this.online) return
+    const f = this.practice.advance(dt)
+    if (f) this.receive(f)
+    else this.received = performance.now()
+    this.notices.push(...this.practice.notes.splice(0))
+  }
   static async open(seed: number, sex: Sex) {
     const c = new Channel(seed, sex)
     await new Promise<void>((resolve, reject) => c.connect(resolve, reject))
@@ -63,6 +85,7 @@ export class Channel {
       equipped,
       shield,
       hooks,
+      war: this.ledger.war,
       marks: [...this.inventory.marks, ...this.ledger.marks],
       damage: { ...this.ledger.damage },
       releasedAt: this.ledger.releasedAt,
@@ -171,14 +194,19 @@ export class Channel {
   }
   input(mask: number, yaw: number, pitch: number, now: number, aboard = false) {
     const ws = this.ws
-    if (!this.online || ws?.readyState !== WebSocket.OPEN || ws.bufferedAmount > 16384) return
+    if (
+      !this.online ||
+      (!this.practice && (ws?.readyState !== WebSocket.OPEN || ws.bufferedAmount > 16384))
+    )
+      return
     const delay = now - this.sent
     if (delay < STEP_SECONDS * 1000 - 1 && !this.pending.length) return
     const packet: Input = { type: 'input', seq: ++this.seq, mask, yaw, pitch }
     if (aboard) packet.aboard = true
     if (this.pending.length) packet.actions = this.pending.splice(0, 4)
     this.sent = now
-    ws.send(JSON.stringify(packet))
+    if (this.practice) this.practice.input(packet)
+    else ws!.send(JSON.stringify(packet))
     return packet
   }
 }

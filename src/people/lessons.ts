@@ -201,7 +201,7 @@ export function answer(role: Partner, raw: string, j: Journey, prior = ''): Less
   if (role === 'rider' && (ride || (ask(/worm/) && !sand) || (yes && /hook|worm/.test(prior))))
     return teach(
       'ride',
-      'Take my hooks. Let the mouth pass, jump beside the flank and press E to cast. Lean with A and D to steer. Pull back before you lose your balance. E releases both lines.',
+      'Take my hooks. Let the mouth pass, jump beside the flank and press E to cast. Lean with A and D to steer. Once you have your balance, W lifts the worm into a leap. S drives it down. E releases both lines.',
     )
   if (role === 'marshal' && yes && /blade/.test(prior) && /secret/.test(prior))
     return say('Which would you hear first? How to handle a blade, or the family secret?')

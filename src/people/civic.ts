@@ -133,16 +133,25 @@ export function distant(person: Person, works: Works) {
   const visitor = person.traveller
   const robe = visitor && !visitor.suited
   const civic = !!robe || role === 'artisan' || role === 'marshal'
-  const c = robe
-    ? clothDye(visitor.outfit)
-    : role === 'marshal'
-      ? uniform
-      : civic
-        ? cloaks[v]
-        : person.local
-          ? night
-          : carbon
-  const prefix = robe ? 'far robe ' + visitor.outfit : 'far ' + role + v
+  const hawk = person.allied && !person.liberated
+  const c = hawk
+    ? uniform
+    : robe
+      ? clothDye(visitor.outfit)
+      : role === 'marshal'
+        ? uniform
+        : civic
+          ? cloaks[v]
+          : person.local
+            ? night
+            : carbon
+  const prefix = hawk
+    ? 'far hawk ' + v
+    : person.liberated
+      ? 'far freed ' + v
+      : robe
+        ? 'far robe ' + visitor.outfit
+        : 'far ' + role + v
   const body = works.instance(prefix, () => {
     const m = new Model()
     drape(
@@ -165,7 +174,7 @@ export function distant(person: Person, works: Works) {
     )
     drape(
       m,
-      robe ? wrapDye(visitor.outfit) : person.local ? cover(v) : iron,
+      hawk ? uniform : robe ? wrapDye(visitor.outfit) : person.local ? cover(v) : iron,
       [
         [0.455, 0.223, 0.167],
         [0.59, 0.14, 0.14],
@@ -176,6 +185,11 @@ export function distant(person: Person, works: Works) {
       9,
     )
     m.box(rubber, 0, 0.723, 0.135, 0.177, 0.069, 0.043)
+    if (hawk) {
+      m.post([0.102, 0.151, 0.139], 0, 0.79, 0, 0.121, 0.095, 10, 0.091)
+      m.box(rubber, 0, 0.749, 0.138, 0.184, 0.013, 0.026)
+      m.box(brass, 0, 0.782, 0.133, 0.054, 0.009, 0.021)
+    }
     if (!person.local) {
       m.box(signal, 0, 0.777, 0.148, 0.196, 0.017, 0.039)
       m.box(signal, 0, 0.545, 0.142, 0.303, 0.021, 0.026)
@@ -191,7 +205,7 @@ export function distant(person: Person, works: Works) {
   body.scaling.setAll(person.scale)
   if (visitor?.woman) body.scaling.x *= 0.9
   const mantle =
-    person.local && !civic ? works.instance(prefix + ' cloak', () => cloak(v, true)) : undefined
+    person.local && !hawk && !civic ? works.instance(prefix + ' cloak', () => cloak(v, true)) : undefined
   if (mantle) {
     mantle.parent = body
     mantle.position.set(0, 0.49, -0.18)

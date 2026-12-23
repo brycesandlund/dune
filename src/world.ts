@@ -16,6 +16,9 @@ import { downwashVolume } from './works/haze.ts'
 import { castShadows, castUniforms, castMaps } from './works/sun.ts'
 import objectShadow from './shaders/cast.glsl?raw'
 import fieldLight from './shaders/fieldLight.glsl?raw'
+import { south } from './campaign/atlas.ts'
+import { campaignView } from './campaign/view.ts'
+import formation from './shaders/formation.glsl?raw'
 import worksVertex from './shaders/works.vert.glsl?raw'
 import worksPixel from './shaders/works.glsl?raw'
 import ridgeVertex from './shaders/ridge.vert.glsl?raw'
@@ -204,6 +207,7 @@ export async function createWorld(
     'sun',
     'solar',
     'firelight',
+    'fronts',
     'scorch',
     'canopy',
     'pulse',
@@ -323,7 +327,7 @@ export async function createWorld(
                 'pan',
                 'sweep',
               ]
-            : ['moonA', 'moonB', 'pole', 'west', 'sidereal', 'skyTime']),
+            : ['moonA', 'moonB', 'pole', 'west', 'sidereal', 'skyTime', 'armada']),
           'screenSize',
           'wind',
           'clockTime',
@@ -485,7 +489,7 @@ export async function createWorld(
     'field works',
     scene,
     {
-      vertexSource: worksVertex,
+      vertexSource: formation + worksVertex,
       fragmentSource:
         shared +
         visibility +
@@ -502,6 +506,7 @@ export async function createWorld(
       defines: ['#define TERRAIN_WORMS'],
       attributes: ['position', 'normal', 'color', 'uv'],
       uniforms: [
+        'houseColour',
         'world',
         'worldViewProjection',
         'eye',
@@ -542,6 +547,7 @@ export async function createWorld(
     shadowsOf,
   )
   const works = new Works(scene, machinery, terrain, journey)
+  const campaign = campaignView(scene, machinery, journey, terrain, works, grain, air)
   const lockers = new Lockers(terrain, works)
   const flight = new Flight(journey, terrain)
   const aircraft = hangar(scene, works, flight)
@@ -703,6 +709,7 @@ export async function createWorld(
     heat: number,
     weather: ReturnType<typeof stormAt>,
     remote = false,
+    dimFlash = false,
   ) {
     const { first, second, key, solar: star, night, moonPower, beam, spin } = skyState
     sun.set(key.x, key.y, key.z)
@@ -744,7 +751,9 @@ export async function createWorld(
     const sheltered = shelter(camera.position.x, camera.position.y, camera.position.z)
     storm.set(weather.front, weather.width, seconds, weather.height)
     dust.setFloat('altitude', sheltered > 0.01 ? 900 : camera.position.y - groundLevel)
-    capital.w = Number(insideValley(focus.x, focus.y, 2140))
+    if (Math.abs(focus.x - south.x) < 1900 && Math.abs(focus.y - south.z) < 1900)
+      capital.set(south.x, cityLevel, south.z, 2)
+    else capital.set(city.x, cityLevel, city.z, Number(insideValley(focus.x, focus.y, 2140)))
     works.dust(camera.position, extraction, downwash, pan, sweep)
     for (const mat of [sand, ripples, prints]) {
       mat.setVector4('pan', pan)
@@ -769,7 +778,13 @@ export async function createWorld(
     }
     if (crater) scorch.set(crater.x, crater.z, scarOf(journey), burst.progress)
     else scorch.z = 0
+    const battleLights = campaign(seconds, camera.position, night, weather, company, dimFlash)
+    machinery.setFloat(
+      'houseColour',
+      journey.war?.victory !== undefined ? 2 : seconds >= (journey.war?.occupied ?? Infinity) ? 1 : 0,
+    )
     for (const mat of [air, dust, far, fields.material, ...lit, ...worms.materials]) {
+      mat.setArray4('fronts', battleLights)
       mat.setVector4('firelight', burst.light)
       mat.setVector4('scorch', scorch)
       mat.setVector4('canopy', burst.canopy)
@@ -795,6 +810,7 @@ export async function createWorld(
     lockers.update(camera.position, journey)
     company.render(seconds, camera.position, 1.08 / camera.fov)
     aircraft.update(seconds, camera.rotation.x)
+
     works.done()
     fields.pose(body.isEnabled())
     fields.travellers(company.people, camera.position, sun, storm)

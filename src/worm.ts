@@ -31,6 +31,12 @@ export interface Hooks {
   height: number
   turn: number
   tilt: number
+  // Vertical command in radii. An upward cast is a single arc,
+  // even when the rider keeps the key down through touchdown.
+  heave?: number
+  arc?: number
+  raised?: boolean
+  secured?: boolean
   spilled?: boolean
 }
 export interface Charge {
@@ -128,7 +134,9 @@ function validCharge(w: Charge) {
         Math.abs(w.hooks.roll) <= 1.3 &&
         Math.abs(w.hooks.speed) < 9 &&
         w.hooks.time >= 0 &&
-        w.hooks.time < 42 &&
+        w.hooks.time < 86400 &&
+        Math.abs(w.hooks.heave ?? 0) <= 4 &&
+        Math.abs(w.hooks.arc ?? 0) <= 1 &&
         w.hooks.exit >= 0 &&
         w.hooks.exit <= 2)) &&
     [w.x, w.z, w.dx, w.dz, w.age, w.radius, w.speed, w.remaining].every(Number.isFinite) &&
@@ -140,7 +148,7 @@ function validCharge(w: Charge) {
     w.speed >= 8 &&
     w.speed <= 64 &&
     w.age >= 0 &&
-    w.age <= 340 &&
+    w.age <= (w.hooks ? 86400 : 340) &&
     Math.abs(w.remaining) < 3200 &&
     (w.strikeAt === undefined ||
       (Number.isFinite(w.strikeAt) && w.strikeAt >= 20 && w.strikeAt <= 300)) &&
@@ -215,13 +223,13 @@ function radiusRoll(random: () => number) {
           : 75 + (maxWormRadius - 75) * random() ** 1.4
 }
 
-function profile(random: () => number, diameter?: number) {
+function profile(random: () => number, diameter?: number, forRiding = false) {
   const r =
     diameter === undefined
       ? radiusRoll(random)
       : mix(Math.max(9, diameter * 0.42), Math.min(maxWormRadius, diameter * 0.58), random())
   const size = sizeFactor(r)
-  const below = random() < 0.27 + 0.13 * size
+  const below = random() < 0.27 + 0.13 * size && !forRiding
   const speed = 19 + random() * 3 - 3 * size
   const distance = approachDistance(size, random())
   const seconds = 25 + random() * 12 + (40 + random() * 27) * size ** 1.4
@@ -360,6 +368,7 @@ function chargeSpeed(w: Charge, dt: number) {
     const minimum = w.remaining / Math.max(dt, 300 - w.age)
     velocity = clamp(minimum + (w.below ? 0 : 7.2), velocity, Math.max(32, w.speed))
   }
+  if (w.hooks?.arc) velocity *= 1 + 0.46 * Math.sin(Math.PI * w.hooks.arc) ** 2
   return velocity
 }
 
@@ -412,7 +421,7 @@ export class Worm {
     }
     return false
   }
-  plant(ground: Ground, p: Traveller, diameter: number, lure?: Lure) {
+  plant(ground: Ground, p: Traveller, diameter: number, lure?: Lure, forRiding = false) {
     const { charges } = this.state
     if (this.caught || charges.length >= maxWorms) return 'All worm approaches active'
     if (charges.filter((w) => w.thumper).length >= maxThumpers) return 'All thumpers active'
@@ -422,14 +431,21 @@ export class Worm {
     const target = { ...p, x: p.x + Math.sin(p.yaw) * 1.5, z: p.z + Math.cos(p.yaw) * 1.5 }
     const bed = ground.conditions(target.x, target.z)
     if (bed.rock || bed.worm < 0.55) return 'Move onto deep sand'
-    if (!this.start(ground, target, undefined, diameter, lure))
+    if (!this.start(ground, target, undefined, diameter, lure, forRiding))
       return 'No clear sand route · Check behind you or try another bearing'
   }
   summon(ground: Ground, p: Traveller, preview?: Encounter) {
     if (this.caught || this.state.charges.length >= maxWorms) return false
     return this.start(ground, p, preview)
   }
-  private start(ground: Ground, p: Traveller, preview?: Encounter, diameter?: number, lure?: Lure) {
+  private start(
+    ground: Ground,
+    p: Traveller,
+    preview?: Encounter,
+    diameter?: number,
+    lure?: Lure,
+    forRiding = false,
+  ) {
     const state = this.state
     const rng = rand(cellSeed(this.seed ^ 3791, state.count, 7))
     const bait = diameter !== undefined
@@ -439,7 +455,7 @@ export class Worm {
       speed,
       seconds,
       distance: desired,
-    } = preview ? encounters[preview] : profile(rng, diameter)
+    } = preview ? encounters[preview] : profile(rng, diameter, forRiding)
     let best = -Infinity
     let bearing = p.yaw,
       distance = 0,
@@ -566,7 +582,7 @@ export class Worm {
 // A shared charge travels once per tick. Test every walker against the
 // same swept mouth, even after the intended target has gone down.
 export function mouthContact(w: Charge, p: Traveller, bed: Surface | undefined, travel: number) {
-  if (!w.locked || w.dive || p.free || p.mounted) return false
+  if (!w.locked || w.dive || p.free || p.mounted || (w.hooks?.heave ?? 0) > 1.06) return false
   const r = w.radius
   const forward = (p.x - w.x) * w.dx + (p.z - w.z) * w.dz + travel
   const across = (p.x - w.x) * w.dz - (p.z - w.z) * w.dx
@@ -650,9 +666,9 @@ export function advanceCharge(
   const ahead = ground.conditions(w.x + w.dx * probe, w.z + w.dz * probe)
   if (
     w.dive ||
-    ahead.rock ||
-    ahead.worm < 0.15 ||
-    (bed && !fixed && !w.trackingCutter && range > 3000) ||
+    (ahead.rock && !w.hooks?.arc) ||
+    (!w.hooks && ahead.worm < 0.15) ||
+    (!w.hooks && bed && !fixed && !w.trackingCutter && range > 3000) ||
     (w.age >= 300 && w.remaining > 0)
   ) {
     w.dive += dt
@@ -673,7 +689,11 @@ export function advanceCharge(
   const elapsed = -w.remaining / w.speed
   const stroke = w.below ? bitePhase(elapsed, r) : 0
   if (mouthContact(w, p, bed, travel)) return 'caught'
-  if (w.dive >= 2 || (w.below ? stroke > endOfStroke : w.remaining < -wakeLength(r)) || w.age > 335)
+  if (
+    w.dive >= 2 ||
+    (w.below ? stroke > endOfStroke : w.remaining < -wakeLength(r)) ||
+    (!w.hooks && w.age > 335)
+  )
     return 'done'
 }
 
@@ -734,9 +754,15 @@ export function wormView(w: Charge, ground: Ground, p: Traveller, engulfed = 0) 
         ground.sample(x - dx * r * 0.6, z - dz * r * 0.6)) *
       0.25
   const age = w.age + engulfed
+  const heave = w.hooks?.heave ?? 0
+  const vault = w.hooks?.arc ?? 0
+  // Pitch up off the dune, tip over at the crest and reach for the
+  // surface on the downstroke. Ducking pulls the leading ring under.
+  const bow = 0.282 * Math.sin(2 * Math.PI * vault) + 0.217 * Math.min(heave, 0)
+  const splash = vault ? ramp((vault - 0.79) / 0.2) : 0
   const y = radial
     ? height + r * (-1.17 + 1.37 * lift)
-    : height + r * (-1.37 + lift * 1.52 + surge * 0.83 + 0.038 * Math.sin(age * 2.4))
+    : height + r * (-1.37 + lift * 1.52 + surge * 0.83 + 0.038 * Math.sin(age * 2.4) + heave)
   // Distance to the rim matters more than distance to a giant's centre.
   const clearance = Math.max(0, range - r)
   const proximity = ramp(1 - clearance / 42)
@@ -751,19 +777,22 @@ export function wormView(w: Charge, ground: Ground, p: Traveller, engulfed = 0) 
     r,
     age,
     lift,
-    fade,
+    heave,
+    bow,
+    fade: fade * (1 - 0.84 * ramp(heave * 0.83)),
     range,
     closure,
     stroke,
     swallowed: radial && engulfed > 0 ? clamp(engulfed / swallowDuration(w)) : 0,
     bites:
+      heave < 1.06 &&
       w.locked &&
       !w.dive &&
       (radial ? stroke >= 0 && stroke < lastBite : !w.below && w.remaining > -2 * r && lift > 0.65),
-    shake,
+    shake: shake * (1 - ramp(heave)),
     speed: w.dive ? 0 : chargeSpeed(w, 1 / 60),
     height,
-    impact,
+    impact: Math.max(impact, splash),
     radial,
     near,
     elapsed,

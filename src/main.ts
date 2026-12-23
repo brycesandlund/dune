@@ -1,3 +1,5 @@
+import { campaignAction, campaignHud, campaignHint } from './campaign/hud.ts'
+import { Channel } from './online/channel.ts'
 import { Defence, fronts, type Front } from './defence.ts'
 import { markLine } from './works/beacons.ts'
 import { fieldVisits } from './visits.ts'
@@ -63,12 +65,14 @@ const keys = new Set<string>()
 const slider = (name: string) => el<HTMLInputElement>(name)
 const range = (name: string) => slider(name).valueAsNumber
 const res = el<HTMLSelectElement>('res')
+const dimFlash = slider('dimBurn')
 // Keep the original storage slots stable when the visible controls move.
 const pref = [
   ...['res', 'sun', 'wind', 'volume', 'look', 'motion', 'perf', 'steps'].map((id) =>
     el<HTMLInputElement | HTMLSelectElement>(id),
   ),
   ...hudFields,
+  dimFlash,
 ]
 let timer: number
 function message(text: string, ms = 3100) {
@@ -86,7 +90,12 @@ async function main() {
   const preview = slider('previewInstruments')
   preview.checked = params.has('instruments') || ['gear', '1'].includes(params.get('kit') ?? '')
   const testLink = preview.checked || hudDemo || params.has('region') || params.has('storm')
-  const account = diagnostics || testLink ? undefined : await lobby(params)
+  const campaign = params.get('campaign')
+  const account = campaign
+    ? await Channel.visit(campaign, params)
+    : diagnostics || testLink
+      ? undefined
+      : await lobby(params)
   const engine = await createEngine(el<HTMLCanvasElement>('world')).catch((error) => {
     account?.close()
     throw error
@@ -382,6 +391,7 @@ async function main() {
     () => life.time,
     defence,
     account?.act,
+    world.lockers,
   )
   const interactions = interaction(
     world,
@@ -426,6 +436,7 @@ async function main() {
       el('trance').style.opacity = String(vision * (1 - clamp((ritual.drink - 4.54) / 1.03)))
     }
   }
+  const dispatch = campaignHud(audio)
   let action: ReturnType<typeof interactions.nearby>
   const riding = new Riding(worm, player, journey, unsaved, message)
   const shared =
@@ -798,8 +809,9 @@ async function main() {
     if (event.persisted) syncEnvironment()
   })
   function showDiagnosticsMode() {
-    document.body.classList.toggle('testing', !account)
-    el('visitBar').hidden = el('timeControl').hidden = el('spawn').hidden = !!account
+    document.body.classList.toggle('testing', !account || !!campaign)
+    el('visitBar').hidden = !!account && !campaign
+    el('timeControl').hidden = el('spawn').hidden = !!account
     el('diagnosticLabel').textContent = diagnostics ? 'Disable diagnostics' : 'Enable diagnostics'
     el('diagnosticNote').textContent =
       diagnostics && !testLink ? 'Return to worlds' : 'Unsaved test mode'
@@ -981,7 +993,8 @@ async function main() {
     else if (!started)
       message(
         account && !touch
-          ? 'WASD   Move     ·     E   Interact     ·     Y   Speak nearby     ·     Tab   Field notes     ·     Esc   Menu'
+          ? (campaignHint(campaign) ??
+              'WASD   Move     ·     E   Interact     ·     Y   Speak nearby     ·     Tab   Field notes     ·     Esc   Menu')
           : touch
             ? 'Drag left to move  ·  Swipe right to look'
             : 'WASD   Move     ·     Shift   Sprint     ·     E   Interact     ·     Tab   Field notes     ·     Esc   Pause',
@@ -1140,7 +1153,7 @@ async function main() {
     if (relay.target) return
     const faster = e.key === '+' || e.key === '=' || e.code === 'NumpadAdd' || e.code === 'BracketRight'
     const slower = e.key === '-' || e.code === 'NumpadSubtract' || e.code === 'BracketLeft'
-    if (!account && (faster || slower || e.code === 'Backslash')) {
+    if ((!account || campaign) && (faster || slower || e.code === 'Backslash')) {
       e.preventDefault()
       if (e.code === 'Backslash') gameSpeed.value = '1'
       else
@@ -1164,10 +1177,21 @@ async function main() {
       return
     }
     if (riding.active) {
+      if (e.code === 'Space') e.preventDefault()
+      if (!e.repeat && (e.code === 'Space' || e.code === 'KeyW')) account?.act({ kind: 'jump' })
       if (e.code === 'KeyE') return recover()
       if (e.code === 'KeyP') capture = true
       keys.add(e.code)
       return
+    }
+    if (account && !player.mounted && !player.footing.down) {
+      if (e.code === 'KeyV') return account.act({ kind: 'float' })
+      if (e.code === 'KeyB') return account.act({ kind: 'burner' })
+      if (e.code === 'Space' && player.floating) {
+        e.preventDefault()
+        keys.add(e.code)
+        return
+      }
     }
     if (flight.active) {
       if (e.code === 'Space') e.preventDefault()
@@ -1277,6 +1301,9 @@ async function main() {
     action = busy
       ? undefined
       : (room?.rescue() ??
+        (account && journey.war
+          ? campaignAction(journey.war, player, life.time, journey, account.act)
+          : undefined) ??
         (hooks
           ? { label: hooks, run: jump }
           : flight.nearby(player)
@@ -1490,18 +1517,26 @@ async function main() {
     terrain.scour.update(views, clock, windTime)
     world.company.rideSand(dt, before)
     if (engulfed || (!charges.length && !before.length && !player.footing.down)) return
-    const reaction = player.rideSand(dt, before, world.works.waves)
+    const reaction = player.rideSand(dt, before, world.works.waves, riding.bracing(worm, player))
     if (reaction === 'slip') {
       release()
       tools.close()
       collect.hidden = true
     } else if (reaction === 'land') audio.tumble(player.footing.side)
   }
+  const passageScreen = el('passage')
+  let curtainUntil = 0
+  let previousHemisphere = player.x < -24000
   function tick(dt: number) {
     if (!account && journal.visible()) return
     if (ritual.active) offering(playing || account ? dt : 0)
     const wind = range('wind') * 0.01
-    if (account) receive(dt, wind)
+    if (account?.practice)
+      account.advance(playing && !blocked ? dt * Math.min(8, Number(gameSpeed.value)) : 0)
+    if (account) {
+      receive(dt, wind)
+      if (journey.war) dispatch(player, journey, life.time, account, playing && !dead(), !!riding.active)
+    }
     sky = heavens(life.time, life.calendar)
     if (relay.frame(world, player, playing || account ? dt : 0, life.time, clock, windTime, wind, sky))
       return
@@ -1513,6 +1548,37 @@ async function main() {
       el('enter').querySelector('span')!.textContent = 'Enter desert'
     }
     const waiting = status === 'waiting' || status === 'error'
+    const isSouth = player.x < -24000
+    if (account && isSouth !== previousHemisphere) {
+      previousHemisphere = isSouth
+      passageScreen.querySelector('span')!.textContent = isSouth
+        ? 'Beyond the storm'
+        : journey.war?.rallyAt
+          ? 'The southern host'
+          : 'The northern pass'
+      passageScreen.querySelector('strong')!.textContent = isSouth
+        ? 'The deep south'
+        : journey.war?.rallyAt
+          ? 'Arrakeen'
+          : 'The Great Erg'
+      passageScreen.hidden = false
+      passageScreen.classList.add('veil')
+      keys.clear()
+      release()
+      curtainUntil = performance.now() + 1280
+    }
+    if (curtainUntil) {
+      const now = performance.now()
+      if (waiting || Math.abs(terrain.cx - player.x) > 220)
+        curtainUntil = Math.max(curtainUntil, now + 160)
+      if (now > curtainUntil || status === 'error') {
+        passageScreen.classList.remove('veil')
+        if (now > curtainUntil + 720 || status === 'error') {
+          passageScreen.hidden = true
+          curtainUntil = 0
+        }
+      }
+    }
     if (waiting !== blocked) {
       blocked = waiting
       message(
@@ -1542,8 +1608,8 @@ async function main() {
       }
       simulate((dt * rate) / steps, waiting, wind)
     }
-    const weather = stormAt(terrain.seed, life.time, player.z, stormPreview)
-    const local = stormExposure(weather, player.z)
+    const weather = stormAt(terrain.seed, life.time, player.z, stormPreview, player.x)
+    const local = stormExposure(weather, player.z, player.x)
     const localWind = mix(wind, 1.65, local.wind)
     const gust = gustAt(clock)
     const wakes = world.works.waves
@@ -1582,6 +1648,11 @@ async function main() {
           (0.017 * life.critical * Math.sin(clock * 2.8) +
             footing.side * (0.108 * footing.brace + 0.112 * footing.landing)),
     )
+    if (riding.active) {
+      const bow = views.get(riding.active)?.bow ?? 0
+      const facing = Math.cos(player.yaw - Math.atan2(riding.active.dx, riding.active.dz))
+      camera.rotation.x = clamp(camera.rotation.x - motion * bow * 0.54 * facing, -1.54, 1.54)
+    }
     camera.fov = mix(camera.fov, lensFov(1.08 + 0.055 * player.sprint, zoom()), 1 - Math.exp(-dt * 19))
     world.animate(player, clock, breathing, windTime, localWind, worm.caught || ritual.active)
     // WebGL normally trades near-field depth for a stable skyline.
@@ -1657,7 +1728,11 @@ async function main() {
     }
     const hooks = riding.active?.hooks
     if (hooks) {
-      const text = hooks.exit ? 'Releasing' : 'A   ·   Lean to turn   ·   D'
+      const text = hooks.exit
+        ? 'Releasing'
+        : !hooks.secured
+          ? 'A   ·   Balance   ·   D'
+          : 'A / D  Turn   ·   W  Breach   ·   S  Dive   ·   E  Release'
       if (el('mount').textContent !== text) el('mount').textContent = text
       el('tilt').style.setProperty('--lean', String(clamp(hooks.roll, -1, 1)))
       el('tilt').classList.toggle('slip', Math.abs(hooks.roll) > 0.64)
@@ -1679,6 +1754,7 @@ async function main() {
     )
     const eye = camera.position
     audio.settlement(world.company.people.values(), camera, shelter(eye.x, eye.y, eye.z), sky.night)
+    audio.campaign(journey, camera, life.time, player, hooks?.heave ?? 0)
     audio.wings(flight, camera)
     audio.engines(world.works.sounds, camera)
     audio.rigging(world.works.cables, camera, localWind, gust)
@@ -1695,6 +1771,8 @@ async function main() {
       life.time,
       clamp((life.air - 22) / (PEAK_AIR - 22)) + 0.4 * life.stress,
       weather,
+      false,
+      dimFlash.checked,
     )
     if (capture) {
       capture = false

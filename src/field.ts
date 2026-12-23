@@ -1,4 +1,7 @@
-import type { Action } from './online/protocol.ts'
+import { welcome } from './campaign/talk.ts'
+import { lastHooks, chapter, objective, scouts, siegeUnderway, standard } from './campaign/state.ts'
+import { trail, inSouth } from './campaign/atlas.ts'
+import { rackId, type Action } from './online/protocol.ts'
 import type { Defence } from './defence.ts'
 import {
   scarRadius,
@@ -27,7 +30,7 @@ import {
   type Journey,
   type Skill,
 } from './journey.ts'
-import { supplies, burrows, city, under, pad, type Supply } from './landmarks.ts'
+import { camp, supplies, burrows, city, under, pad, type Supply } from './landmarks.ts'
 import { respond, compel, greeting, type Partner, type Lesson } from './people/lessons.ts'
 import type { Person, Point } from './people/patrol.ts'
 import type { Player } from './player.ts'
@@ -56,6 +59,7 @@ export function field(
   now: () => number,
   defence?: Defence,
   send?: (a: Action) => void,
+  lockers?: { spent?: ReadonlySet<string> },
 ) {
   const form = $('talk') as HTMLFormElement
   const words = $('words') as HTMLInputElement
@@ -219,14 +223,111 @@ export function field(
       if (kit.scope) choice('scope', 'Field scope', '2 / 4 / 8×')
       for (const w of slots) if (has(j, w)) choice(w, weapons[w].title, weapons[w].range + ' m')
     }
-    title('Landmarks')
-    route('Broken tower', { x: 226, z: -252 })
-    route('Ornithopter', j.flight ?? pad, true)
-    route('Spice field', { x: -124, z: 274 })
-    route(burrows[0].name, northGate)
-    route(burrows[1].name, under(burrows[1], 0, -148))
-    route('Arrakeen', { x: city.x + 520, z: city.z })
-    if (has(j, 'vault')) route('Family reserve', reserveGate)
+    if (j.war && send && canDraw && (has(j, 'burner') || has(j, 'suspensor'))) {
+      title('Field devices')
+      const row = add(out, 'div', '', 'loadout')
+      const button = (kind: 'burner' | 'float', label: string, tip: string) => {
+        const b = add(row, 'button', '')
+        add(b, 'span', label)
+        add(b, 'small', tip)
+        b.onclick = () => {
+          send({ kind })
+          close()
+        }
+      }
+      if (has(j, 'suspensor')) button('float', p.floating ? 'Land' : 'Suspensors', 'V  ·  Space / C')
+      if (has(j, 'burner')) button('burner', 'Plant burner', 'B  ·  12 s fuse')
+    }
+    if (j.war) {
+      const w = j.war,
+        t = now()
+      const state = chapter(w, t)
+      const goal = objective(w, t, p, has(j, 'ride'))
+      title(inSouth(p) ? 'Southern hemisphere   /   The tribes' : 'Arrakeen   /   ' + standard(w, t))
+      const report = scouts(w, t)
+      if (report && !inSouth(p)) {
+        route(report.name, report.point)
+        add(out, 'p', report.info)
+      }
+      const siege = siegeUnderway(w)
+      if (siege && state === 'liberation' && !inSouth(p)) {
+        const hall = burrows[siege.index]
+        route(hall.name + ' under fire', under(hall, 0, -180))
+        add(
+          out,
+          'p',
+          siege.support
+            ? 'Evacuate before the fleet brings down the cliff.'
+            : 'Bring down the siege ship or take the palace to save the sietch.',
+        )
+      }
+      route(goal.name, goal.point)
+      const description = {
+        peace:
+          'The Atreides hold the city and the spice fields. Prepare for the crossing before the next siege.',
+        invasion: 'The fleet has broken through. Bring a siege laser or rockets to the eastern gate.',
+        occupation:
+          'Destroy harvesters and carriers to delay the next siege. Ride a worm through the southern storm to rally the tribes.',
+        liberation: 'Advance with your troops. Press E at each desert standard to give the next order.',
+        free: 'The tribes hold Arrakeen and the northern spice fields.',
+      }
+      const counsel =
+        t < w.occupied
+          ? 'The tribes will rally if Arrakeen falls. Press E at the cistern to return to South Pass.'
+          : w.rallyAt
+            ? 'Press E at the cistern to rejoin the north.'
+            : 'Press E at the cistern to call the tribes. Everyone here will march north with you.'
+      add(out, 'p', inSouth(p) ? counsel : goal.task + '   ·   ' + description[state])
+      if (state !== 'peace')
+        add(
+          out,
+          'p',
+          w.sieges.length -
+            w.lost.length +
+            ' of ' +
+            w.sieges.length +
+            ' northern sietches remain. ' +
+            (w.delay > 0 ? Math.floor(w.delay / 60) + ' minutes gained by cutting supply lines.' : ''),
+        )
+      if (!inSouth(p) && (has(j, 'ride') || lastHooks(w)) && !w.rallyAt && !p.mounted) {
+        if (goal.point !== trail) route('South pass', trail)
+        add(
+          out,
+          'p',
+          'At South Pass, press E by the cache to draw your hooks. Face the arrow, press T, tune to 60 m and plant with Enter. Move to the flank, jump as the head passes, then press E to cast. Balance with A and D. W breaches and S dives.',
+        )
+      }
+    }
+    if (!inSouth(p)) {
+      title('Landmarks')
+      route('Broken tower', { x: 226, z: -252 })
+      route('Ornithopter', j.flight ?? pad, true)
+      route('Spice field', { x: -124, z: 274 })
+      if (j.war) {
+        const range = (q: Point) => Math.hypot(p.x - q.x, p.z - q.z)
+        const stores = terrain.sites
+          .flatMap(camp)
+          .filter(
+            (q) =>
+              !lockers?.spent?.has(rackId(q)) &&
+              (j.damage?.[rackId(q) + '.0'] ?? 0) < 100 &&
+              !struck(released(j), q.x, q.z, scarOf(j)),
+          )
+        for (const id of ['burner', 'suspensor'] as const) {
+          if (has(j, id)) continue
+          const store = stores.filter((q) => q.id === id).sort((a, b) => range(a) - range(b))[0]
+          if (store) route(supplies[id], store)
+        }
+      }
+      for (const [i, b] of burrows.entries())
+        if (!b.vault)
+          route(
+            b.name + (j.war?.lost.includes(i) ? '   ·   Fallen' : ''),
+            i === 0 ? northGate : under(b, 0, -148),
+          )
+      route('Arrakeen', { x: city.x + 520, z: city.z })
+      if (has(j, 'vault')) route('Family reserve', reserveGate)
+    }
     title('Equipment')
     const items = (Object.keys(supplies) as Supply[]).filter(
       (k) => has(j, k) && !Object.hasOwn(weapons, k),
@@ -242,7 +343,7 @@ export function field(
       add(
         out,
         'p',
-        'Find a stillsuit beneath the turquoise water mark on the left as you enter either sietch.',
+        'Find a stillsuit beneath the turquoise water mark on the left as you enter a sietch.',
       )
     const training = (Object.keys(skills) as Skill[]).filter((k) => has(j, k))
     if (training.length) {
@@ -275,7 +376,7 @@ export function field(
     quiet()
     $('speaker').textContent = person?.label ?? 'Ancestral memory'
     words.value = ''
-    words.placeholder = partner === 'guard' ? 'V: Drop your weapon' : 'Speak…'
+    words.placeholder = partner === 'guard' && !person?.allied ? 'V: Drop your weapon' : 'Speak…'
     if (!threads.has(key)) threads.set(key, [])
     log.replaceChildren(...threads.get(key)!)
     const watch = !!person && defence?.allies.includes(person) && defence.state === 'waiting'
@@ -284,7 +385,7 @@ export function field(
       line(
         watch
           ? 'Two columns are coming. If they hold the line between the lamps for seven seconds, our families have no way out. Will you stand with us?'
-          : greeting(partner, j),
+          : ((person && welcome(person, j.war, now())) ?? greeting(partner, j)),
       )
     else {
       prior = threads.get(key)!.findLast((n) => !n.className)?.textContent ?? ''

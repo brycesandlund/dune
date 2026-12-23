@@ -37,17 +37,20 @@ Open the URL printed by Vite. Enter a world seed or roll one, choose **Man** or 
 | E | Revive a nearby traveller, talk, recover supplies, get into the parked ornithopter or use a nearby device |
 | Tab | Open field notes to check bearings or change gear. Click an item, or use the arrow keys and Enter |
 | Enter | Speak to someone in front of you. Once trained, type `V: Drop your weapon` to compel a guard. With ancestral memory you can also ask a question when alone |
+| B in a shared world or campaign visit | Arm a stone burner on solid ground. Twelve seconds to get out of sight |
+| V | Toggle a recovered suspensor harness. Steer with WASD, climb with Space, descend with C and boost with Shift |
 | H | Switch a recovered personal shield on or off |
 | 1–6 / 0 | Crysknife, maula, lasgun, long blade, siege laser, rocket tube / holster |
 | Left / right mouse | Fire / hold to aim the lasgun or siege laser. With a blade, left slices and right thrusts |
 | Space, then E or left mouse | Jump beside a passing worm and cast the equipped hooks. Lean with A and D to turn. Press E to release |
+| W / S on a worm | Once secure, pull up to breach or pull down to dive. Space / C also work. Release before the next jump |
 | Space / C in an ornithopter | Climb / descend. Use WASD to fly, Shift to boost, 3 or 6 to change weapons, the right mouse button for 2.5× targeting and E to exit on the ground |
 | Q | Raise or lower a recovered field scope |
 | T | Set or cancel a recovered thumper. Face your target, then press Enter to plant |
 | Scroll wheel or trackpad | With a sight or field scope raised, switch between 2×, 4× and 8×. Otherwise adjust the thumper or zoom the paracompass |
 | Page Up / Page Down | Change magnification or thumper diameter. The rifle and field scope remember separate magnifications until you reload |
 | G | Bring in a sandstorm in a test world |
-| B | Call a worm while standing in worm territory in a test world |
+| B in a terrain test | Call a worm on deep sand |
 | F | Toggle free camera in test worlds |
 | Space / C | Rise / descend in free camera |
 | P | Download a PNG at the current internal resolution |
@@ -58,6 +61,32 @@ Open the URL printed by Vite. Enter a world seed or roll one, choose **Man** or 
 Settings shows the internal render dimensions directly under the resolution label. Auto starts at the window’s backing resolution and adapts to performance. Native tracks the window without frame-based scaling. At 16:9 the 4K, 5K, 6K and 8K presets render 3840 × 2160, 5120 × 2880, 6144 × 3456 and 7680 × 4320. All modes preserve the view and respect the device texture limit and a total pixel budget equivalent to 8K. A larger render than the window is downsampled for display. Open `/?res=4320` to preview 8K without changing the saved resolution.
 
 Enable the performance overlay to read the actual internal size and frame timing. The idle menu limits frames to save power when the overlay is off. The menu shows your coordinates. Gameplay keeps them off the HUD.
+
+## The campaign
+
+Everyone in a seed shares one calendar. A day lasts one hour of active world time at 1×. Check **Tab** for your current objective and bearing. Incoming fleets are announced four minutes before arrival. The clock stops when the world goes to sleep. A run created before the campaign starts a fresh calendar from its saved time.
+
+* **Atreides rule.** Walk the markets, visit the sietches or approach a friendly harvester. The streets have thousands of animated passersby. The people you can speak to and fight have individual server records.
+* **The fall of Arrakeen.** One to three days in, a dark orbital vessel appears at night. The bombardment, anti-aircraft fire, landings and fighting on the avenue last 224 seconds. You can bring down individual ships and kill soldiers. The city still falls. Formations share a deterministic battle plan, with 312 aircraft and up to 2,048 infantry. Nearby soldiers become combat targets. Distant formations use the same clock and casualty list.
+* **Occupation.** Look for the new flags, hostile guards and patrol ships. Fremen parties sometimes strike the heavy harvesters. The occupiers can fly a replacement crew into an intact spice field lost before the invasion. Losing a crew during the occupation stops that field for at least six harvesting runs (28 active minutes). Destroying equipment postpones the attacks on the sietches. The first fleet is due one to three days after the city falls. An early invasion usually leaves a longer reprieve. If you shoot down the lead ship twice, later attacks have long-range escorts. You can still buy evacuation time. Once the entrance collapses, the settlement and its inhabitants are permanently lost. Players caught inside are downed by the rubble and can be revived there.
+* **The crossing.** Ask Hadir in Sietch Tabr to teach you to ride. Follow the bearing to South pass and use **E** at the cache for water, hooks and a thumper. If Tabr has fallen, the cache also provides the lost riding lesson. Face the storm belt, press **T**, choose a smaller worm (try 60 m) and plant with **Enter**. Move sideways to the marked flank, stand still, jump and cast. Balance for the first few seconds. Once secure, follow the south bearing through the storm. Only a mounted crossing reaches the southern camp. Landing brings you to a separate region of the same multiplayer world.
+* **The return.** After the occupation begins, press **E** at the southern council. This brings the army and active travellers on foot in the south to the eastern gate. Move with the columns. At the gate, the avenue and the old court, wait for your troops to get into position and press **E** by the standard to give orders. Sieges continue during the advance. The last order frees the north for the whole seed and recalls the enemy fleet.
+
+Find the suspensor harness at an industrial yard and the stone burner at a spice field. A burner is consumed when planted. Everyone nearby, including the person who planted it, can lose sight. Distance, facing and cover matter at the instant the countdown ends. A glancing exposure fades, a direct hit at close range can leave your view white for the rest of this life. **Settings → Darken stone burner flash** changes the flash and veil to a dark effect with the same loss of vision. Use this before testing if you want to avoid a bright white screen.
+
+### Rehearse without changing a save
+
+The campaign links run an isolated game server inside the browser. They use the shared game rules and pause in the menu. Start with **Enter desert**. Use `+` and `-` to change speed. Reload to reset. On timed scenes, `&at=60` visits the action 60 seconds in.
+
+| Scene | Try it |
+| --- | --- |
+| [Valley](http://localhost:5173/?campaign=valley) · [market](http://localhost:5173/?campaign=market) · [desert mouse](http://localhost:5173/?campaign=wildlife) | Inspect the stepped skyline, walk among the crowds or press Q and zoom in on the sand. |
+| [Invasion](http://localhost:5173/?campaign=invasion) · [guns](http://localhost:5173/?campaign=defence) · [infantry](http://localhost:5173/?campaign=duel) | Three views of the same night. |
+| [Occupation](http://localhost:5173/?campaign=occupation) · [patrol](http://localhost:5173/?campaign=patrol) · [spice raid](http://localhost:5173/?campaign=raid) | Approach a guard or watch for the twin cutting beams on the armoured harvester. |
+| [Siege](http://localhost:5173/?campaign=siege) · [fleet](http://localhost:5173/?campaign=siege&fleet) | Try to save the hall. Add `&hall=0` for Tabr, `1` for Rih, `3` for Hajar or `4` for Mizan. |
+| [Gear](http://localhost:5173/?campaign=burner) | Try the harness with V. **Bright flash warning** before arming a burner with B. |
+| [Pass](http://localhost:5173/?campaign=pass) · [riding](http://localhost:5173/?campaign=riding) · [storm belt](http://localhost:5173/?campaign=crossing&lead=900) | Board a worm, practise jumps or play the last stretch of the crossing. |
+| [South at night](http://localhost:5173/?campaign=south&night) · [council](http://localhost:5173/?campaign=oath) · [return](http://localhost:5173/?campaign=retake) · [victory](http://localhost:5173/?campaign=victory) | Walk the camp, call the army or join the counterattack. |
 
 ## Crossing worm territory
 
@@ -198,6 +227,8 @@ When enabled, the game server sends open questions and a few recent lines from t
 ### Design references
 
 The [series glossary](https://en.wikipedia.org/wiki/Glossary_of_Dune_%28franchise%29) informed the crawler's 120 by 40 metre footprint and the maula pistol's short range. The city uses the ramparts, low massive dwellings and occasional spires described in the [first screenplay](https://www.duneinfo.com/Content/files/dune_final_shooting_script_6_19_20.pdf#page=38). The [second screenplay](https://duneinfo.com/Content/files/dune-part-two-denis-villeneuve-jon-spaihts.pdf#page=53) informed the military ornithopter. The street plan, settlements, factions' outfits, timing, shield rules, lessons and loadouts are game designs.
+
+The southern campaign draws on [the film's division between north and south](https://www.denofgeek.com/movies/dune-2-book-change-paul-atreides-journey/). The mouse, kit fox and desert hawk come from [the desert ecology of the novels](https://www.dunenavigator.com/articles/the-working-animals-of-dune). The [stone burner episode in Dune Messiah](https://www.litcharts.com/lit/dune-messiah/chapter-18) inspired sight loss, and [suspensor technology](https://www.slashfilm.com/1774980/why-baron-vladimir-harkonnen-fly-dune/) inspired the harness. The countdown, recovery curve, controls and campaign timings are game rules.
 
 ## Visit the new terrain
 

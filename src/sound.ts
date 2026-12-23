@@ -1,3 +1,5 @@
+import { fieldSound } from './campaign/acoustics.ts'
+import type { Journey } from './journey.ts'
 import { relayImpact } from './strikes.ts'
 import type { Person } from './people/patrol.ts'
 import type { Flight } from './flight.ts'
@@ -933,7 +935,136 @@ export class Soundscape {
     if (this.ctx && this.playing) void this.recordings.pickup(this.ctx, this.bus, kind)
   }
 
-  weapon(f: Flash) {
+  alarm(count: number, flash: boolean) {
+    const ctx = this.ctx
+    if (!ctx || !this.playing || !this.volume) return
+    const t = ctx.currentTime
+    const ring = ctx.createOscillator(),
+      gain = ctx.createGain()
+    ring.type = 'sine'
+    ring.frequency.setValueAtTime(flash ? 2490 : count < 4 ? 880 : 545, t)
+    ring.frequency.exponentialRampToValueAtTime(flash ? 1930 : 430, t + (flash ? 2 : 0.15))
+    gain.gain.setValueAtTime(0, t)
+    gain.gain.linearRampToValueAtTime(flash ? 0.045 : 0.1, t + 0.008)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + (flash ? 3.3 : 0.28))
+    ring.connect(gain).connect(this.bus)
+    ring.start(t)
+    ring.stop(t + (flash ? 3.4 : 0.29))
+  }
+  // A short antiphonal horn call travels along the line. Notes share a
+  // fundamental, but their pitch scoops and brass overtones differ.
+  private signal(won: boolean) {
+    const ctx = this.ctx!
+    const real = new Float32Array(12)
+    const partials = new Float32Array([
+      0, 0.31, 0.67, 0.39, 0.263, 0.201, 0.183, 0.116, 0.082, 0.061, 0.03, 0.019,
+    ])
+    const wave = ctx.createPeriodicWave(real, partials)
+    const notes = won
+      ? [
+          [0, 55, 4.12],
+          [0.22, 110, 2.67],
+          [1.22, 82.41, 3.4],
+          [1.82, 164.82, 2.19],
+        ]
+      : [
+          [0, 65.41, 1.31],
+          [0.25, 98, 1.04],
+        ]
+    for (const [i, [lag, hz, duration]] of notes.entries()) {
+      const at = ctx.currentTime + lag
+      const osc = ctx.createOscillator(),
+        filter = ctx.createBiquadFilter()
+      const env = ctx.createGain(),
+        pan = ctx.createStereoPanner()
+      pan.pan.value = i % 2 ? 0.48 : -0.42
+      osc.setPeriodicWave(wave)
+      osc.frequency.setValueAtTime(hz * 0.93, at)
+      osc.frequency.exponentialRampToValueAtTime(hz * (1 + 0.003 * i), at + 0.162)
+      osc.frequency.exponentialRampToValueAtTime(hz * 0.991, at + duration * 0.89)
+      filter.type = 'lowpass'
+      filter.frequency.setValueAtTime(213, at)
+      filter.frequency.linearRampToValueAtTime(1236 - i * 127, at + 0.218)
+      filter.frequency.exponentialRampToValueAtTime(236, at + duration)
+      env.gain.setValueAtTime(0, at)
+      env.gain.linearRampToValueAtTime(i % 2 ? 0.11 : 0.16, at + 0.27)
+      env.gain.linearRampToValueAtTime(0.071, at + 0.68 * duration)
+      env.gain.exponentialRampToValueAtTime(0.0001, at + duration + 0.391)
+      osc.connect(filter).connect(env).connect(pan).connect(this.bus)
+      if (this.reflections) pan.connect(this.reflections)
+      osc.start(at)
+      osc.stop(at + duration + 0.42)
+    }
+  }
+  private din?: ReturnType<Soundscape['bedOfBattle']>
+  private sampledAt = -Infinity
+  private lastNoise = -Infinity
+  private launchHeight = 0
+  private bedOfBattle() {
+    const base = this.layer(51, 0.85),
+      wash = this.layer(128, 1.22)
+    const roar = this.layer(361, 1.37),
+      blade = this.layer(2230, 2.24)
+    const coil = this.layer(105, 21),
+      thrust = this.layer(452, 2.96)
+    const ion = this.layer(387, 9.87)
+    return { base, wash, roar, blade, coil, thrust, ion }
+  }
+  campaign(j: Journey, listener: Listener, time: number, p: Player, lift: number) {
+    if (!j.war || !this.ctx || !this.playing || !this.volume) return
+    const t = this.ctx.currentTime
+    if (time >= this.sampledAt && time - this.sampledAt < 0.028) return
+    const { power, pan, metal, beam, pass, pitch, effect } = fieldSound(
+      j,
+      j.war,
+      listener,
+      time,
+      this.sampledAt,
+    )
+    const latest = j.war.orders.at(-1) ?? j.war.rallyAt
+    if (latest !== undefined && latest > this.sampledAt && latest <= time && time - latest < 0.6) {
+      this.signal(j.war.victory !== undefined)
+    }
+    this.sampledAt = time
+    const strike = lift <= 0.028 && this.launchHeight > 0.028
+    this.launchHeight = lift
+    const thruster = Number(p.floating)
+    if (!this.din && !(power || metal || beam || effect || thruster || strike || lift)) return
+    const { base, wash, roar, blade, coil, thrust, ion } = (this.din ??= this.bedOfBattle())
+    const velocity = Math.hypot(p.vx, p.vz, p.vy) / 28
+    const speed = clamp(velocity)
+    const pull = clamp(lift * 0.62)
+    const motor =
+      0.77 + 0.109 * Math.sin(time * 1.633) + 0.14 * Math.cos(time * 0.93) + 0.08 * Math.cos(time * 6.28)
+    const swell = power * motor
+    for (const [n, balance, level, freq] of [
+      [base, 0.55 * pan, 1.63 * swell + 0.46 * pull, (48 + 12 * motor) * pitch],
+      [wash, pan, 1.06 * swell + 0.31 * pull, (113 + 36 * motor) * pitch],
+      [
+        roar,
+        0.78 * pan,
+        0.217 * power * (0.614 + motor) + 0.46 * pass * (1 + 0.23 * Math.cos(40.8 * time)),
+        (294 + 147 * motor + 189 * pass) * pitch,
+      ],
+      [blade, 0.39 * Math.cos(time * 4.8), 0.13 * metal, 2044 + 714 * Math.sin(t * 23)],
+      [coil, 0, (0.265 + 0.49 * speed) * thruster, 91 + 37 * speed + 7 * Math.cos(t * 5.1)],
+      [thrust, p.roll * 4, thruster * (0.017 + 0.139 * speed) + 0.21 * pull, 402 + 466 * speed],
+      [ion, pan, 1.42 * beam, 267 + 63 * motor + 84 * Math.sin(t * 7.14)],
+    ] as const) {
+      n.amp.gain.setTargetAtTime(level, t, 0.119)
+      n.filter.frequency.setTargetAtTime(freq, t, 0.093)
+      n.pan.pan.setTargetAtTime(clamp(balance, -1, 1), t, 0.116)
+    }
+    const cue = strike ? { kind: 'blast' as const, at: p, power: 0.69 } : effect
+    if (cue && (strike || t - this.lastNoise > 0.089)) {
+      this.lastNoise = t
+      this.weapon(
+        { kind: cue.kind, from: cue.at, to: cue.at, mine: false, remaining: 1, duration: 1 },
+        cue.power,
+      )
+    }
+  }
+  weapon(f: Flash, power = 1) {
     const ctx = this.ctx
     if (!ctx || !this.playing || !this.volume) return
     const p = this.traveller
@@ -950,7 +1081,7 @@ export class Soundscape {
     const pan = ctx.createStereoPanner()
     pan.pan.value = Math.sin(bearing) * Math.min(0.91, distance * 0.3)
     pan.connect(this.bus)
-    const gain = arrived ? 0.69 : (f.mine ? 0.74 : 1) / (1 + distance / (blast ? 72 : 25))
+    const gain = arrived ? 0.69 : (f.mine ? 0.74 : power) / (1 + distance / (blast ? 72 : 25))
     const band = (
       hz: number,
       to: number,

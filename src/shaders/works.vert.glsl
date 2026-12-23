@@ -18,6 +18,15 @@ varying float rack;
 varying float damage;
 void main(){
   vec3 posed=position;
+#ifdef INSTANCES
+  float joint=floor((color.a+.01)/16.);
+  posed=formation(posed,joint);
+  point=posed;
+  norm=mat3(world0.xyz,world1.xyz,world2.xyz)*normal;
+  paint=vec4(color.rgb*world3.w,color.a-16.*joint);
+  damage=0.;
+  rack=-1.;
+#else
   if(color.a>7.5&&color.a<8.5){
     // Cornea, iris and pupil close together behind the lower eyelid.
     float phase=sandstorm.z+.51*sin(world[3].x*.811)+.77*cos(world[3].z*.597);
@@ -47,7 +56,6 @@ void main(){
     posed.y+=wind*fall*(.29-.217*cos(t));
   }
   point=(world*vec4(posed,1.)).xyz;
-  rawPos=position;
   norm=mat3(world)*normal;
   paint=color;
   damage=0.;
@@ -58,6 +66,8 @@ void main(){
   rack=floor((paint.a+.01)/16.);
   paint.a-=rack*16.;
   if(paint.a>13.5&&paint.a<14.5)paint.a=4.;
+#endif
+  rawPos=position;
   st=uv;
   gl_Position=worldViewProjection*vec4(posed,1.);
 }

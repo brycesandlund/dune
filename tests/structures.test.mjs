@@ -253,6 +253,7 @@ test('palace ruins leave passages and only touched piles disappear after weapons
 test('a cut through a tower brings down its span, including when only the footing is saved', () => {
   for (const [prefix, boxes, level] of [
     ['a0', districtPlan(0).boxes, cityLevel],
+    ['w1', citadel().boxes, cityLevel],
     ['y10,-100', industrialFloor(4, 'tower'), 4],
   ]) {
     const j = newJourney()

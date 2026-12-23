@@ -103,6 +103,8 @@ export function wormRenderer(
           'groundLevel',
           'surgeSlot',
           'closure',
+          'heave',
+          'bow',
           'wakeTrail',
           ...wormUniforms,
           ...(transparent ? [] : castUniforms),
@@ -173,7 +175,12 @@ export function wormRenderer(
     for (const mat of materials) mat.setTexture('dustField', field)
     const creature = model(body, bodySource, carapace),
       spray = model(dust, spraySource, ejecta)
-    const shadow = shadows.attach(creature, body, bodyVertex, [...wormUniforms, 'closure'])
+    const shadow = shadows.attach(creature, body, bodyVertex, [
+      ...wormUniforms,
+      'closure',
+      'heave',
+      'bow',
+    ])
     bodySource ??= creature
     spraySource ??= spray
     const wake = new Wake()
@@ -197,6 +204,7 @@ export function wormRenderer(
       view = next
       body.setFloat('surgeSlot', offset / 12)
       body.setFloat('closure', view.closure)
+      body.setFloat('heave', view.heave).setFloat('bow', view.bow)
       const { x, y, z, dx, dz, age, lift, r, height, fade } = view
       maw.set(x, y, z, r).toArray(approaches, offset)
       course.set(dx, dz, age, lift).toArray(approaches, offset + 4)
@@ -213,6 +221,7 @@ export function wormRenderer(
         for (const pass of shadow.passes) {
           bind(pass)
           pass.setFloat('closure', view.closure)
+          pass.setFloat('heave', view.heave).setFloat('bow', view.bow)
         }
       // During an ambush only the deforming surface betrays the approach.
       spray.setEnabled(!view.radial)

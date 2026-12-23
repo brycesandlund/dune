@@ -10,6 +10,9 @@
   </head>
   <body>
     <canvas id="world" aria-label="First-person desert landscape"></canvas>
+    <div id="passage" hidden><span></span><strong></strong></div>
+    <div id="afterimage"></div>
+    <div id="situation" hidden><strong></strong><span></span><i></i></div>
     <div id="blackout"></div>
     <div id="veil"></div>
     <div id="fatigue"></div>
@@ -380,6 +383,7 @@
         ></label>
         <button id="customize">Customize HUD <span id="stylePair" class="mono"></span></button>
         <label class="debug">Preview instruments<input id="previewInstruments" type="checkbox" /></label>
+        <label>Darken stone burner flash<input id="dimBurn" type="checkbox" /></label>
         <label>Show performance<input id="perf" type="checkbox" /></label>
         <div class="row">
           <button class="link" id="defaults">Reset settings</button
@@ -424,6 +428,14 @@
           <dd>Jump then E</dd>
           <dt>Lean to turn / release</dt>
           <dd>A D / E</dd>
+          <dt>Worm breach / dip</dt>
+          <dd>W / S</dd>
+          <dt>Suspensors / rise / sink</dt>
+          <dd>V / Space / C</dd>
+          <dt>Stone burner · 12 s fuse</dt>
+          <dd>B</dd>
+          <dt>Council / battle orders</dt>
+          <dd>E</dd>
           <dt>Shield belt</dt>
           <dd>H</dd>
           <dt>Raise / lower scope</dt>

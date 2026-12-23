@@ -2,6 +2,30 @@
 // to reach via the pause menu, with ordinary links for sharing a view.
 const places = [
   [
+    'Campaign',
+    [
+      ['war-skyline', 'The skyline'],
+      ['war-valley', 'Arrakeen from the west road'],
+      ['war-market', 'Atreides market'],
+      ['war-invasion', 'Night invasion'],
+      ['war-defence', 'Anti-aircraft batteries'],
+      ['war-duel', 'The shield wall'],
+      ['war-occupation', 'Occupied Arrakeen'],
+      ['war-raid', 'Harvester ambush'],
+      ['war-siege', 'Siege of Rih'],
+      ['war-patrol', 'Patrol landing'],
+      ['war-pass', 'Call a worm at South Pass'],
+      ['war-riding', 'Breach on a worm'],
+      ['war-crossing', 'Through the storm'],
+      ['war-south', 'Southern tribes'],
+      ['war-oath', 'The council'],
+      ['war-retake', 'Retake the north'],
+      ['war-victory', 'The desert standard'],
+      ['war-burner', 'Burner & suspensors'],
+      ['war-wildlife', 'Desert wildlife'],
+    ],
+  ],
+  [
     'The deep desert',
     [
       ['ridge', 'Starting ridge'],
@@ -61,7 +85,11 @@ export function fieldVisits(params: URLSearchParams) {
   const dialog = document.querySelector<HTMLDialogElement>('#visitList')!
   const select = dialog.querySelector<HTMLSelectElement>('#loadout')!
   const grid = dialog.querySelector('#visitListGrid')!
-  const region = params.has('storm') ? 'storm' : params.get('region') || 'ridge'
+  const region = params.has('campaign')
+    ? 'war-' + params.get('campaign')
+    : params.has('storm')
+      ? 'storm'
+      : params.get('region') || 'ridge'
   const spot = document.querySelector('#here')!
   const saved = new URL(location.pathname, location.href)
   // Preserve the chosen renderer and pixel budget across visits.
@@ -90,7 +118,8 @@ export function fieldVisits(params: URLSearchParams) {
     for (const [id, a] of links) {
       const u = new URL(saved)
       if (show) u.searchParams.set('stream', '')
-      if (id === 'storm') u.searchParams.set('storm', '')
+      if (id.startsWith('war-')) u.searchParams.set('campaign', id.slice(4))
+      else if (id === 'storm') u.searchParams.set('storm', '')
       else u.searchParams.set('region', id)
       if (id === 'overlook') u.searchParams.set('aerial', '')
       if (select.value) u.searchParams.set('kit', select.value)

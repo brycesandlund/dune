@@ -39,7 +39,7 @@ export type Entry = Identity & { seed: number; down: boolean; left: number }
 export type Profile = { worlds: Entry[] }
 export type Join = { type: 'join'; seed: number; sex: Sex; session?: string; resume?: string }
 export type Action =
-  | { kind: 'jump' | 'rise' | 'mount' | 'shield' | 'drink' }
+  | { kind: 'jump' | 'rise' | 'mount' | 'shield' | 'drink' | 'float' | 'burner' | 'signal' }
   | { kind: 'equip'; item?: Weapon | 'hooks' }
   | { kind: 'thumper'; diameter: number }
   | { kind: 'fire'; stab?: boolean; rocket?: boolean }
@@ -73,6 +73,8 @@ export type Pose = Direction & {
 export type Self = Pose & {
   ack: number
   rescue?: string
+  sight?: import('../campaign/state.ts').Sight
+  floating?: boolean
   vy: number
   footing?: object
   water: number
@@ -133,6 +135,7 @@ export type Actor = [
 export type Effects = Flash & { id: number }
 export type Journal = { marks: string[]; found: string[] }
 export type Ledger = {
+  war: import('../campaign/state.ts').War
   marks: string[]
   damage: Record<string, number>
   releasedAt?: number

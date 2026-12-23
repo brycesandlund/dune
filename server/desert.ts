@@ -1,3 +1,6 @@
+import { falls, cache, emplacements, defenceId, fleetAt, overrun } from '../src/campaign/cover.ts'
+import { councilPlan } from '../src/campaign/refuge.ts'
+import { south } from '../src/campaign/atlas.ts'
 import { Ground } from './ground.ts'
 import { Flight } from '../src/flight.ts'
 import {
@@ -40,6 +43,7 @@ const stationCache = new Map<string, Site[]>()
 const inRange = (p: Point, q: Point, r: number) => Math.abs(p.x - q.x) <= r && Math.abs(p.z - q.z) <= r
 
 export class Desert {
+  war?: Journey['war']
   readonly ground: Ground
   readonly shared: Journey
   readonly plane: Flight
@@ -76,7 +80,13 @@ export class Desert {
   }
   private refresh(observers: Point[]) {
     const keys = new Set(observers.map((p) => Math.round(p.x / 160) + ',' + Math.round(p.z / 160)))
-    const signature = Array.from(keys).sort().join(';')
+    const w = this.war
+    const defence = w ? fleetAt(w, this.time) : 0
+    const signature =
+      Array.from(keys).sort().join(';') +
+      (w
+        ? '|' + defence + '|' + emplacements.map((_, i) => Number(overrun(w, this.time, i))).join('')
+        : '')
     if (signature === this.signature) return
     this.signature = signature
     this.stations.clear()
@@ -123,6 +133,30 @@ export class Desert {
           for (const s of group) this.stations.set(s.id, s)
         }
     }
+    if (w && nearby(cache, 1490)) {
+      const level = this.ground.sample(cache.x + 0.96, cache.z)
+      add('pass', fixed(cache), level, 4, () => [
+        { x: 0, z: 0, a: 0.67, b: 1.41, low: level - 0.2, high: level + 1.01 },
+      ])
+    }
+    if (w && nearby(city, 3090)) {
+      for (const [i, station] of emplacements.entries()) {
+        if (overrun(w, this.time, i)) continue
+        for (const [asset, p] of station.entries()) {
+          const id = defenceId(defence, i, asset)
+          add(
+            id,
+            fixed(p),
+            p.y,
+            13,
+            () => [{ x: 0, z: 0, a: p.a, b: p.b, low: p.y - 0.15, high: p.y + p.h }],
+            true,
+          )
+        }
+      }
+    }
+    if (nearby(south, 1590))
+      add('camp', fixed(south), cityLevel, 217, () => councilPlan(false).boxes, true)
     for (const [i, b] of burrows.entries())
       if (nearby(b, 1850))
         add('g' + i, { ...fixed(b), cos: b.turn }, b.level, 215, () => precinct(b), true)
@@ -144,7 +178,17 @@ export class Desert {
       if (!b.rich) add('y' + key, b, b.level, 200, () => industrialFloor(b.level, b.yard))
       else if (this.destroyed(b.x, b.z))
         add('y' + key, b, b.level, 166, () => remains(b.level).boxes, false, true)
-      else if (!this.machines.has(key)) this.machines.set(key, machinery(b, this.ground, this.shared))
+      else if (!this.machines.has(key))
+        this.machines.set(
+          key,
+          machinery(
+            b,
+            this.ground,
+            this.shared,
+            () => this.war?.occupied ?? Infinity,
+            () => this.war?.victory ?? Infinity,
+          ),
+        )
     }
     for (const key of this.machines.keys())
       if (!pans.has(key) || keep.has('y' + key)) this.machines.delete(key)
@@ -173,6 +217,9 @@ export class Desert {
       ])
     }
     for (const id of this.plots.keys()) if (!keep.has(id)) this.plots.delete(id)
+  }
+  syncDamage() {
+    for (const p of this.plots.values()) p.district.sync(this.time)
   }
   floor(x: number, z: number) {
     return this.ground.sample(x, z) + groundRise(this.waves, this.ground, x, z)
@@ -220,11 +267,13 @@ export class Desert {
       consumeHarvesters(this.shared, this.time, this.sounds, this.waves)
   }
   collide(p: Direction, radius = 0.38) {
+    if (this.war) for (const i of this.war.lost) resolve(p, falls[i], radius)
     for (const plot of this.plots.values()) resolve(p, plot, radius)
     for (const m of this.machines.values()) resolve(p, m, radius)
     if (!this.plane.active && !this.plane.consumed) resolve(p, this.plane.dock, radius)
   }
   trace(p: Direction, v: Direction, range: number, ignoreDock = false) {
+    if (this.war) for (const i of this.war.lost) range = obstruction(p, v, range, falls[i])
     for (const plot of this.plots.values()) range = obstruction(p, v, range, plot)
     for (const m of this.machines.values()) range = obstruction(p, v, range, m)
     if (!ignoreDock && !this.plane.active && !this.plane.consumed)

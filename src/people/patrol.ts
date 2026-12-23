@@ -122,14 +122,18 @@ export class Person implements Direction {
     this.z = post.z
     this.yaw = post.yaw
   }
+  allied = false
+  liberated = false
   get local() {
-    return this.post.role !== 'guard'
+    return this.allied || this.post.role !== 'guard'
   }
   get scale() {
     if (this.traveller) return 1
     return this.local ? [0.965, 1.017, 1.06, 1][this.post.variant] : 1.052 + 0.018 * this.post.variant
   }
   get label() {
+    if (this.allied) return this.liberated ? 'Fremen guard' : 'Atreides guard'
+    if (this.post.id?.startsWith('tribe/')) return 'Southern elder'
     return this.post.id === 'watch/0' ? 'Saira' : names[this.post.role]
   }
   // The head and chest turn forward around the hips. Shots clear a
@@ -181,7 +185,8 @@ export class Person implements Direction {
     const distance = Math.hypot(dx, dz)
     // Keep patrols in their streamed district, even when chasing a
     // player in a straight line or compelled to follow.
-    const outside = Math.hypot(this.x - post.x, this.z - post.z) > 148
+    const outside =
+      Math.hypot(this.x - post.x, this.z - post.z) > (post.id?.startsWith('lance/') ? 810 : 148)
     if (outside) {
       this.alert = 0
       this.order = undefined

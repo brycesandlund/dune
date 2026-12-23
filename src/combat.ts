@@ -165,7 +165,7 @@ export class Battle {
   private edge?: Weapon
   private burn?: {
     beam: Flash
-    hit: Set<Person | Hull>
+    hit: Set<Person | string>
     structures: Set<string>
     sight?: { position: Point; rotation: Point }
   }
@@ -358,7 +358,9 @@ export class Battle {
     const { person, hull, point } = shot
     beam.from = eye
     beam.to = point
-    const target = person ?? hull
+    // Moving hulls are rebuilt each tick. A beam can cut across several
+    // vehicles but must charge each vehicle only once per pulse.
+    const target = person ?? hull?.id
     if (!target && shot.range < weapons.cutter.range)
       this.structural(point, 'cutter', this.burn.structures)
     if (target && !hit.has(target)) {

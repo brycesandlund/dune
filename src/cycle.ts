@@ -1,3 +1,4 @@
+import { inSouth, south } from './campaign/atlas.ts'
 import { cellSeed, clamp, smooth, mix } from './geography.ts'
 
 // One rotation per hour of active play. Hours on the dial are 24 equal
@@ -127,11 +128,16 @@ export function coordinates(x: number, z: number) {
       Math.floor(m / 60) + '° ' + (m % 60).toFixed(1).padStart(4, '0') + '′ ' + labels[v < 0 ? 1 : 0]
     )
   }
-  const dx = x + 1,
-    dz = z - 101
+  const below = inSouth({ x, z })
+  const dx = below ? x - south.x : x + 1,
+    dz = below ? z - south.z : z - 101
   const north = west.z * dx - west.x * dz
   const east = -west.x * dx - west.z * dz
-  return angle(23 + 26 / 60 + north / metres, 'NS') + '   ' + angle(14.3 + east / (metres * c), 'EW')
+  return (
+    angle((below ? -34.76 : 23 + 26 / 60) + north / metres, 'NS') +
+    '   ' +
+    angle(14.3 + east / (metres * c), 'EW')
+  )
 }
 
 export class Survival {

@@ -1,3 +1,4 @@
+import { reserveBasin, trail } from './campaign/atlas.ts'
 import { insideValley } from './plateau.ts'
 
 export function cellSeed(seed: number, x: number, z: number) {
@@ -79,7 +80,7 @@ export function basinsIn(seed: number, cx: number, cz: number, reach: number, no
         z = (j + 0.36 + 0.28 * dice()) * spacing
       if (Math.max(Math.abs(x), Math.abs(z)) < 1330) continue
       // Keep the whole mining apron off the city plateau.
-      if (insideValley(x, z, 612)) continue
+      if (insideValley(x, z, 612) || reserveBasin(x, z)) continue
       sites.push(
         basin(x, z, 300 + 165 * dice(), 224 + 70 * dice(), Math.PI * dice(), dice() < 0.43, noise),
       )
@@ -179,6 +180,11 @@ export function sandSea(noise: Noise, x: number, z: number) {
 // Rock shelves clamp the entire profile, including any overlying crust.
 export const DEEP = 170
 export function substrate(noise: Noise, x: number, z: number, depth: number) {
+  // The crossing outpost sits at a permanent pocket of deep sand.
+  // Feather the boundary so the chart and the actual thumper agree.
+  if (Math.abs(x - trail.x) < 390 && Math.abs(z - trail.z) < 390) {
+    depth = Math.max(depth, 0.849 * smooth(clamp((390 - Math.hypot(x - trail.x, z - trail.z)) / 193)))
+  }
   if (depth <= 0.86) return (DEEP * depth) / 0.86
   const compact = noise(x * 0.019 + 68, z * 0.024) + 0.34 * noise(x * 0.066, z * 0.066)
   const drum = smooth(clamp((compact - 0.44) * 3.7)) * smooth((depth - 0.86) / 0.14)

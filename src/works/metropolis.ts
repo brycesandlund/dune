@@ -9,7 +9,7 @@ const marl: Paint = [0.776, 0.645, 0.465, 5]
 const umber: Paint = [0.396, 0.298, 0.209, 5]
 const ash: Paint = [0.296, 0.244, 0.209, 5]
 const wood: Paint = [0.16, 0.103, 0.068, 4]
-const banner: Paint = [0.057, 0.092, 0.087, 4]
+const banner: Paint = [0.057, 0.092, 0.087, 11]
 const glow: Paint = [1.31, 0.599, 0.118, 3]
 const beacon: Paint = [1.22, 0.158, 0.037, 3]
 const dark: Paint = [0.076, 0.062, 0.053, 5]
@@ -95,6 +95,28 @@ function keep(m: Model, { solid, section }: Design) {
   solid(-207, 0, 296, 326, 133)
   m.hull(umber, [124, -246, 0, 174, 241, 9], [142, -252, 0, 143, 214, 8])
   m.hull(marl, [141, -252, 0, 153, 234, 6], [171, -261, 0, 121, 178, 3])
+  // A band of shadow below the crown and flared stone ribs bring
+  // the stepped profile down to the scale of the smaller terraces.
+  m.hull(marl, [177, -263, 0, 138, 179, 4], [201, -264, 0, 110, 153, 4])
+  m.box(ash, -264, 203, 0, 112, 6, 154)
+  m.hull(ochre, [205, -264, 0, 119, 161, 4], [211, -264, 0, 129, 171, 4])
+  solid(-264, 0, 134, 176, 212, 176)
+  for (const side of sides) {
+    for (let k = 0; k < 9; k++) {
+      const z = side * (7 + k * 8.24)
+      m.hull(marl, [179, -193, z, 7.3, 3.1], [202, -207, z, 4.84, 2.52])
+      m.box(ochre, -208, 203, z, 7, 5.73, 2.53)
+    }
+    for (let k = 0; k < 4; k++) {
+      const top = 32 + 16.1 * k,
+        x = -112 - 14.6 * k,
+        z = side * (191 + k * 1.25)
+      m.hull(shade(ochre, 1.07), [-3, x, z, 135, 56, 3], [top, x - 34, z, 72, 39, 2])
+      m.box(ash, x - 34, top, z, 75, 2, 41)
+      m.box(marl, x - 34, top + 2, z, 79, 2, 43)
+      solid(x, z, 135, 56, top + 3)
+    }
+  }
   m.box(dark, -262, 173, 0, 126, 6, 182, 4)
   m.box(ochre, -264, 179, 0, 132, 9, 189, 6)
   for (let i = -5; i <= 5; i++) {
@@ -159,26 +181,161 @@ function keep(m: Model, { solid, section }: Design) {
   for (const s of sides) m.rail(brass, [-39.91, 42, 0], [-39.91, 33, s * 7], 0.89, 6)
 }
 
+// The spice exchange grew along the conduit. Successive owners infilled
+// courtyards and built up from the rock plinth, keeping an alley open on
+// the other side. The same site seed drives collision and the silhouette.
+function medina(
+  m: Model,
+  c: Paint,
+  x: number,
+  z: number,
+  w: number,
+  d: number,
+  h: number,
+  style: number,
+  dice: () => number,
+) {
+  const s = dice() < 0.5 ? 1 : -1
+  const dx = w * (dice() - 0.5) * 0.29,
+    dz = d * (dice() - 0.5) * 0.27
+  const tier = 0.41 + dice() * 0.27
+  const taper = style === 1 ? 0.66 : 0.83
+  m.hull(c, [-2.9, x, z, w, d, 2], [h * tier, x + dx * 0.41, z + dz * 0.46, w * taper, d * 0.9, 1.17])
+  m.box(
+    shade(umber, 0.9),
+    x + dx * 0.41,
+    h * tier - 0.72,
+    z + dz * 0.46,
+    w * (taper + 0.04),
+    0.76,
+    d * 0.918,
+  )
+  m.box(c, x + dx * 0.41, h * tier, z + dz * 0.46, w * (taper + 0.061), 0.77, d * 0.95)
+  const l = (style === 1 ? 0.48 : 0.63) * w
+  if (style === 0) {
+    m.hull(
+      shade(c, 1.16),
+      [h * tier - 0.7, x + dx, z + dz, l, d * 0.67, 1.32],
+      [h, x + dx * 1.48, z + dz * 0.55, l * 0.683, d * 0.44, 1.13],
+    )
+    m.box(ash, x + dx * 1.48, h - 0.71, z + dz * 0.55, l * 0.729, 1.16, d * 0.48)
+    m.box(c, x + dx * 1.48, h + 0.1, z + dz * 0.55, l * 0.763, 0.748, d * 0.492)
+    for (let i = 0; i < 6; i++)
+      m.hull(
+        c,
+        [h * tier, x - l * 0.52 + dx, z + dz + (i - 2.5) * d * 0.089, 2, 1.3],
+        [h, x - l * 0.36 + dx * 1.48, z + dz * 0.55 + (i - 2.5) * d * 0.078, 1, 1.15],
+      )
+  } else if (style === 1) {
+    m.box(c, x + dx, h * (1 + tier) * 0.5, z + dz, l, h * (1 - tier), d * 0.58, 1.1)
+    m.oval(shade(c, 1.17), x + dx, h - 0.96, z + dz, l * 0.51, l * 0.41, d * 0.254, 12)
+    m.post(steel, x + dx, h, z + dz, 0.086, l * 0.55, 6, 0.04)
+    m.box(shade(wood, 0.8), x + dx, h - 0.85, z + dz, l * 1.055, 0.64, d * 0.618)
+  } else {
+    for (const k of sides) {
+      const rise = h * (1 - tier) * (k === s ? 1 : 0.54)
+      const u = x + k * w * 0.216
+      m.hull(
+        shade(c, k === s ? 0.94 : 1.16),
+        [h * tier - 0.48, u, z + dz * 0.46, w * 0.365, d * 0.84],
+        [h * tier + rise, u + dx * 0.68, z + dz * 0.72, w * 0.303, d * 0.62],
+      )
+      const top = h * tier + rise
+      m.box(ash, u + dx * 0.68, top - 0.64, z + dz * 0.72, w * 0.315, 1.02, d * 0.641)
+      m.box(c, u + dx * 0.68, top + 0.27, z + dz * 0.72, w * 0.341, 0.785, d * 0.683)
+      m.box(umber, u + dx * 0.68, top + 0.65, z + dz * 0.72, w * 0.221, 0.1, d * 0.51)
+    }
+    m.box(brass, x + dx * 0.39, h * tier + 2, z + dz, 4, 0.68, d * 0.25)
+  }
+  for (const sign of sides) {
+    const f = z + sign * d * 0.499
+    const left = x + sign * dx * 0.514
+    m.hull(ash, [0.02, left, f, 6.4, 1.78], [4.82, left, f - sign * 1.2, 5.6, 2.3])
+    m.box(wood, left, 1.995, f + 0.83 * sign, 3.59, 4.02, 0.31)
+    m.box(glow, left, 4.11, f + 0.87 * sign, 2.54, 0.143, 0.41)
+    for (let j = 0; j < 3; j++) {
+      const a = x + (j - 1) * w * 0.31
+      m.hull(
+        c,
+        [-2, a, f, 1.67, 2.11],
+        [h * tier, a + dx * 0.41, f - sign * d * 0.051 + dz * 0.46, 1.21, 1.8],
+      )
+    }
+  }
+}
 function quarter(m: Model, { solid, section }: Design, q: number) {
   const random = rand(q * 763 + 857)
   const row = q % 2 ? 1 : -1
   const dir = q >= 2 ? 1 : -1
+  // Each block grew out towards the rampart at a different rate. Keep
+  // adjacent parcels on the same side of every shared property line.
+  const lines = rand(8415 + q * 43)
+  const borders = Array.from({ length: 10 }, (_, i) =>
+    i === 0 ? 25 : i === 9 ? 456 : 27 + 47 * i + (lines() - 0.5) * 23,
+  )
   for (let i = 0; i < 9; i++)
     for (let j = 0; j < 5; j++) {
-      const x = dir * (55 + i * 48),
-        z = row * (70 + 43.5 * j)
-      if (x < 0 && x > -380 && Math.abs(z) < 207) continue
-      if (x > 0 && x < 127 && Math.abs(z) < 145) continue
+      const anchor = dir * (55 + i * 48),
+        lane = row * (70 + 43.5 * j)
+      const dice = rand(4161 + q * 521 + i * 571 + j * 921)
+      const cut = (k: number) =>
+        k === 0 ? 54 : k === 5 ? 278 : 54 + 45 * k + (rand(85 + q * 951 + i * 31 + k)() - 0.5) * 19
+      const a = borders[i],
+        b = borders[i + 1]
+      const low = cut(j),
+        high = cut(j + 1)
+      const x = dir * ((a + b) * 0.5 + 1.4 * (dice() - 0.5)),
+        z = row * ((low + high) * 0.5 + 1.1 * (dice() - 0.5))
+      if (anchor < 0 && anchor > -380 && Math.abs(lane) < 207) continue
+      if (anchor > 0 && anchor < 127 && Math.abs(lane) < 145) continue
       if (random() < 0.086) continue
       section(m)
-      const w = 31 + random() * 10,
-        d = 27 + random() * 11
-      const h = 11 + random() ** 2 * 39
+      const w = b - a - 3.15 - random() ** 2 * 5.7,
+        d = high - low - 3.45 - random() ** 2 * 4.3
+      const h = (13 + random() ** 2 * 49) * (0.69 + j * 0.095) * (q % 2 ? 0.92 : 1.12)
       const c = shade(random() < 0.45 ? marl : ochre, 0.64 + 0.38 * random())
       if (random() < 0.077) {
         const high = 76 + random() * 68
-        mast(m, x, z, high, 22, c)
-        solid(x, z, 33, 32, high)
+        const span = Math.min(25, w * 0.67, d * 0.67)
+        mast(m, x, z, high, span, c)
+        solid(x, z, span * 1.5, span * 1.48, high)
+        continue
+      }
+      if (dice() < 0.83) {
+        if (w > 32 && d > 32 && dice() < 0.38) {
+          // Open courtyard of a spice merchant. The low front arcade
+          // leads to a raised residence and a wing on the shady side.
+          const face = dir
+          const tw = w * 0.34,
+            td = d * 0.24
+          const u = x + face * (tw - w) * 0.5
+          const r = x + face * tw * 0.5
+          const e = z + row * (d - td) * 0.5
+          medina(m, c, u, z, tw, d, h * 1.16, 0, dice)
+          solid(u, z, tw, d, h * 1.16)
+          m.hull(c, [-3, r, e, w - tw, td, 1], [h * 0.73, r, e, (w - tw) * 0.8, td * 0.78, 1])
+          solid(r, e, w - tw, td, h * 0.73)
+          m.box(ash, r, h * 0.73, e, (w - tw) * 0.83, 0.63, td * 0.84)
+          m.box(c, r, h * 0.73 + 0.72, e, (w - tw) * 0.85, 0.92, td * 0.87)
+          for (let n = 0; n < 5; n++) {
+            const xx = r + (n - 2) * (w - tw) * 0.2,
+              zz = z - row * (d * 0.5 - 2)
+            m.hull(shade(c, 0.86), [-1, xx, zz, 1.82, 2.6], [6, xx, zz, 1.43, 1.83])
+            solid(xx, zz, 1.82, 2.6, 6)
+          }
+          m.box(shade(c, 1.16), r, 6, z - row * (d * 0.5 - 2), (w - tw) * 1.01, 1.68, 4.16)
+          solid(r, z - row * (d * 0.5 - 2), w - tw, 4.16, 6.9, 5.1)
+          const cloth = shade(dice() < 0.5 ? wood : ochre, 0.71 + dice() * 0.4)
+          m.place([r, 6.72, z - row * (d * 0.5 - 0.113 * d)], [row * 0.19, 0, 0.03], () => {
+            m.box(cloth, 0, 0, 0, (w - tw) * 0.936, 0.18, d * 0.26)
+          })
+          for (let l = 0; l < 7; l++) random()
+          continue
+        }
+        medina(m, c, x, z, w, d, h, Math.floor(dice() * 4), dice)
+        solid(x, z, w, d, h)
+        // Preserve the established order of lots and saved structure IDs.
+        for (let l = 0; l < 7; l++) random()
         continue
       }
       m.hull(

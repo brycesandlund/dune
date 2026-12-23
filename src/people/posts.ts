@@ -1,3 +1,4 @@
+import { garrison } from '../campaign/people.ts'
 import { city, burrows, under, mentors } from '../landmarks.ts'
 import { guardPost, type Posting } from './patrol.ts'
 import type { Basin } from '../geography.ts'
@@ -7,6 +8,7 @@ export function posts(
   terrain: { cx: number; cz: number; sites: Basin[] },
   include: (p: Posting) => void,
 ) {
+  garrison({ x: terrain.cx, z: terrain.cz }, include)
   for (const site of terrain.sites) {
     if (Math.hypot(site.x - terrain.cx, site.z - terrain.cz) > 1090) continue
     for (const post of guardPost(site)) include(post)
@@ -117,7 +119,7 @@ export function posts(
     for (let i = 0; i < 4; i++)
       include({
         id: b.name + i,
-        role: i === 0 && b.turn === 1 ? 'adept' : i === 1 && b.turn === 1 ? 'rider' : 'scout',
+        role: i === 0 && b === burrows[0] ? 'adept' : i === 1 && b === burrows[0] ? 'rider' : 'scout',
         variant: [3, 2, 1, 0][i],
         ...under(b, [-14, 15, -6, 16][i], [8, 14, -34, -7][i]),
         weapon: i === 2 ? 'maula' : 'crysknife',

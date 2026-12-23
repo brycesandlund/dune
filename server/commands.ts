@@ -1,8 +1,12 @@
+import { dispatches } from '../src/campaign/talk.ts'
+import { trail, rangeTo } from '../src/campaign/atlas.ts'
+import { signal } from './campaign.ts'
+import { ignite } from './equipment.ts'
 import { blade, weapons, type Weapon } from '../src/arms.ts'
 import { cover, distance, toward } from '../src/combat.ts'
 import { diameters, firstCrawlerSize } from '../src/fieldTools.ts'
 import { clamp } from '../src/geography.ts'
-import { has, draw, award, recovered, releaseReserve, launch, well } from '../src/journey.ts'
+import { has, hooksDrawn, draw, award, recovered, releaseReserve, launch, well } from '../src/journey.ts'
 import { supplies, burrows } from '../src/landmarks.ts'
 import { compel, respond, greeting, talkHeight, talkRange, type Lesson } from '../src/people/lessons.ts'
 import { equipment, labels, reserve } from '../src/sites.ts'
@@ -22,6 +26,9 @@ function validAction(a: Action) {
     case 'mount':
     case 'shield':
     case 'drink':
+    case 'float':
+    case 'burner':
+    case 'signal':
       return true
     case 'take':
     case 'revive':
@@ -117,11 +124,15 @@ function take(room: Room, t: Traveller, id: string) {
     const tip =
       rack.id === 'handbook'
         ? '  ·  Hold X to sandwalk'
-        : rack.id === 'shield'
-          ? '  ·  H to activate'
-          : rack.id === 'stillsuit'
-            ? '  ·  Water recovery active'
-            : ''
+        : rack.id === 'burner'
+          ? '  ·  B to plant, 12 second fuse'
+          : rack.id === 'suspensor'
+            ? '  ·  V to engage'
+            : rack.id === 'shield'
+              ? '  ·  H to activate'
+              : rack.id === 'stillsuit'
+                ? '  ·  Water recovery active'
+                : ''
     t.note(supplies[rack.id] + tip)
   } else if (site) {
     const gear = equipment(found)
@@ -175,6 +186,7 @@ export function act(room: Room, t: Traveller, a: Action) {
     return
   }
   if (a.kind === 'mount') {
+    if (p.floating) return t.note('Land first   ·   V to disengage')
     if (t.riding.use(room.worm, p)) {
       battle.cancelAttack()
       room.dirty = true
@@ -200,8 +212,32 @@ export function act(room: Room, t: Traveller, a: Action) {
     room.dirty = true
     return
   }
-  if (p.mounted) return
+  if (p.mounted) {
+    // Key edges survive a press and release between two 25 Hz inputs.
+    const line = t.riding.active?.hooks
+    if (a.kind === 'jump' && line?.secured && !line.arc && !line.exit) line.arc = 0.0001
+    return
+  }
   switch (a.kind) {
+    case 'burner':
+      ignite(room, t)
+      return
+    case 'signal':
+      signal(room, t)
+      return
+    case 'float':
+      if (!has(j, 'suspensor')) return t.note('Find a suspensor harness in a salvage yard')
+      p.floating = !p.floating
+      p.airborne = true
+      p.vy = p.floating ? 4.1 : Math.min(0, p.vy)
+      if (!p.floating) p.roll = 0
+      t.note(
+        p.floating
+          ? 'Suspensors   ·   Space to rise   ·   C to descend   ·   Shift for speed'
+          : 'Suspensors off',
+      )
+      room.dirty = true
+      return
     case 'jump':
       if (!p.airborne) {
         p.jump()
@@ -233,7 +269,10 @@ export function act(room: Room, t: Traveller, a: Action) {
       if (!equipment(t.found).thumper || time - t.lastPlant < 0.08) return
       t.lastPlant = time
       const target = a.diameter >= firstCrawlerSize ? thumperTarget(field.sounds, p, time) : undefined
-      const error = room.worm.plant(field.ground, p, a.diameter, target?.at)
+      // At the crossing a trained rider can use a travelling beat.
+      // The worm still varies in heading and size, but exposes a flank.
+      const travel = hooksDrawn(j) && rangeTo(trail, p) < 80
+      const error = room.worm.plant(field.ground, p, a.diameter, target?.at, travel)
       t.note(error ?? 'Thumper planted  ·  Move sideways to clear the path')
       if (!error) room.dirty = true
       break
@@ -246,7 +285,9 @@ export function act(room: Room, t: Traveller, a: Action) {
       if (!who || who.hp <= 0 || who.footing.down || !canReach(t, who, who.local ? talkRange : 21))
         return reply({ words: 'Move closer to speak.' })
       const role = who.post.role
-      const response = respond(role, a.line, j, t.history.get(a.id) ?? greeting(role, j))
+      const answer = respond(role, a.line, j, t.history.get(a.id) ?? greeting(role, j))
+      const response =
+        answer.teach || answer.order ? answer : (dispatches(who, room.war, time, a.line) ?? answer)
       if (response.order) {
         compel(who, response.order)
         room.commanders.set(who, t)

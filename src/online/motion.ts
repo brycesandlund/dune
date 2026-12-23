@@ -62,7 +62,12 @@ export function approach(w: Approach, a: Approach | undefined, b: Approach, k: n
   for (const key of ['x', 'z', 'dx', 'dz', 'speed', 'age', 'remaining', 'dive'] as const)
     w[key] = mix(a[key], b[key], k)
   if (a.hooks && b.hooks) {
-    w.hooks = { ...b.hooks }
+    w.hooks = { ...b.hooks, heave: mix(a.hooks.heave ?? 0, b.hooks.heave ?? 0, k) }
+    // Finishing an arc wraps the fraction back to zero. Interpolate
+    // through the landing instead of pitching through a second jump.
+    const arc = a.hooks.arc ?? 0
+    const end = b.hooks.arc ?? 0
+    w.hooks.arc = mix(arc, end < arc ? 1 + end : end, k) % 1
     for (const key of ['time', 'roll', 'speed', 'exit', 'turn', 'tilt'] as const)
       w.hooks[key] = mix(a.hooks[key], b.hooks[key], k)
   }

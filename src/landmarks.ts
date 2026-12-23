@@ -1,3 +1,4 @@
+import { otherHalls, south } from './campaign/atlas.ts'
 import { type Basin, basinsIn, noiseSeed, smooth, clamp } from './geography.ts'
 import { type Weapon, weapons } from './arms.ts'
 import { atBasin } from './works/operation.ts'
@@ -9,6 +10,7 @@ export const burrows = [
   { x: 272, z: 372, turn: 1, level: 2, vault: false, name: 'Sietch Tabr' },
   { x: 432, z: -770, turn: -1, level: 4, vault: false, name: 'Sietch Rih' },
   { x: -364, z: -261, turn: -1, level: 0, vault: true, name: 'The reserve' },
+  ...otherHalls,
 ]
 export type Burrow = (typeof burrows)[number]
 export function under(b: Burrow, x: number, z: number) {
@@ -24,6 +26,8 @@ export function slopeFloor(b: Burrow, z: number) {
 }
 export const supplies = {
   handbook: 'Atreides handbook',
+  burner: 'Stone burner',
+  suspensor: 'Suspensor harness',
   stillsuit: 'Stillsuit',
   extractor: 'Deathstill siphon',
   shield: 'Shield belt',
@@ -36,13 +40,20 @@ export type Supply = keyof typeof supplies
 export type Find = { id: Supply; x: number; z: number }
 export function camp(site: Basin): Find[] {
   const cache = (id: Supply, x: number, z: number) => ({ id, ...atBasin(site, x, z) })
-  if (site.rich) return [cache('shield', 54, -56), cache('lasgun', 68, -58), cache('launcher', -47, 51)]
+  if (site.rich)
+    return [
+      cache('shield', 54, -56),
+      cache('lasgun', 68, -58),
+      cache('launcher', -47, 51),
+      cache('burner', -42, 51),
+    ]
   return [
     cache('handbook', 10, -51),
     cache('maula', 29, -51),
     cache('extractor', -13, -14),
     cache('sword', 29, -13),
     cache('cutter', 44, 18),
+    cache('suspensor', 39, 18),
   ]
 }
 export function buriedLoot(): Find[] {
@@ -85,6 +96,8 @@ export const cityLevel = 9
 // Ease the apron into the surrounding erg. A narrow approach continues
 // through the eastern gate. Both terrain meshes use this function.
 export function urbanFoundation(x: number, z: number) {
+  if (Math.abs(x - south.x) < 370 && Math.abs(z - south.z) < 370)
+    return 1 - smooth(clamp((Math.hypot(x - south.x, z - south.z) - 209) / 138))
   const u = x - city.x,
     v = Math.abs(z - city.z)
   if (u < wards.left - 158 || u > wards.right + 308 || v > wards.side + 158) return 0

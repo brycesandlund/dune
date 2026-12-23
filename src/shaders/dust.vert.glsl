@@ -63,7 +63,7 @@ void main(){
     float blow=0.;
     bool surge=pulse.y<.5 && scorch.z>0. && scorch.w<.93;
     if(driven){
-      float z=eye.z-sandstorm.x;
+      float z=(sandstorm.w>900.?dot(eye.xz,vec2(-.98366661,-.18)):eye.xz.y)-sandstorm.x;
       float time=sandstorm.z;
       if(surge){
         vec2 delta=eye.xz-scorch.xy;
@@ -87,7 +87,7 @@ void main(){
     float high=driven?smoothstep(sandstorm.w*.64,sandstorm.w+112.,eye.y):smoothstep(33.,178.,altitude);
     if(high>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}
     vec3 q=mod(position*bounds+flow-eye,bounds)-bounds*.5;
-    float deep=eye.z+q.z-sandstorm.x;
+    float deep=(sandstorm.w>900.?dot((eye.xz+q.xz),vec2(-.98366661,-.18)):(eye.xz+q.xz).y)-sandstorm.x;
     float rush=smoothstep(-245.,30.,min(deep,sandstorm.y-deep));
     if(blow>0.)rush=max(rush,blow*smoothstep(-16.,11.,pulse.x*scorch.z-length(eye.xz+q.xz-scorch.xy)));
     if(driven?rush<=0.:rush>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}

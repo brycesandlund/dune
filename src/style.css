@@ -1332,7 +1332,7 @@ body:has(#tuning:not([hidden])) #collect {
 }
 #visitList {
   margin: auto;
-  width: min(820px, 94vw);
+  width: min(1040px, 94vw);
   max-height: 93dvh;
   padding: clamp(19px, 3.1vw, 40px);
   background: #171311ef;

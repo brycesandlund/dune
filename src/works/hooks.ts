@@ -130,11 +130,11 @@ function line(works: Works, camera: Camera, s: number, suited: boolean) {
       // Sink into the same animated collar that supports the rider. The
       // anchors stay in world space even as the camera pans between them.
       const a = Math.PI * 0.5 + h.roll * 0.72 + s * Math.min(0.55, 2.73 / v.r)
-      const [u, high, d] = hookPoint(a, v.age, v.r, v.lift)
-      const ahead = Math.min(v.r * 0.22, 5.2) - d
+      const [u, high, d] = hookPoint(a, v.age, v.r, v.lift, v.bow, true)
+      const ahead = -d
       const anchor = new Vector3(
         v.x + ahead * v.dx - u * v.dz,
-        v.y + high + 0.11,
+        v.y + high + 0.117,
         v.z + ahead * v.dz + u * v.dx,
       )
       end = Vector3.TransformCoordinates(anchor, view)

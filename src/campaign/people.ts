@@ -1,0 +1,113 @@
+import { city, burrows } from '../landmarks.ts'
+import { boroughs } from '../boroughs.ts'
+import { cellSeed, rand } from '../geography.ts'
+import type { Posting } from '../people/patrol.ts'
+import { south, rangeTo, type Place } from './atlas.ts'
+import { hostile, cityAge, trooper, type War } from './state.ts'
+
+// Real, interactive sentries and residents. Large distant foot traffic
+// uses the same streets but needs no socket or skeleton of its own.
+export function garrison(p: Place, add: (post: Posting) => void) {
+  const post = (
+    id: string,
+    x: number,
+    z: number,
+    k: number,
+    side: number,
+    walk: number,
+    role: Posting['role'] = 'guard',
+  ) => {
+    if (rangeTo({ x, z }, p) > 1150) return
+    add({
+      id,
+      x,
+      z,
+      variant: k % 4,
+      yaw: side * 1.57,
+      role,
+      route: walk
+        ? [
+            { x: x + side * walk, z },
+            { x, z },
+          ]
+        : [],
+      weapon: k % 3 ? 'lasgun' : 'maula',
+    })
+  }
+  if (rangeTo(p, city) < 1800) {
+    for (let i = 0; i < 18; i++) {
+      const s = i % 2 ? -1 : 1
+      post(
+        'gate/' + i,
+        city.x + 23 + 60 * Math.floor(i / 2),
+        city.z + s * (i > 15 ? 16 : 19),
+        i,
+        1,
+        i < 14 ? 66 : 0,
+      )
+    }
+  }
+  for (const b of boroughs) {
+    const x = city.x + b.x,
+      z = city.z + b.z + (b.j < 0 ? 177.5 : -177.5)
+    if (rangeTo(p, { x, z }) > 1050) continue
+    post('ward/' + b.key, x - 74, z, b.i % 4, 1, 146)
+  }
+  if (rangeTo(p, south) < 1120) {
+    const roll = rand(cellSeed(397, 1, 42))
+    for (let i = 0; i < 32; i++) {
+      const a = i * 0.81,
+        r = i < 4 ? 6 : 15 + roll() * 14
+      post(
+        'tribe/' + i,
+        south.x + r * Math.sin(a),
+        south.z + r * Math.cos(a),
+        i,
+        i % 2 ? -1 : 1,
+        i < 4 ? 0 : 5 + 7 * roll(),
+        i % 3 ? 'keeper' : 'scout',
+      )
+    }
+  }
+}
+export function dropPost(w: War | undefined, id: string): Posting | undefined {
+  if (!w || !id.startsWith('lance/')) return
+  const [, n, k] = id.split('/')
+  const lift = w.patrols.find((p) => p.id === 'drop-' + n)
+  if (!lift) return
+  const { x, z } = trooper(lift, Number(k), lift.at + 55)
+  return {
+    id,
+    x,
+    z,
+    variant: Number(k) % 2,
+    role: 'guard',
+    weapon: Number(k) % 4 ? 'lasgun' : 'maula',
+    yaw: lift.yaw,
+    route: [],
+  }
+}
+export const isGuard = (p: Posting) => p.role === 'guard'
+// Each captured stretch receives a relief guard. The next line stays
+// hostile until the player has ordered the reserve forward.
+export function relieved(w: War | undefined, t: number, post: Posting) {
+  if (!w || !isGuard(post)) return false
+  if (w.victory !== undefined) return true
+  if (w.rallyAt === undefined || !post.id.startsWith('gate/')) return false
+  const front = city.x + 532 - 3.69 * Math.max(0, cityAge(w, t) - 10)
+  return post.x >= front - 41
+}
+export function friendly(w: War | undefined, t: number, post: Posting) {
+  return !isGuard(post) || !hostile(w, t) || relieved(w, t, post)
+}
+export function deployed(w: War, id: string) {
+  if (id.startsWith('lance/')) {
+    const carrier = 'drop-' + id.split('/')[1]
+    return !w.victory && w.patrols.some((p) => p.id === carrier)
+  }
+  if (id.startsWith('tribe/')) return true
+  if (w.lost.some((i) => id.startsWith(burrows[i].name))) return false
+  if (w.lost.length === w.sieges.length && (id.endsWith('/guide') || id.endsWith('/lookout')))
+    return false
+  return true
+}

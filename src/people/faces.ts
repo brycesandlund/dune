@@ -18,7 +18,10 @@ const blue: Paint = [0.025, 0.154, 0.349, 8]
 const iris: Paint = [0.074, 0.341, 0.718, 8]
 const light: Paint = [0.61, 0.913, 1.13, 8]
 
-function eyes(m: Model, skin: Paint) {
+function eyes(m: Model, skin: Paint, spice: boolean) {
+  const sclera: Paint = spice ? blue : [0.49, 0.436, 0.331, 7]
+  const limbus: Paint = spice ? iris : [0.052, 0.027, 0.009, 7]
+  const center: Paint = spice ? [0.024, 0.168, 0.412, 8] : [0.175, 0.079, 0.024, 7]
   for (const s of sides) {
     const path = (a: number, h: number, z: number): V => [
       s * (0.033 + 0.0165 * a),
@@ -32,11 +35,11 @@ function eyes(m: Model, skin: Paint) {
       })
     const lower = contour(-0.0046, 0.0),
       upper = contour(0.0061, 0)
-    for (let j = 0; j < 16; j++) m.face(blue, lower[j], lower[j + 1], upper[j + 1], upper[j])
+    for (let j = 0; j < 16; j++) m.face(sclera, lower[j], lower[j + 1], upper[j + 1], upper[j])
     // Rotated iris lies just above the wet cornea and below the eyelids.
     m.place(path(0, 0.0006, 0.0043), [0, s * 0.53, 0], () => {
-      m.oval(iris, 0, 0, 0, 0.0061, 0.00555, 0.0014, 16)
-      m.oval([0.024, 0.168, 0.412, 8], 0, 0, 0.00061, 0.00497, 0.0048, 0.00126, 14)
+      m.oval(limbus, 0, 0, 0, 0.0061, 0.00555, 0.0014, 16)
+      m.oval(center, 0, 0, 0.00061, 0.00497, 0.0048, 0.00126, 14)
       m.oval([0.005, 0.017, 0.057, 8], 0, 0, 0.00183, 0.0025, 0.00269, 0.00037, 12)
       m.oval(light, -0.00162, 0.002, 0.0021, 0.00102, 0.00095, 0.00037, 10)
     })
@@ -72,7 +75,7 @@ function eyes(m: Model, skin: Paint) {
   }
 }
 
-function face(m: Model, variant: number) {
+function face(m: Model, variant: number, spice = true) {
   const skin = shade(dark, [1, 1.42, 0.82, 1.64][variant % 4])
   // Tangent-space sculpt of the glabella, recessed orbit and cheekbone,
   // with a separate shaped bridge so the profile reads in grazing light.
@@ -124,7 +127,7 @@ function face(m: Model, variant: number) {
     m.oval(skin, 0.0136 * s, 0.102, 0.112, 0.0086, 0.0073, 0.009, 12)
     m.oval(kohl, 0.0103 * s, 0.098, 0.118, 0.0053, 0.0026, 0.0032)
   }
-  eyes(m, skin)
+  eyes(m, skin, spice)
 }
 // A folded selvedge wraps the forehead and rises toward the cinched
 // temple. Pinch the folds near the knot and let them fall across the
@@ -490,6 +493,120 @@ function helmet(m: Model, variant: number) {
       m.box([1.3, 0.26, 0.018, 3], k * 0.008, 0, 0.0023, 0.0065, 0.0024, 0.0016)
   })
 }
+// The household guard wear an open brow with a fitted dust filter.
+// Leave the eyes inset under the peak so the face catches light from below.
+export function guardHelm(variant: number) {
+  const m = new Model()
+  const alloy: Paint = [0.102, 0.151, 0.139]
+  const trim: Paint = [0.65, 0.485, 0.226]
+  const seal: Paint = [0.036, 0.044, 0.043]
+  face(m, variant, false)
+  drape(
+    m,
+    carbon,
+    [
+      [-0.135, 0.088, 0.086],
+      [0.009, 0.091, 0.097],
+      [0.051, 0.083, 0.091],
+    ],
+    0.04,
+  )
+  drape(
+    m,
+    seal,
+    [
+      [0.054, 0.091, 0.097, -0.047],
+      [0.154, 0.102, 0.11, -0.035],
+      [0.201, 0.096, 0.128, -0.013],
+    ],
+    0.008,
+    24,
+  )
+  drape(
+    m,
+    alloy,
+    [
+      [0.165, 0.116, 0.141, -0.008],
+      [0.184, 0.115, 0.14, -0.006],
+      [0.221, 0.109, 0.127, -0.012],
+      [0.25, 0.085, 0.108, -0.018],
+      [0.268, 0.046, 0.071, -0.021],
+      [0.271, 0.008, 0.02, -0.021],
+    ],
+    0.008,
+    20,
+  )
+  drape(
+    m,
+    seal,
+    [
+      [0.158, 0.115, 0.135, -0.001],
+      [0.165, 0.118, 0.148, 0.002],
+      [0.176, 0.116, 0.141, 0.001],
+    ],
+    0,
+    24,
+  )
+  drape(
+    m,
+    shade(alloy, 1.42),
+    [
+      [0.171, 0.119, 0.149, 0.002],
+      [0.179, 0.117, 0.144, 0.002],
+    ],
+    0,
+    24,
+  )
+  for (const s of sides) {
+    // A pair of stepped gold wings above the field of view.
+    for (let i = 0; i < 2; i++)
+      m.rail(
+        trim,
+        [s * 0.001, 0.194 + 0.009 * i, 0.134],
+        [s * (0.024 + 0.014 * i), 0.2 + 0.011 * i, 0.128 - 0.005 * i],
+        0.0027,
+        6,
+        0.0016,
+      )
+    m.rail(steel, [s * 0.046, 0.182, 0.127], [s * 0.038, 0.243, 0.08], 0.0038, 6)
+    m.rail(seal, [s * 0.038, 0.243, 0.08], [s * 0.029, 0.268, -0.015], 0.0034, 6)
+    m.place([s * 0.084, 0.101, 0.043], [0.014, s * 0.51, -s * 0.186], () => {
+      m.box(alloy, 0, 0, 0, 0.046, 0.153, 0.093, 0.014)
+      m.box(shade(alloy, 1.24), 0, -0.006, 0.041, 0.035, 0.116, 0.02, 0.007)
+      m.rail(shade(steel, 0.64), [s * 0.019, 0.008, -0.014], [s * 0.031, 0.008, -0.014], 0.033, 14)
+      m.rail(seal, [s * 0.03, 0.008, -0.014], [s * 0.033, 0.008, -0.014], 0.023, 12)
+      for (let j = -1; j <= 1; j++)
+        m.box(iron, s * 0.034, 0.008 + 0.008 * j, -0.014, 0.004, 0.003, 0.031)
+    })
+    m.rail(iron, [s * 0.087, 0.05, 0.082], [s * 0.046, 0.055, 0.131], 0.014, 8)
+    m.rail(trim, [s * 0.09, 0.045, 0.075], [s * 0.045, 0.036, 0.128], 0.0028, 6)
+  }
+  m.box(trim, 0, 0.203, 0.134, 0.004, 0.023, 0.004)
+  // Contour the seal downwards around the eyes and up over the bridge.
+  const rows: V[][] = []
+  for (const [y, w, d, rise] of [
+    [0.014, 0.068, 0.101, 0],
+    [0.045, 0.084, 0.14, 0.004],
+    [0.08, 0.084, 0.143, 0.01],
+    [0.102, 0.08, 0.14, 0.014],
+    [0.111, 0.077, 0.137, 0.014],
+  ]) {
+    rows.push(
+      Array.from({ length: 28 }, (_, i): V => {
+        const a = (tau * i) / 28,
+          front = Math.cos(a)
+        return [w * Math.sin(a), y + rise * Math.pow(Math.max(0, front), 25), d * front]
+      }),
+    )
+  }
+  m.join(seal, rows, true)
+  pipe(m, alloy, [...rows[4], rows[4][0]], 0.003, 6)
+  m.box(alloy, 0, 0.068, 0.139, 0.084, 0.058, 0.02, 0.012)
+  for (let k = -2; k <= 2; k++)
+    m.box(ink, 0, 0.067 + k * 0.008, 0.149, 0.064 - 0.003 * Math.abs(k), 0.004, 0.003)
+  return m
+}
+
 export function head(local: boolean, variant: number) {
   const m = new Model()
   drape(

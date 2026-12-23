@@ -1,3 +1,6 @@
+import { Campaign, clearCave } from './campaign.ts'
+import { newWar, hostile, type War } from '../src/campaign/state.ts'
+import { deployed, friendly, relieved } from '../src/campaign/people.ts'
 import { START, heavens } from '../src/cycle.ts'
 import { shelter } from '../src/landmarks.ts'
 import { station } from '../src/sites.ts'
@@ -28,6 +31,7 @@ function patrolState(person: Person) {
   return { ...state, footing: { ...footing } }
 }
 export interface SavedWorld {
+  war?: War
   time: number
   calendar: number
   history: Journey
@@ -39,6 +43,8 @@ export interface SavedWorld {
 }
 
 export class Room {
+  readonly war: War
+  readonly campaign = new Campaign()
   readonly seed: number
   readonly calendar: number
   time: number
@@ -49,6 +55,7 @@ export class Room {
   readonly people = new Map<string, Person>()
   readonly commanders = new WeakMap<Person, Traveller>()
   private targets = new WeakMap<Person, Traveller>()
+  private lastPatrols?: War['patrols']
   private dormant = new Map<string, ReturnType<typeof patrolState>>()
   readonly spent = new Map<string, number>()
   readonly hullHealth = new Map<string, number>()
@@ -64,10 +71,12 @@ export class Room {
   constructor(seed: number, saved?: SavedWorld) {
     this.seed = seed
     this.time = saved?.time ?? START
+    this.war = saved?.war ?? newWar(seed, this.time)
     this.calendar = saved?.calendar ?? Math.abs(cellSeed(seed, 198, 44)) % 353
     this.history = saved?.history ?? newJourney()
     this.worm = new Worm(seed, saved?.worm)
     this.field = new Desert(seed, this.history)
+    this.field.war = this.war
     this.random = rand(crypto.getRandomValues(new Uint32Array(1))[0])
     if (saved) {
       // An unexpected shutdown must not leave permanent phantom riders.
@@ -75,7 +84,7 @@ export class Room {
       this.field.ground.scour.restore(this.worm.state.charges, saved.scour, this.time)
       this.spent = new Map(saved.spent)
       this.hullHealth = new Map(saved.hullHealth)
-      this.dormant = new Map(saved.actors)
+      this.dormant = new Map(saved.actors.filter(([id]) => deployed(this.war, id)))
       if (this.field.plane.ship.piloted) this.park()
     }
   }
@@ -85,9 +94,10 @@ export class Room {
     if (!id) ids.set(object as Charge & Flash, (id = ++this.serial))
     return id
   }
-  private refresh(dt: number) {
+  private refresh(dt: number, now: number) {
     const observers = Array.from(this.party.values(), (t) => t.p)
     this.field.update(this.time, observers, this.worm, dt)
+    this.campaign.prepare(this, now)
     for (const [id, post] of this.field.posts) {
       if (
         this.people.has(id) ||
@@ -111,11 +121,20 @@ export class Room {
     }
     for (const [id, person] of this.people) {
       const post = person.post
+      person.allied = post.role === 'guard' && friendly(this.war, this.time, post)
+      person.liberated = relieved(this.war, this.time, post)
+      if (person.allied) person.alert = 0
       if (this.field.destroyed(post.x, post.z)) this.people.delete(id)
       else if (!this.field.posts.has(id)) {
-        if (person.hp > 0) this.dormant.set(id, patrolState(person))
+        if (person.hp > 0 && this.campaign.post(this, post)) this.dormant.set(id, patrolState(person))
         this.people.delete(id)
       }
+    }
+    // Drop squads can also time out while outside every observer's window.
+    // Retire them before they crowd living settlers out of the save.
+    if (this.lastPatrols !== this.war.patrols) {
+      this.lastPatrols = this.war.patrols
+      for (const id of this.dormant.keys()) if (!deployed(this.war, id)) this.dormant.delete(id)
     }
     // Distant, unobserved patrol routes can go back to their posts.
     // Death, salvaged water and destroyed settlements are permanent facts.
@@ -216,6 +235,7 @@ export class Room {
         hullHealth: this.hullHealth,
         guarding: (who) => this.targets.get(who) === t,
         harm: (who, amount, close) => {
+          if (this.campaign.hit(this, who, amount)) return true
           for (const q of this.party.values())
             if (who === q.target) {
               q.battle.wound(amount, q.p, close, q.j.shield, t.p)
@@ -242,7 +262,8 @@ export class Room {
     } else this.spawn(t)
     this.party.set(owner, t)
     this.departures.delete(owner)
-    this.refresh(0)
+    this.refresh(0, now)
+    if (saved) clearCave(this, t, now)
     if (!t.p.airborne) field.collide(t.p)
     t.syncTarget()
     this.dirty = true
@@ -267,6 +288,8 @@ export class Room {
     if (this.pilot === t) this.park()
     if (t.riding.active) {
       delete t.riding.active.hooks
+      t.riding.active.dive = 0.001
+      t.riding.active.age = Math.min(t.riding.active.age, 323)
       t.riding.active = undefined
     }
     if (t.p.mounted) {
@@ -279,6 +302,10 @@ export class Room {
   down(t: Traveller, cause: Cause, now: number) {
     if (t.down) return
     this.dismount(t)
+    if (t.p.floating) {
+      t.p.floating = false
+      t.p.y = this.field.floor(t.p.x, t.p.z)
+    }
     t.incapacitate(cause, now)
     this.dirty = true
   }
@@ -390,6 +417,15 @@ export class Room {
         const leader = this.commanders.get(who)!
         if (this.partyHas(leader) && !leader.down) target = leader
       }
+      if (
+        target &&
+        !who.local &&
+        !who.order &&
+        !who.disarmed &&
+        who.stunned <= 0 &&
+        (id.startsWith('lance/') || (d < 57 && (id.startsWith('gate/') || id.startsWith('ward/'))))
+      )
+        who.alert = Math.max(who.alert, 2)
       if (target) this.targets.set(who, target)
       else this.targets.delete(who)
       who.update(dt, target?.p ?? { x: who.x + 5000, y: 0, z: who.z }, field.ground, field, false, exit)
@@ -415,7 +451,15 @@ export class Room {
       }
     }
     const target = mark ?? this.party.values().next().value!
-    field.plane.patrol(this.time, dt, target.p, target.battle, !!mark, undefined, mark === this.pilot)
+    field.plane.patrol(
+      this.time,
+      dt,
+      target.p,
+      target.battle,
+      !!mark && hostile(this.war, this.time),
+      undefined,
+      mark === this.pilot,
+    )
     for (const t of this.party.values()) t.battle.step(dt, t.p, !t.down && !t.p.mounted)
   }
   tick(now: number) {
@@ -424,12 +468,13 @@ export class Room {
     const dt = STEP_SECONDS
     this.time += dt
     for (const [id, at] of this.spent) if (at <= this.time) this.spent.delete(id)
-    this.refresh(dt)
+    this.refresh(dt, now)
     // Resolve the first shot against the current membership, even if
     // someone joined or departed between two simulation steps.
     for (const t of this.party.values()) {
       t.syncTarget()
       t.foes.clear()
+      this.campaign.opponents(t)
       for (const [id, person] of this.people) if (!person.local) t.foes.set(id, person)
       for (const q of this.party.values()) if (q !== t && !q.down) t.foes.set(q.identity.id, q.target)
     }
@@ -437,6 +482,7 @@ export class Room {
     const before = advanceWorms(this, dt, now)
     this.patrol(dt, before)
     this.combat(dt)
+    this.campaign.finish(this)
     const sky = heavens(this.time, this.calendar)
     for (const t of this.party.values()) {
       const { p, j, life } = t
@@ -468,6 +514,7 @@ export class Room {
       time: this.time,
       calendar: this.calendar,
       history: this.history,
+      war: this.war,
       worm: this.worm.state,
       scour: this.field.ground.scour.save(this.worm.state.charges),
       spent: [...this.spent],

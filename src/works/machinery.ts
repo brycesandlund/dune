@@ -20,6 +20,8 @@ export interface EngineSound {
   carrierY: number
   carrierZ: number
   stopped: boolean
+  heavy: boolean
+  arrival?: number
   grounded: boolean
   imprint: ReturnType<typeof sweptBed>
 }
@@ -69,7 +71,7 @@ export function consumeHarvesters(
   for (const m of sounds) {
     const { swallowed, lost, crash } = losses(j, m.id)
     if (swallowed < Infinity) continue
-    const op = disabledOperation(time, m.offset, lost, crash)
+    const op = disabledOperation(time, m.offset, lost, crash, m.arrival, m.heavy)
     if (!waves.some((w) => catchesHarvester(w, m.site, op))) continue
     award(j, 'swallowed/' + m.id + '@' + time.toFixed(3))
     struck = true
@@ -77,8 +79,43 @@ export function consumeHarvesters(
   return struck
 }
 
+// A captured field can be empty long before the occupation: worms have
+// had dozens of chances to interrupt a lift. A new pair arrives on an
+// airborne return leg. Each has its own hits, wrecks and siege credit.
+// Derive every change from the saved loss times, even off the loaded map.
+function rotation(
+  j: Journey,
+  base: string,
+  offset: number,
+  t: number,
+  occupation: number,
+  victory: number,
+) {
+  let id = base,
+    arrival = -Infinity
+  const airborne = START - offset + 146
+  for (let serial = 1; ; serial++) {
+    const damage = losses(j, id)
+    const disabled = Math.min(damage.lost, damage.crash)
+    // The invading fleet brings spares. Further losses stop extraction
+    // for at least six complete cuts. The new owner calls off dispatches.
+    const ready = disabled < occupation ? Math.max(disabled, occupation) + 36 : disabled + 6 * haulCycle
+    const launch = airborne + Math.ceil((ready - airborne) / haulCycle) * haulCycle
+    const next = launch - 36 >= victory ? Infinity : launch
+    if (t < next) return { id, arrival, next, ...damage }
+    id = base + '/r' + serial
+    arrival = next
+  }
+}
+
 // One transform for the moving collision hulls, crew audio and render rig.
-export function machinery(site: Basin, terrain: Terrain, j: Journey) {
+export function machinery(
+  site: Basin,
+  terrain: Terrain,
+  j: Journey,
+  occupied = () => j.war?.occupied ?? Infinity,
+  victory = () => j.war?.victory ?? Infinity,
+) {
   const boxes: Block[] = []
   const timeOffset = site.x === -173 ? 0 : Math.abs(cellSeed(terrain.seed, site.x, site.z)) % haulCycle
   const suffix = site.x === -173 ? '' : '/' + Math.round(site.x) + ',' + Math.round(site.z)
@@ -86,6 +123,7 @@ export function machinery(site: Basin, terrain: Terrain, j: Journey) {
     site,
     offset: timeOffset,
     id: 'crawler' + suffix,
+    arrival: -Infinity,
     x: 0,
     y: 0,
     z: 0,
@@ -93,6 +131,7 @@ export function machinery(site: Basin, terrain: Terrain, j: Journey) {
     carrierX: 0,
     carrierY: 0,
     carrierZ: 0,
+    heavy: false,
     stopped: false,
     grounded: false,
     imprint: sweptBed(operation(START), 0),
@@ -101,6 +140,11 @@ export function machinery(site: Basin, terrain: Terrain, j: Journey) {
     for (const k of [-38, -5, 28]) boxes.push({ x: k, z: 15.5 * s, a: 15.7, b: 4.73, low: 0, high: 11 })
   boxes.push({ x: 53, z: 0, a: 6.7, b: 19.9, low: 0, high: 14 })
   boxes.push({ x: 0, z: 0, a: 52, b: 17, low: 10, high: 24 })
+  const pads = sides.flatMap((s) =>
+    sides.map((q) => ({ x: -5 + 45 * q, z: 45 * s, a: 5.76, b: 1.86, low: 0, high: 0 })),
+  )
+  const dome = { x: -6, z: 0, a: 33, b: 24, low: 0, high: 0 }
+  boxes.push(...pads, dome)
   const truck: Hull = {
     id: engine.id,
     title: 'Harvester',
@@ -123,12 +167,43 @@ export function machinery(site: Basin, terrain: Terrain, j: Journey) {
   }
   boxes.push(...aircraft.boxes)
 
+  let shift: ReturnType<typeof rotation> | undefined
+  let marks = -1,
+    takeover = Infinity,
+    peace = Infinity
+  let source = j.marks
   function step(seconds: number, waves: WormView[]) {
     truck.time = aircraft.time = seconds
-    const { swallowed, lost, crash } = losses(j, truck.id)
+    if (
+      !shift ||
+      seconds >= shift.next ||
+      seconds < shift.arrival ||
+      source !== j.marks ||
+      marks !== j.marks.length ||
+      takeover !== occupied() ||
+      peace !== victory()
+    ) {
+      source = j.marks
+      marks = j.marks.length
+      takeover = occupied()
+      peace = victory()
+      shift = rotation(j, 'crawler' + suffix, timeOffset, seconds, takeover, peace)
+      engine.id = truck.id = shift.id
+      aircraft.id = shift.id.replace('crawler', 'carrier')
+      engine.arrival = shift.arrival
+    }
+    const { swallowed, lost, crash, arrival, next } = shift
     const failed = lost < Infinity,
       grounded = crash < Infinity
-    const op = disabledOperation(seconds, timeOffset, lost, crash)
+    const changeover =
+      Math.ceil((takeover - START + timeOffset) / haulCycle) * haulCycle + START - timeOffset
+    engine.heavy =
+      (!suffix || timeOffset % 2 === 0) &&
+      (Number.isFinite(arrival) || Math.min(seconds, lost, crash) >= changeover)
+    const op = disabledOperation(seconds, timeOffset, lost, crash, arrival, engine.heavy)
+    // Clear the previous wreck beneath the sand as the surviving lift
+    // heads back into the high haze. No snap at the delivery boundary.
+    const clear = smooth(clamp(1 - (next - seconds) / 36))
     const bed = chassis(site, op.x, op.elevation, seconds - swallowed, waves, terrain)
     const pitch = bed.pitch + (swallowed < Infinity ? 0 : 0.21 * smooth(clamp((seconds - lost) * 0.68)))
     const tilt = -0.23 * smooth(clamp((seconds - crash) * 0.34))
@@ -142,21 +217,35 @@ export function machinery(site: Basin, terrain: Terrain, j: Journey) {
     const normal = datum - 0.31 + op.elevation
     const contact = 1 - smooth(clamp(op.elevation / 12))
     const floor = (terrain.sample(ground.x, ground.z) - datum) * contact
-    const h = normal + floor + bed.height
+    const h = normal + floor + bed.height - 105 * clear
     const carrierY =
       normal +
       op.clearance +
+      (grounded ? -139 : 2600) * clear +
       (floor + bed.height) *
         smooth(clamp((op.clampLine - 0.91) / 0.09)) *
         (swallowed === Infinity ? 1 : 0)
 
-    for (const [i, box] of truck.boxes.entries()) {
+    for (let i = 0; i < 7; i++) {
+      const box = boxes[i]
       box.x = op.x + (i === 6 ? 53 : -38 + (i % 3) * 33)
       const floor = h + (box.x - op.x) * Math.sin(bed.roll) - box.z * Math.sin(pitch)
       box.low = floor
       box.high = floor + (i === 6 ? 14 : 11)
     }
-    Object.assign(boxes[7], { x: op.x - 2, low: h + 9, high: h + 23 })
+    Object.assign(boxes[7], {
+      x: op.x - 2,
+      low: h + 9,
+      high: h + (engine.heavy ? 32 : 23),
+      b: engine.heavy ? 26 : 17,
+    })
+    const datumY = engine.heavy ? h : -10000
+    Object.assign(dome, { x: op.x - 6, low: datumY + 28, high: datumY + 59 })
+    for (const [i, box] of pads.entries()) {
+      box.x = op.x - 5 + sides[i % 2] * 45
+      box.low = datumY + (box.x - op.x) * Math.sin(bed.roll) - box.z * Math.sin(pitch)
+      box.high = box.low + 4.08
+    }
     for (const part of aircraft.boxes) {
       part.x = op.carrierX
       part.low = carrierY - (part === core ? 14 : 5)

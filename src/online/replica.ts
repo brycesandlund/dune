@@ -62,6 +62,7 @@ export function replica(
     if (revision !== channel.revision) {
       revision = channel.revision
       const { inventory, ledger } = channel
+      j.war = ledger.war
       j.marks = [...inventory.marks, ...ledger.marks]
       j.damage = { ...ledger.damage }
       j.releasedAt = ledger.releasedAt
@@ -104,6 +105,7 @@ export function replica(
     predicted.footing.reset()
     Object.assign(predicted.footing, s.footing)
     const { x, y, z, yaw, pitch, phase, vx, vy, vz, airborne, stance, mounted } = s
+    p.floating = predicted.floating = !!s.floating
     Object.assign(predicted, { x, y, z, yaw, pitch, phase, vx, vy, vz, airborne, stance, mounted })
     if (!mounted && !s.down && !snap) {
       // Stop extrapolating if only the return path is still working.
@@ -127,7 +129,8 @@ export function replica(
     Object.assign(p.footing, s.footing)
     errorX = predicted.x - p.x
     errorZ = predicted.z - p.z
-    if (snap || s.down || Math.hypot(errorX, errorZ) > 1.45) {
+    const jump = Math.hypot(errorX, errorZ)
+    if (snap || s.down || jump > 1.45) {
       p.x = predicted.x
       p.z = predicted.z
       p.y = predicted.y
@@ -138,7 +141,7 @@ export function replica(
       p.vy = predicted.vy
       p.bob = p.roll = p.sprint = 0
       errorX = errorZ = 0
-      if (snap) {
+      if (snap || jump > 300) {
         p.yaw = yaw
         p.pitch = pitch
       }
@@ -273,6 +276,7 @@ export function replica(
           k,
         ),
       )
+    company.time = life.time
     company.replicate(a.actors, b.actors, others, k, dt, (walker, side) => {
       if (!terrain.conditions(walker.x, walker.z).rock)
         world.tracks.add(walker.x, walker.z, walker.yaw, side, walker.speed)

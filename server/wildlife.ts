@@ -93,7 +93,8 @@ export function advanceWorms(room: Room, dt: number, now: number) {
   g.scour.update(views, time, time)
   for (const t of party.values()) {
     if (t.riding.active) t.riding.step(worm, t.p, dt, t.keys)
-    if (t.p.footing.down || before.length || charges.length) t.p.rideSand(dt, before, field.waves)
+    if (t.p.footing.down || before.length || charges.length)
+      t.p.rideSand(dt, before, field.waves, t.riding.bracing(worm, t.p))
   }
   field.bite()
   return before

@@ -1,0 +1,187 @@
+import {
+  lastHooks,
+  castGuide,
+  blindness,
+  chapter,
+  cityAge,
+  objective,
+  orderAges,
+  orderReady,
+  rally,
+  scouts,
+  siegeUnderway,
+  siegeEnds,
+  type War,
+} from './state.ts'
+import { belt, crossing, passage, council, latitude, inSouth, rangeTo, trail } from './atlas.ts'
+import { burrows, city } from '../landmarks.ts'
+import type { Channel } from '../online/channel.ts'
+import { bearingLabel } from '../fieldTools.ts'
+import { has, hooksDrawn, type Journey } from '../journey.ts'
+import type { Player } from '../player.ts'
+import type { Soundscape } from '../sound.ts'
+import './hud.css'
+
+const openings: Record<string, string> = {
+  riding: 'W   Breach     ·     S   Dive     ·     A / D   Steer     ·     E   Release',
+  crossing: 'Keep riding through the storm     ·     A / D   Steer',
+  burner: 'V   Fly     ·     Space / C   Rise / sink     ·     B   Arm burner   (bright flash in 12 s)',
+  pass: 'E   Take supplies     ·     T   Set thumper     ·     Scroll to 60 m     ·     Enter   Plant',
+  south: 'V   Land     ·     Approach the central cistern to meet the council',
+  oath: 'The council will bring everyone here back to Arrakeen',
+  retake: 'Advance with your troops     ·     E   Give the order at each standard',
+  wildlife: 'Q   Field scope     ·     Scroll to magnify     ·     Move slowly',
+  siege: 'Hold left mouse to cut through the hull     ·     V   Fly     ·     Space / C   Rise / sink',
+  raid: 'V   Fly     ·     Space / C   Rise / sink     ·     Q   Field scope',
+  invasion: 'WASD   Fly     ·     Space / C   Rise / sink     ·     6   Rocket tube',
+  defence: 'WASD   Fly     ·     Space / C   Rise / sink     ·     6   Rocket tube',
+  duel: 'Left mouse   Slice     ·     Right mouse   Thrust     ·     H   Shield',
+  valley: 'WASD   Fly     ·     Space / C   Rise / sink     ·     Q   Field scope',
+  skyline: 'WASD   Fly     ·     Space / C   Rise / sink     ·     Q   Field scope',
+  patrol: 'Watch the landing     ·     3   Scoped lasgun     ·     6   Rocket tube',
+}
+export function campaignHint(visit: string | null) {
+  return visit ? openings[visit] : undefined
+}
+
+export function campaignAction(w: War, p: Player, time: number, j: Journey, send: Channel['act']) {
+  if (p.airborne || p.mounted) return
+  const prompt = (label: string) => ({ label, run: () => send({ kind: 'signal' }) })
+  if (inSouth(p) && rangeTo(p, council) < 11.8)
+    return prompt(
+      time < w.occupied
+        ? 'Return to the northern pass'
+        : w.rallyAt
+          ? 'Join the army in the north'
+          : 'Rally the tribes and return north',
+    )
+  if (rangeTo(p, trail) < 11.7)
+    return prompt(
+      !has(j, 'ride') && lastHooks(w) ? 'Take the last maker hooks' : 'Resupply for the crossing',
+    )
+  if (w.rallyAt && !w.victory && rangeTo(p, rally[w.orders.length]) < 16.85 && orderReady(w, time))
+    return prompt(rally[w.orders.length].order)
+}
+
+const angle = (p: Player, at: { x: number; z: number }) => Math.atan2(at.x - p.x, at.z - p.z)
+export function campaignHud(audio: Soundscape) {
+  const eye = document.getElementById('afterimage')!
+  const dim = document.getElementById('dimBurn') as HTMLInputElement
+  const bar = document.getElementById('situation')!
+  const line = bar.querySelector('strong')!
+  const detail = bar.querySelector('span')!
+  const pointer = bar.querySelector('i')!
+  let tick = 0
+  return (p: Player, j: Journey, time: number, c: Channel, live: boolean, riding: boolean) => {
+    const w = j.war!
+    const state = chapter(w, time)
+    const burn = blindness(c.latest.self.sight, time)
+    const alarm = w.burners.find((b) => time >= b.at - 12.2 && time <= b.at && rangeTo(b, p) < 622)
+    const s = siegeUnderway(w)
+    eye.style.opacity = burn.toFixed(4)
+    eye.classList.toggle('dim', dim.checked)
+    let heading = '',
+      info = '',
+      direction
+    if (alarm) {
+      const count = Math.ceil(alarm.at - time)
+      heading = 'Stone burner   /   ' + count.toString().padStart(2, '0')
+      info = Math.round(rangeTo(alarm, p)) + ' m   ·   Turn away or find cover'
+      if (tick !== count && live) audio.alarm(count, false)
+      tick = count
+    } else if (tick) {
+      if (live) audio.alarm(0, true)
+      tick = 0
+    }
+    if (
+      !heading &&
+      burn > 0.1 &&
+      c.latest.self.sight &&
+      (burn === 1 || time <= c.latest.self.sight.at + c.latest.self.sight.seconds + 4)
+    ) {
+      const s = c.latest.self.sight
+      heading = s.scar === 1 ? 'Sight lost' : s.scar > 0 ? 'Retinal damage' : 'Flash blindness'
+      info =
+        time < s.at + s.seconds && s.scar !== 1
+          ? (s.scar > 0 ? 'Partial recovery in ' : 'Clearing in ') +
+            Math.ceil(s.at + s.seconds - time) +
+            ' s'
+          : 'Permanent for this life'
+    } else if (!heading && inSouth(p)) {
+      heading = 'Southern hemisphere'
+      info =
+        (w.rallyAt ? 'Return north' : 'Council of the tribes') +
+        '   ·   ' +
+        Math.round(rangeTo(council, p)) +
+        ' m'
+      direction = angle(p, council)
+    } else if (!heading && !riding && latitude(p.x, p.z) > belt + 60) {
+      heading = 'Storm belt'
+      info = 'Only a worm can carry you through'
+      direction = angle(p, trail)
+    } else if (!heading && state === 'free' && time - w.victory! < 60) {
+      heading = 'Arrakeen is free'
+      info = 'The southern tribes hold the north'
+    } else if (!heading && state === 'liberation' && !(s && rangeTo(p, burrows[s.index]) < 980)) {
+      const flag = rally[w.orders.length]
+      heading = flag.name + '   ·   ' + Math.round(rangeTo(flag, p)) + ' m'
+      direction = angle(p, flag)
+      const wait = Math.ceil(orderAges[w.orders.length] - cityAge(w, time))
+      info = orderReady(w, time) ? flag.order : 'Hold with the southern columns   ·   ' + wait + ' s'
+    } else if (!heading && state === 'invasion' && (rangeTo(p, city) < 2400 || time - w.invasion < 12)) {
+      const a = cityAge(w, time)
+      heading = 'Arrakeen   /   Under siege'
+      info =
+        a < 20
+          ? 'Fleet above the basin'
+          : a < 55
+            ? 'Air defence engaged'
+            : a < 162
+              ? 'Sardaukar in the streets'
+              : 'The last Atreides line'
+    } else if (!heading && !p.mounted && hooksDrawn(j) && rangeTo(trail, p) < 380) {
+      const advice = castGuide(c.latest.worms, p)
+      if (advice) {
+        heading = advice.heading
+        info = advice.info
+        direction = advice.direction
+      } else if (rangeTo(trail, p) < 80) {
+        heading = 'South pass'
+        info = 'Face the arrow   ·   T to tune to 60 m   ·   Enter to plant'
+        direction = angle(p, crossing)
+      }
+    }
+    if (!heading && s) {
+      heading = burrows[s.index].name + '   /   ' + Math.max(0, Math.ceil(siegeEnds(s) - time)) + ' s'
+      info = s.support ? 'Evacuate the sietch' : 'Destroy the siege ship'
+      direction = angle(p, burrows[s.index])
+    } else if (!heading && riding) {
+      const goal = objective(w, time, p, true)
+      const at = goal.point
+      direction = angle(p, at)
+      heading = latitude(p.x, p.z) > 4700 ? 'The storm belt' : goal.name
+      info =
+        heading === 'The storm belt'
+          ? Math.max(0, Math.round(passage - latitude(p.x, p.z))) + ' m south'
+          : bearingLabel(direction) + '   ·   ' + Math.round(rangeTo(p, at)) + ' m'
+    }
+    if (!heading) {
+      const warning = scouts(w, time)
+      if (
+        warning &&
+        (warning.left > 225 || (warning.left <= 60 && warning.left > 48) || warning.left <= 11)
+      ) {
+        heading = warning.name
+        info = warning.info
+        direction = angle(p, warning.point)
+      }
+    }
+    bar.hidden = !live || !heading
+    if (bar.hidden) return
+    if (line.textContent !== heading) line.textContent = heading
+    if (detail.textContent !== info) detail.textContent = info
+    pointer.hidden = direction === undefined
+    if (direction !== undefined) pointer.style.transform = 'rotate(' + (direction - p.yaw) + 'rad)'
+    bar.classList.toggle('urgent', !!alarm)
+  }
+}

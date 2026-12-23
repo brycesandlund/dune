@@ -333,3 +333,31 @@ test('a thrust reaches farther and resolves on contact, a holstered swing cancel
   run(9)
   assert.ok(guard.hp < 1)
 })
+
+test('a sustained beam counts one hit per moving hull, even when its box is rebuilt each tick', () => {
+  const { j, p, map, battle, run } = scene()
+  map.people.clear()
+  const id = 'siege-1'
+  const target = {
+    id,
+    title: 'Siege monitor',
+    strength: 8.4,
+    reach: 114,
+    time: 12,
+    site: { x: 0, z: 157, sin: 0, cos: 1 },
+    boxes: [{ x: 0, z: 0, a: 79, b: 114, low: 0, high: 64 }],
+  }
+  map.hulls.push(target)
+  for (let n = 0; n < 5; n++) {
+    battle.shoot(p, 'cutter')
+    for (let frame = 0; frame < 92; frame++) {
+      map.hulls[0] = {
+        ...target,
+        time: 12 + (n * 92 + frame) / 60,
+        site: { ...target.site, x: frame * 0.04 },
+      }
+      run(1)
+    }
+    assert.equal(j.marks.filter((k) => k.startsWith('wreck/' + id + '@')).length, n === 4 ? 1 : 0)
+  }
+})

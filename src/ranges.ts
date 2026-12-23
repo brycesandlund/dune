@@ -1,3 +1,4 @@
+import { clearPass, otherHalls, south } from './campaign/atlas.ts'
 import { insideValley } from './plateau.ts'
 import { type Basin, cellSeed, clamp, noiseSeed, rand, sandSea, smooth } from './geography.ts'
 
@@ -7,6 +8,16 @@ type Noise = ReturnType<typeof noiseSeed>
 // Bedrock outcrops are in metres. Frame the landing plain between two
 // great escarpments and leave the long western passage open for wormsign.
 const start: Rock[] = [
+  ...otherHalls.flatMap(({ x, z, turn }): Rock[] => [
+    [x, z + 115 * turn, 256, 213, 376],
+    [x + 170, z + 124 * turn, 158, 202, 337],
+    [x - 160, z + 75 * turn, 134, 149, 259],
+  ]),
+  [south.x - 421, south.z + 109, 163, 219, 384],
+  [south.x - 395, south.z - 146, 184, 163, 284],
+  [south.x - 237, south.z + 395, 257, 140, 265],
+  [south.x + 189, south.z + 448, 229, 152, 184],
+  [south.x - 17, south.z - 522, 281, 197, 421],
   [422, 558, 247, 212, 432],
   [314, 474, 161, 132, 296],
   [258, 501, 94, 139, 338],
@@ -38,12 +49,20 @@ const start: Rock[] = [
   [-4910, 776, 199, 309, 501],
   [-5010, -510, 321, 457, 796],
   [-4690, -1023, 387, 254, 648],
-  [-4421, 1576, 422, 238, 710],
+  [-4742, 1202, 214, 295, 576],
+  [-4437, 1588, 419, 245, 904],
+  [-4254, 1441, 181, 143, 586],
   [-4020, 1546, 349, 175, 456],
   [-3457, 1712, 395, 333, 659],
   [-2980, 1570, 242, 207, 490],
   [-3816, -1088, 307, 247, 628],
   [-2721, -1141, 354, 296, 672],
+  [-3151, -1190, 258, 296, 748],
+  [-2197, -1173, 371, 282, 964],
+  [-1675, -1157, 255, 293, 576],
+  [-2365, 1713, 416, 303, 893],
+  [-1868, 1614, 309, 249, 549],
+  [-3587, -1138, 268, 243, 929],
 ]
 
 // The halo covers the maximum offset of a subsidiary crag, its full
@@ -92,6 +111,8 @@ export function formations(
         ]
         const apron = 1.47 * Math.max(rock[2], rock[3]) + 31
         if (
+          !clearPass(rock[0], rock[1], apron) &&
+          !otherHalls.some((b) => Math.hypot(b.x - rock[0], b.z - rock[1]) < 250 + apron) &&
           !insideValley(rock[0], rock[1], apron * 0.46) &&
           !sites.some(
             (site) => Math.hypot(rock[0] - site.x, rock[1] - site.z) < site.length * 0.66 + apron,

@@ -7,6 +7,7 @@ function buffers() {
 }
 
 let plates: Float32Array | undefined
+let rim: Float32Array, shoulder: Float32Array
 const samples = 320
 const tau = Math.PI * 2
 function fold(a: number) {
@@ -88,7 +89,9 @@ export function carapace() {
   ring(0.079, 0.956, 0, 0.42, 1)
   ring(0.099, 0.962, 0, 1.18, 1)
   ring(0.127, 0.99, 0, 1.11)
+  rim = new Float32Array(positions.slice(-3 * n))
   ring(0.235, 1.005, 0, 0.75)
+  shoulder = new Float32Array(positions.slice(-3 * n))
   // Interleaved mineral scutes with a recessed flexible seam.
   for (let i = 0; i < 27; i++) {
     const d = 0.24 + i * 0.357
@@ -97,7 +100,7 @@ export function carapace() {
     ring(d + 0.042, r * 0.96, 0, 0.53, 1)
     ring(d + 0.059, r * 0.996, 0, 1.26, 1)
     ring(d + 0.089, r, 0, 1.42, 1)
-    if (i === 1) plates = new Float32Array(positions.slice(-3 * samples))
+    if (i === 0) plates = new Float32Array(positions.slice(-3 * samples))
     ring(d + 0.213, r * 0.997, 0, 1)
     ring(d + 0.29, r * 0.989, 0, 0.78)
     ring(d + 0.316, r * 1.007, 0, 1.17, 1)
@@ -192,19 +195,24 @@ function randomSeed(index: number) {
 
 // Sample the very same collar used by the renderer. The rider stands
 // between adjacent scutes. Keep this transform with leviathan.vert.glsl.
-export function hookPoint(angle: number, age: number, r: number, lift: number) {
+export function hookPoint(angle: number, age: number, r: number, lift: number, bow = 0, anchor = false) {
   if (!plates) carapace()
+  // The lines bite into the next live ring, ahead of the rider's
+  // feet. Keep the ropes shorter on the giants by using the shoulder.
+  const lip = anchor && r <= 36
+  const ring = anchor ? (lip ? rim : shoulder) : plates!
+  const station = anchor ? (lip ? 0.127 : 0.235) : 0.329
   const t = age * Math.sqrt(19 / r)
   const index =
-    ((angle - r * 0.47 - 0.067 * Math.sin(t * 1.7 - 0.686 * 2) - 0.056 * 0.686) * samples) / tau
+    ((angle - r * 0.47 - 0.067 * Math.sin(t * 1.7 - station * 2) - 0.056 * station) * samples) / tau
   const start = Math.floor(index)
   function point(i: number) {
     const k = 3 * (((i % samples) + samples) % samples)
-    const x = plates![k],
-      y = plates![k + 1],
-      d = plates![k + 2]
+    const x = ring[k],
+      y = ring[k + 1],
+      d = ring[k + 2]
     const wave = Math.sin(d * 5 - t * 4.1 + y * 1.7)
-    const ease = (t: number) => t * t * (3 - 2 * t)
+    const ease = (t: number) => smooth(clamp(t))
     const collar = 1 - ease((d - 0.03) / 1.77)
     const gape = ease(Math.max(0, Math.min(1, (lift - 0.31) / 0.67)))
     const radius = (1 - (0.28 * (1 - gape) + 0.026 * wave) * collar) * (1 + 0.036 * wave * (1 - collar))
@@ -219,7 +227,12 @@ export function hookPoint(angle: number, age: number, r: number, lift: number) {
       (y * c + x * s) * radius +
       0.025 * Math.sin(t * 2.4 + d) -
       d * (0.05 + 0.36 * ease((d - 0.32) / 3.68))
-    return [across, high, d + 0.023 * wave]
+    const aft = d + 0.023 * wave - 0.329
+    return [
+      across,
+      high * Math.cos(bow) - aft * Math.sin(bow),
+      0.329 + aft * Math.cos(bow) + high * Math.sin(bow),
+    ]
   }
   const a = point(start),
     b = point(start + 1)
