@@ -372,6 +372,14 @@ function chargeSpeed(w: Charge, dt: number) {
   return velocity
 }
 
+// Seconds to the mouth reaching its target. The cruise may be much slower
+// than the final run, or shorter than the initial estimate on cramped sand.
+export function secondsToStrike(w: Charge) {
+  const cruise = w.locked ? 0 : Math.max(0, w.remaining - lockRange(w))
+  const lip = w.below ? 0 : 0.08 * w.radius
+  return cruise / chargeSpeed(w, 1 / 60) + (w.remaining - cruise - lip) / w.speed
+}
+
 export class Worm {
   readonly state: WormState
   readonly seed: number

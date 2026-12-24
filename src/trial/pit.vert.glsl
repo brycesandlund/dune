@@ -12,6 +12,9 @@ uniform mat4 viewProjection;
 uniform mat4 world;
 uniform float seconds;
 uniform float cheer;
+uniform float flare;
+uniform float detailRadius;
+uniform vec3 eye;
 varying vec3 p;
 varying vec3 norm;
 varying vec4 paint;
@@ -19,8 +22,12 @@ void main(){
   vec3 v=position;
   paint=color;
 #ifdef INSTANCES
-  float tick=seconds*(1.45+world1.w)+world0.w;
-  float rise=smoothstep(.0,.54,cheer-world2.w*.51);
+  bool nearSeat=world1.w>=2.;
+  float tick=seconds*(1.45+mod(world1.w,2.))+world0.w;
+  // A roar runs up the bowl. The rail nearest the fighters rises first.
+  float t=flare-(length(world3.xyz)-190.)/340.;
+  float wave=flare<0.?1.:smoothstep(0.,.44,t);
+  float rise=smoothstep(.0,.54,cheer*wave-world2.w*.51);
   float shout=rise+.46*smoothstep(.98,1.,sin(.35*tick)*world2.w);
   float lift=shout*(.88+.15*cos(3.2*tick));
   if(color.a>20.5) {
@@ -30,6 +37,10 @@ void main(){
   }
   v.x+=v.y*(.043+.059*rise)*sin(tick);
   v.y+=v.y*.05*cos(tick)+.32*lift;
+  if(nearSeat){
+    float dist=distance(eye,world3.xyz);
+    v.y-=1.86*smoothstep(.78,.98,dist/detailRadius);
+  }
   mat3 basis=mat3(world0.xyz,world1.xyz,world2.xyz);
   p=basis*v+world3.xyz;
   norm=basis*normal;

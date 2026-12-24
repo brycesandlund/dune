@@ -116,13 +116,81 @@ body:not(.play) #crucible {
   padding: 0.12em 0.34em;
   letter-spacing: 0;
 }
-.edicts button span {
+.edicts [data-pit='signal'] span {
   letter-spacing: 0;
   font-size: 1.7em;
   line-height: 0.7;
 }
 .edicts button:hover {
   background: #dfddd8;
+}
+.pit-actions {
+  display: flex;
+  align-items: center;
+  gap: 1.3em;
+}
+.edicts button[data-pit='glasses'] {
+  color: inherit;
+  background: transparent;
+  padding-inline: 0.6em;
+  gap: 0.78em;
+}
+.edicts button[data-pit='glasses']:hover {
+  background: #ffffff19;
+}
+.edicts button[data-pit='glasses'] b {
+  border-color: #fff9;
+}
+.edicts.through-glass > :not(.pit-actions) {
+  display: none;
+}
+.edicts.through-glass {
+  background: linear-gradient(transparent, #0008);
+  padding-bottom: 4vh;
+}
+.pit-glass {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 57% 63%,
+    transparent 49%,
+    #17161515 65%,
+    #131316aa 81%,
+    #080809fa 89%
+  );
+}
+.pit-glass::before,
+.pit-glass::after {
+  content: '';
+  position: absolute;
+  inset: 48% 23%;
+  border-inline: 1px solid #fefdeacf;
+  filter: drop-shadow(0 1px 1px #0009);
+}
+.pit-glass::after {
+  inset: 49% 24%;
+}
+.pit-power {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 8.1%;
+  text-align: center;
+  color: #fffef9;
+  text-shadow: 0 1px 6px #111;
+  font:
+    500 clamp(11px, 1.55vmin, 19px) 'IBM Plex Mono',
+    monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  white-space: pre;
+}
+.pit-power button,
+.pit-optics {
+  display: none;
 }
 .combat-stats {
   position: absolute;
@@ -192,6 +260,43 @@ body:not(.play) #crucible {
   display: none;
 }
 @media (pointer: coarse) {
+  .pit-power {
+    top: 5vh;
+    gap: 8px;
+  }
+  .pit-power span {
+    min-width: 8.5em;
+  }
+  .pit-power button:disabled {
+    opacity: 0.4;
+  }
+  .pit-optics {
+    position: absolute;
+    top: 5vh;
+    left: 5vw;
+  }
+  .pit-power button,
+  .pit-optics {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font:
+      19px 'IBM Plex Mono',
+      monospace;
+    touch-action: manipulation;
+    width: 44px;
+    height: 44px;
+    border: 1px solid #fff8;
+    border-radius: 50%;
+    color: white;
+    background: #0008;
+    pointer-events: auto;
+    padding: 10px;
+  }
+  .pit-optics[aria-pressed='true'] {
+    color: black;
+    background: white;
+  }
   .pit-taps {
     display: flex;
     position: absolute;
@@ -238,6 +343,15 @@ body:not(.play) #crucible {
 @media (max-width: 600px) {
   .edicts {
     background: linear-gradient(transparent, #090909a8 38%, #090909e3);
+  }
+  .pit-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .edicts .pit-actions button {
+    padding: 1.1em 0.86em;
+    gap: 0.56em;
+    letter-spacing: 0.076em;
   }
   .commands {
     gap: 0.65em 1.32em;

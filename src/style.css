@@ -492,6 +492,16 @@ p {
   letter-spacing: 0.04em;
   color: #f6c389;
 }
+#musicTitle {
+  font:
+    12px 'IBM Plex Mono',
+    monospace;
+  color: #f6c389;
+  margin: -3px 0 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
 #settings label:first-of-type {
   height: 61px;
 }

@@ -47,10 +47,9 @@ void main(){
   gl_FragColor=vec4(floor(v)/255.,fract(v),0.,1.);
 }`
 
-// The terrain worker handles mountains. Dynamic props, creatures and
-// buildings enter these two passes. Snap both projections to whole texels in light
-// space to stop the shading from swimming as the player walks.
-export function castShadows(scene: Scene, receivers: ShaderMaterial[]) {
+// Snap each projection to whole texels in light space to keep the shading
+// from swimming as the player walks.
+function shadowPasses(scene: Scene, receivers: ShaderMaterial[]) {
   // Geometry posed on the GPU has a unit-space bounding box. Keep a
   // world-space bound for culling and run its own vertex shader in depth.
   const moving: { mesh: Mesh; center: Vector3; radius: number; passes: ShaderMaterial[] }[] = []
@@ -151,8 +150,31 @@ export function castShadows(scene: Scene, receivers: ShaderMaterial[]) {
         list.push(mesh)
       }
     }
-    return { attach, draw }
+    return { attach, draw, depth }
   }
+  return { cascade, moving }
+}
+
+// One fixed sun and stationary architecture. Cache the silhouette, even
+// while the spectator camera travels or switches to the arena floor.
+export function castFixedShadow(
+  scene: Scene,
+  receiver: ShaderMaterial,
+  mesh: Mesh,
+  center: Vector3,
+  sun: Vector3,
+  width: number,
+) {
+  const { cascade } = shadowPasses(scene, [receiver])
+  const pass = cascade(1, width, 2048)
+  pass.depth.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE
+  pass.draw([mesh], center, sun)
+}
+
+// The terrain worker handles mountains. Dynamic props, creatures and
+// buildings enter these two passes.
+export function castShadows(scene: Scene, receivers: ShaderMaterial[]) {
+  const { cascade, moving } = shadowPasses(scene, receivers)
   const near = cascade(0, 54, 1024),
     wide = cascade(1, 780, 2048)
   function attach(mesh: Mesh, receiver: ShaderMaterial, source: string, uniforms: string[]) {

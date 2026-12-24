@@ -62,6 +62,16 @@ Settings shows the internal render dimensions directly under the resolution labe
 
 Enable the performance overlay to read the actual internal size and frame timing. The idle menu limits frames to save power when the overlay is off. The menu shows your coordinates. Gameplay keeps them off the HUD.
 
+### Local soundtrack
+
+**Settings → Music** starts at 60%. The line under the slider shows the current recording. Use **M** to mute everything or set Music to zero to keep only game sounds. Esc pauses the score while the shared world keeps running. A downed traveller hears a single 18-second closing passage.
+
+On the machine running the server, keep the three MP3 albums in `~/Downloads/Hans Zimmer`, `~/Downloads/Hans Zimmer 2` and `~/Downloads/Hans Zimmer 3`. Use the original track numbers and filenames such as `01 - Title.mp3`, directly inside each folder or one album subfolder down. Set `ERG_MUSIC_ROOT` to their parent folder if you move them, or to `off` to disable discovery. Reload after changing the library. Both the development and production servers serve this music only to the local browser at [localhost](http://localhost:5173/) or a loopback address. The build and shared worlds contain no album audio. Guests on other machines still hear the game effects.
+
+Day and night have different desert rotations with quiet stretches between passages. Combat, flight, worm rides and local campaign events interrupt them. The recordings supply a pulse below 15% water, with a second warning at 5.5%. The mix keeps the existing heartbeat when the recordings are absent or another event takes priority. The [cue sheet](src/music/cues.ts) uses seconds in the original MP3s. A cue with an accent starts partway through the passage to meet a predicted impact. This follows the simulation speed without changing the game clock.
+
+Try [low water](http://localhost:5173/?stream&water=10), [a breach](http://localhost:5173/?region=breach), [a harvester strike](http://localhost:5173/?region=extraction) or [the patrol](http://localhost:5173/?campaign=patrol) in unsaved visits.
+
 ## The campaign
 
 Everyone in a seed shares one calendar. A day lasts one hour of active world time at 1×. Check **Tab** for your current objective and bearing. Incoming fleets are announced four minutes before arrival. The clock stops when the world goes to sleep. A run created before the campaign starts a fresh calendar from its saved time.
@@ -75,6 +85,8 @@ Everyone in a seed shares one calendar. A day lasts one hour of active world tim
 ### The Trial on Giedi Prime
 
 During the occupation, before the southern army marches, **Tab** shows a bearing to Prefect Ordan outside the eastern gate. Put your weapon and hooks away with **0** and switch off any active shield with **H**. Approach with empty hands, speak with **E**, and give him a reason to sponsor your wager. Threatening him can start a fight. After he offers his seal, **Esc** closes the conversation. **E** at his post spends the seal. Going to the arena is voluntary. Once there, defeat **permanently ends that life**, with no rescue window.
+
+The Trial opens in the high gallery, over half a kilometre from the duellists. Press **Q** to raise or lower the field glasses and scroll to change magnification. The glasses frame the fighters from the gallery and follow your gaze on the floor. On touchscreens, tap **Field glasses** or the binoculars icon and use **−** and **+** to zoom. Combat continues while you look. Attacking, parrying or taking a hit lowers the glasses.
 
 Each entrant fights in a private arena. The rest of the seed keeps running. The herald supplies a blade and a shield. Press **E** to start. Move with **WASD**, cut with the left mouse button, thrust with the right and parry with **Space**. The first two captives are drugged. The last can deflect a frontal attack. Catch the incoming strike, then counter before he recovers. Blade training helps. Health carries over between rounds. Disconnecting saves the bout at its current point.
 

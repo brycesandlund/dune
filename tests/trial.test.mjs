@@ -14,7 +14,7 @@ import { burrows, under, riderPost } from '../src/landmarks.ts'
 import { sweepSeconds, targetAt } from '../src/strikes.ts'
 import { award, draw, has, recordFall, releaseReserve } from '../src/journey.ts'
 import { buttons, GRACE_MS, STEP_SECONDS } from '../src/online/protocol.ts'
-import { trial, duelAction, duelStep } from '../src/trial/duel.ts'
+import { pit, trial, interlude, duelAction, duelStep } from '../src/trial/duel.ts'
 
 function setup(owner = 'p') {
   const r = new Room(7109)
@@ -135,11 +135,32 @@ for (const drop of [true, false]) {
     },
   )
 }
+test('the expanded arena keeps first contact close and the next opponent inside every wall', () => {
+  const retreat = new Set(['KeyS', 'ShiftLeft'])
+  for (const yaw of [0, Math.PI / 4, Math.PI / 2, Math.PI * 0.75, Math.PI]) {
+    const m = trial()
+    assert.equal(Math.hypot(m.foe.x - m.x, m.foe.z - m.z), 15)
+    duelAction(m, { kind: 'signal' })
+    m.yaw = yaw
+    for (let i = 0; i < 1900; i++) duelStep(m, STEP_SECONDS, retreat)
+    const radius = ({ x, z }) => (x / pit.x) ** 4 + (z / pit.z) ** 4
+    assert.ok(radius(m) < 1 && radius(m) > 0.97)
+    assert.ok(Math.hypot(m.x, m.z) > 200)
+    m.stage = 'interlude'
+    m.since = m.age - interlude
+    duelStep(m, STEP_SECONDS, new Set())
+    assert.equal(m.round, 1)
+    assert.ok(radius(m.foe) < radius(m))
+    assert.ok(Math.abs(Math.hypot(m.foe.x - m.x, m.foe.z - m.z) - 12) < 0.01)
+  }
+})
+
 test('blade only, finite ring, shield discarded once and a sober opponent who blocks a reckless thrust', () => {
   const m = trial()
   duelAction(m, { kind: 'signal' })
-  for (let i = 0; i < 1000; i++) duelStep(m, STEP_SECONDS, new Set(['KeyS', 'ShiftLeft']))
-  assert.ok(Math.abs(m.z) <= 45)
+  const retreat = new Set(['KeyS', 'ShiftLeft'])
+  for (let i = 0; i < 1600; i++) duelStep(m, STEP_SECONDS, retreat)
+  assert.ok(-m.z > pit.z - 1 && -m.z < pit.z)
   duelAction(m, { kind: 'fire', rocket: true })
   assert.ok(m.swing <= 0)
   m.round = 2

@@ -125,6 +125,9 @@ export class ShockWave {
 
 export class Relay {
   time = 0
+  get untilImpact() {
+    return opening - this.time
+  }
   target?: Target
   private flash?: Flash
   private orbit?: ReturnType<typeof outlook>

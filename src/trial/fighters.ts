@@ -11,6 +11,7 @@ import { weapon } from '../works/arms.ts'
 import { bladeSleeve, wielded } from '../works/effects.ts'
 import { bladePose } from '../melee.ts'
 import { clamp, mix, smooth } from '../geography.ts'
+import { blackSun } from './terraces.ts'
 import { period, windup, type Trial } from './duel.ts'
 
 function convict(i: number) {
@@ -118,8 +119,8 @@ export function fighter(scene: Scene, shader: ShaderMaterial, i: number, standIn
   const point = Vector3.Zero()
   function project(slot: number, mesh: Mesh, y = 0, z = 0) {
     Vector3.TransformCoordinatesFromFloatsToRef(0, y, z, mesh.computeWorldMatrix(true), point)
-    cast[slot * 2] = point.x - (point.y * 0.328) / 0.56
-    cast[slot * 2 + 1] = point.z - (point.y * 0.761) / 0.56
+    cast[slot * 2] = point.x - (point.y * blackSun.x) / blackSun.y
+    cast[slot * 2 + 1] = point.z - (point.y * blackSun.z) / blackSun.y
   }
   return (m: Trial) => {
     if (standIn && m.stage !== 'entry') {
@@ -132,7 +133,7 @@ export function fighter(scene: Scene, shader: ShaderMaterial, i: number, standIn
     if (!fallen && !active) return
     const f = m.foe
     const time = m.age,
-      daze = i === 2 ? 0 : 1
+      daze = standIn || i === 2 ? 0 : 1
     const fall = fallen ? smooth(clamp((time - fallen.at) / 0.79)) : 0
     // A body stays in the ring through the following bouts. Once it has
     // settled, reuse its pose and projected silhouette.
@@ -232,21 +233,19 @@ export function fighter(scene: Scene, shader: ShaderMaterial, i: number, standIn
         fall,
       ),
     )
-    if (!standIn) {
-      project(0, root)
-      project(1, head, 0.139)
-      for (const [k, limb] of limbs.entries()) {
-        project(2 + 2 * k, limb.shin)
-        project(3 + 2 * k, limb.boot)
-        project(6 + 4 * k, limb.deltoid)
-        project(7 + 4 * k, limb.forearm)
-        project(8 + 4 * k, limb.forearm)
-        project(9 + 4 * k, limb.forearm, -reach)
-      }
-      project(14, knife)
-      project(15, knife, 0.974, 0.033)
-      return cast
+    project(0, root)
+    project(1, head, 0.139)
+    for (const [k, limb] of limbs.entries()) {
+      project(2 + 2 * k, limb.shin)
+      project(3 + 2 * k, limb.boot)
+      project(6 + 4 * k, limb.deltoid)
+      project(7 + 4 * k, limb.forearm)
+      project(8 + 4 * k, limb.forearm)
+      project(9 + 4 * k, limb.forearm, -reach)
     }
+    project(14, knife)
+    project(15, knife, 0.974, 0.033)
+    return cast
   }
 }
 
@@ -331,10 +330,10 @@ export function arms(scene: Scene, shader: ShaderMaterial, camera: Camera) {
     }
     if (d && cast > 0.21)
       device.set(
-        generator.position.x - (generator.position.y * 0.328) / 0.56,
-        generator.position.z - (generator.position.y * 0.761) / 0.56,
+        generator.position.x - (generator.position.y * blackSun.x) / blackSun.y,
+        generator.position.z - (generator.position.y * blackSun.z) / blackSun.y,
       )
-    else device.set(-250, 0)
+    else device.set(-5000, 0)
     shader.setVector2('device', device)
     blade.setEnabled(!entry)
     cuff.setEnabled(!entry)

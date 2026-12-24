@@ -1,242 +1,451 @@
 import type { Scene } from '@babylonjs/core/scene'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { Batch } from '../campaign/batches.ts'
-import { Model, sides, tau, type V, type Paint } from '../works/model.ts'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { drape } from '../people/cloth.ts'
+import { audience, rows } from './audience.ts'
+import type { Batch } from '../campaign/batches.ts'
+import { Model, sides, tau, type V, type Paint, sub, unit, cross } from '../works/model.ts'
+import { castFixedShadow } from '../works/sun.ts'
 import { pit } from './duel.ts'
 
-const tone = (r: number, mat = 0): Paint => [r, r, r, mat]
-const alabaster = tone(0.77),
-  porcelain = tone(0.46),
-  black = tone(0.043, 2),
-  steel = tone(0.21, 2),
+const tone = (r: number, mat = 24): Paint => [r, r, r, mat]
+const alabaster = tone(0.81),
+  porcelain = tone(0.48),
+  black = tone(0.071),
+  steel = tone(0.235, 2),
   voidPaint = tone(0.006),
-  ivory = tone(0.83, 2)
-const n = 240
+  ivory = tone(0.95, 2),
+  stripLight = tone(0.91, 25)
+const bays = 96,
+  segments = bays * 4,
+  run = 38,
+  decks = 6
+const turn = tau / bays
+export const blackSun = new Vector3(0.381, 0.602, 0.725).normalize()
 
-// The ledges and every spectator follow the same rounded rectangle as the
-// collision envelope. Tiers expand more slowly at their corners.
+// The terraces share the collision boundary's superellipse. The rise
+// increases with each deck so the back rows can still see the ring.
 function edge(t: number, r: number, y: number): V {
   const x = Math.sin(t),
     z = Math.cos(t)
   const k = (x ** 4 + z ** 4) ** -0.25
   return [(pit.x + r) * x * k, y, (pit.z + r) * z * k]
 }
-
-function stands(m: Model) {
-  function strip(c: Paint, r: number, y: number, s: number, h: number) {
-    for (let i = 0; i < n; i++) {
-      const a = (i * tau) / n,
-        b = ((i + 1) * tau) / n
-      m.face(c, edge(a, r, y), edge(a, s, h), edge(b, s, h), edge(b, r, y))
-    }
-  }
-  // White base with a black overhanging gallery. The small reveal runs
-  // right around the arena so the eye can read the scale of the far wall.
-  strip(porcelain, 0, -2, 0, 1.04)
-  strip(steel, 0, 1.04, 0.15, 1.07)
-  strip(black, 0.15, 1.07, 0.19, 1.15)
-  strip(alabaster, 0.19, 1.15, 1.16, 4.32)
-  strip(black, 1.16, 4.32, 1.16, 4.69)
-  strip(steel, 1.16, 4.69, 0.06, 4.79)
-  strip(black, 0.06, 4.79, 0.12, 5.4)
-  strip(porcelain, 0.12, 5.4, 0.18, 5.49)
-  strip(black, 0.18, 5.49, 1.79, 5.55)
-  for (let i = 0; i < 3; i++) {
-    const y = 5.55 + i * 7.6,
-      r = 1.79 + i * 10.8
-    strip(tone(0.095), r, y, r + 9.84, y + 6.17)
-    strip(voidPaint, r + 9.84, y + 6.17, r + 10.34, y + 6.71)
-    strip(steel, r + 10.34, y + 6.71, r + 9.22, y + 6.84)
-    strip(black, r + 9.22, y + 6.84, r + 9.28, y + 7.48)
-    strip(ivory, r + 9.28, y + 7.48, r + 9.32, y + 7.57)
-    strip(black, r + 9.32, y + 7.57, r + 10.8, y + 7.6)
-  }
-  strip(alabaster, 34.19, 28.35, 38, 35.15)
-  strip(steel, 38, 35.15, 38, 35.5)
-  strip(ivory, 38, 35.5, 44, 35.8)
-  strip(black, 44, 24, 46, 42)
-  for (let i = 0; i < 68; i++) {
-    const a = (tau * i) / 68,
-      [x, , z] = edge(a, 39, 0)
-    const facing = Math.atan2(
-      (x / (pit.x + 39)) ** 3 / (pit.x + 39),
-      (z / (pit.z + 39)) ** 3 / (pit.z + 39),
-    )
-    m.place([x, 35.4, z], [0, facing, 0], () => {
-      m.post(black, 0, 0, 0, 0.067, 6.3, 6, 0.034)
-      m.rail(black, [-0.69, 6.3, 0], [0.69, 6.3, 0], 0.037, 6)
-      m.box(black, 0, 4.26, -0.095, 1.32, 4.12, 0.085)
-      m.box(ivory, 0, 4.81, -0.15, 0.085, 2.38, 0.05)
-      m.box(ivory, 0, 5.89, -0.15, 0.59, 0.082, 0.05)
-    })
-  }
-  for (let i = 0; i < 4; i++) {
-    m.place([0, 0, 0], [0, (i * tau) / 4, 0], () => {
-      const d = i % 2 ? pit.x : pit.z
-      m.hull(steel, [0, 0, d + 0.49, 9, 2.28, 0.54], [4.74, 0, d + 0.73, 7.8, 2, 0.54])
-      m.box(voidPaint, 0, 1.99, d - 0.69, 6.56, 4.08, 0.09, 0.034)
-      for (let k = -8; k < 9; k++) m.box(steel, k * 0.384, 1.99, d - 0.79, 0.087, 4.04, 0.18, 0.04)
-      m.box(black, 0, 4.22, d - 0.31, 8.55, 0.3, 1.71, 0.13)
-      for (const s of sides) {
-        m.box(ivory, s * 3.68, 2.02, d - 0.65, 0.084, 4.05, 0.13)
-        m.box(black, s * 9.7, 3.37, d + 0.32, 0.62, 1.96, 0.27, 0.06)
-      }
-    })
-  }
+// A narrow gallery projects from the top tier. Keep the observer in the
+// second rank, looking past the unscaled guests and railing to the ring.
+const perch = edge(Math.PI + 0.83, 192, 217)
+const toward = Math.atan2(-perch[0], -perch[2])
+export function highGallery(time: number): V {
+  const across = 0.51 * Math.sin(time * 0.162),
+    push = 0.38 * Math.cos(time * 0.163)
+  return [
+    perch[0] + Math.cos(toward) * across + Math.sin(toward) * push,
+    perch[1] + 3.71 + 0.083 * Math.sin(time * 0.157),
+    perch[2] - Math.sin(toward) * across + Math.cos(toward) * push,
+  ]
 }
 
-function dais(m: Model) {
-  // Cantilevered tribunal suspended over the north gate. A slit of
-  // polished metal separates the shadow under the canopy from the walls.
-  m.place([0, 0, pit.z], [0, 0, 0], () => {
-    m.hull(black, [0.03, 0, 3, 13, 5, 1.16], [11, 0, 3, 17, 13, 1.73], [12, 0, 3, 22, 18, 1.6])
-    m.hull(steel, [10.8, 0, 1.5, 14, 9, 1.81], [12.2, 0, 0.54, 25, 16, 2.08])
-    m.box(black, 0, 12.87, 0.54, 25, 1.36, 16, 2.08)
-    m.box(ivory, 0, 13.62, 0.54, 25.11, 0.12, 16.11, 2.12)
-    m.box(black, 0, 13.95, 0.54, 25.03, 0.56, 16.04, 2.08)
-    m.box(voidPaint, 0, 17.62, 2.4, 24, 7, 4)
-    for (const s of sides) {
-      m.hull(steel, [12, s * 11, 3.8, 2.6, 14, 1], [19, s * 11.52, 4.8, 3.14, 11.12, 0.8])
-      m.hull(black, [16.1, s * 11, 4, 3.14, 7, 0.5], [22, s * 14.72, 3.03, 4.12, 13, 0.47])
-      for (let k = 0; k < 17; k++) m.post(porcelain, s * (10.2 - 0.23 * k), 14.11, -5.48, 0.06, 1.42, 6)
-      for (let k = 0; k < 5; k++) m.post(black, s * (8.84 - 1.92 * k), 14.1, -3.01, 0.22, 4.56, 8, 0.087)
+function loge(m: Model) {
+  m.place(perch, [0, toward, 0], () => {
+    m.hull(black, [-13, 0, -18, 12, 26, 4], [-2, 0, -12, 25, 30, 3], [0, 0, -12, 26, 31, 3])
+    m.box(tone(0.28, 24), 0, 0.067, 3.08, 20, 0.26, 0.31)
+    m.rail(tone(0.23, 24), [-10, 1.12, 3.08], [10, 1.12, 3.08], 0.037, 12)
+    m.rail(tone(0.13, 24), [-10, 0.83, 3.08], [10, 0.83, 3.08], 0.014, 6)
+    for (const sign of sides) {
+      for (let j = 0; j < 9; j++) {
+        m.post(tone(0.18, 24), sign * (0.93 + j), 0.1, 3.08, 0.027, 1.02, 8)
+        const x = sign * (1.37 + 0.81 * j)
+        const k = sign * 13 + j * 4.25
+        m.place([x, 0.058 * Math.cos(k), 2.51 + 0.133 * Math.sin(k)], [0, 0.29 * Math.sin(k), 0], () => {
+          const robe = tone(0.071 + 0.041 * Math.sin(k), 24)
+          drape(
+            m,
+            robe,
+            [
+              [-0.13, 0.32, 0.21],
+              [0.61, 0.28, 0.187],
+              [1.19, 0.29, 0.185],
+              [1.39, 0.309, 0.156],
+              [1.462, 0.255, 0.126],
+              [1.5, 0.118, 0.119],
+            ],
+            0.048,
+            32,
+          )
+          drape(
+            m,
+            tone(0.118, 24),
+            [
+              [1.334, 0.342, 0.191],
+              [1.472, 0.258, 0.154],
+              [1.531, 0.127, 0.128],
+              [1.581, 0.166, 0.158],
+            ],
+            0.022,
+            28,
+          )
+          if (j % 3 === 1) {
+            drape(
+              m,
+              robe,
+              [
+                [1.36, 0.18, 0.22, -0.047],
+                [1.694, 0.122, 0.146, 0.02],
+                [1.84, 0.099, 0.12, 0.043],
+                [1.895, 0.049, 0.079, 0.055],
+                [1.96, 0.012, 0.01, 0.104],
+              ],
+              0.037,
+              26,
+            )
+          } else {
+            const skin = tone(0.51 + 0.21 * Math.cos(k), 24)
+            m.post(skin, 0, 1.48, 0.018, 0.078, 0.19, 14)
+            drape(
+              m,
+              skin,
+              [
+                [1.554, 0.057, 0.069, 0.085],
+                [1.64, 0.091, 0.112, 0.047],
+                [1.732, 0.102, 0.115, 0.046],
+                [1.789, 0.08, 0.094, 0.052],
+                [1.816, 0.049, 0.063, 0.055],
+                [1.823, 0.019, 0.03, 0.054],
+              ],
+              0.004,
+              18,
+            )
+            for (const s of sides) m.oval(skin, s * 0.092, 1.665, 0.021, 0.012, 0.03, 0.019, 9)
+          }
+        })
+      }
     }
-    m.join(black, [
-      [
-        [-16, 18.48, 11],
-        [-13, 18.48, -7],
-        [0, 18.48, -12.5],
-        [13, 18.48, -7],
-        [16, 18.48, 11],
-      ],
-      [
-        [-16.5, 19.17, 11],
-        [-13.94, 19.17, -7.49],
-        [0, 19.17, -13],
-        [13.94, 19.17, -7.49],
-        [16.5, 19.17, 11],
-      ],
-      [
-        [-11, 25, 17],
-        [-7, 25, 13],
-        [0, 25, 11],
-        [7, 25, 13],
-        [11, 25, 17],
-      ],
-    ])
-    for (const s of sides) {
-      m.rail(porcelain, [0, 19.18, -13], [s * 13.94, 19.18, -7.49], 0.046, 5)
-      for (let i = 0; i < 9; i++)
-        m.rail(steel, [s * i * 1.36, 19.21, -12.8 + i * 0.53], [s * i * 0.73, 25.04, 12.13], 0.081, 6)
-    }
-    // House insignia inset in the fascia
-    m.box(black, 0, 11.96, -7.56, 2.45, 3.91, 0.14)
-    for (const s of sides) {
-      m.rail(ivory, [s * 0.67, 13.34, -7.67], [s * 0.67, 12.44, -7.67], 0.06, 5)
-      m.rail(ivory, [s * 0.67, 12.45, -7.67], [0, 11.74, -7.67], 0.06, 5)
-    }
-    m.rail(ivory, [0, 13.35, -7.67], [0, 10.63, -7.67], 0.06, 5)
   })
 }
 
-function towers(m: Model) {
-  // A heavy scalloped crown. Compound tapers catch a sliver of light at
-  // the edge of each rib while the inner face stays in shadow.
-  for (let i = 0; i < 48; i++) {
-    const a = (i * tau) / 48,
-      [x, , z] = edge(a, 52, 0)
-    const [px, , pz] = edge(a + (0.5 * tau) / 48, 52, 0),
-      [qx, , qz] = edge(a - (0.5 * tau) / 48, 52, 0)
-    const w = Math.hypot(px - qx, pz - qz) * 1.065
-    const high =
-      50 + 5 * Math.cos(a * 4) + 2 * Math.cos(a * 8) + (i % 6 === 0 ? 11 : i % 3 === 0 ? 4 : 0)
-    m.place([x, 0, z], [0, Math.atan2(qz - pz, px - qx), 0], () => {
-      const curve = (y: number, width: number, dist: number, d: number): V[] =>
-        Array.from({ length: 24 }, (_, k) => {
-          const a = (k * tau) / 24
-          return [w * width * 0.5 * Math.sin(a), y, dist - d * Math.cos(a)]
+function facing(a: number, r: number) {
+  const [x, , z] = sub(edge(a + 0.001, r, 0), edge(a - 0.001, r, 0))
+  return Math.atan2(-z, x)
+}
+function strip(m: Model, c: Paint, r: number, y: number, s: number, h: number) {
+  for (let i = 0; i < segments; i++) {
+    const a = (i * tau) / segments,
+      b = ((i + 1) * tau) / segments
+    m.face(c, edge(a, r, y), edge(a, s, h), edge(b, s, h), edge(b, r, y))
+  }
+}
+
+function gates(m: Model) {
+  // The lower wall is flush with the sand. Only the lintels and galleries
+  // project into the playable space, well above the duellists.
+  strip(m, black, 0, -2, 0, 1.15)
+  strip(m, steel, 0, 1.15, 0.05, 1.28)
+  strip(m, alabaster, 0.05, 1.28, 1.46, 11.74)
+  strip(m, voidPaint, 1.46, 11.74, 1.46, 13.2)
+  strip(m, steel, 1.46, 13.2, -1.6, 13.77)
+  strip(m, black, -1.6, 13.77, -1.6, 15.6)
+  strip(m, ivory, -1.6, 15.6, -1.5, 15.87)
+  strip(m, black, -1.5, 15.87, 2, 16)
+  for (let i = 0; i < bays; i++) {
+    const t = i * turn
+    if (i % (bays / 4) === 0) {
+      m.place(edge(t, 0, 0), [0, t, 0], () => {
+        m.hull(black, [0, 0, 0.64, 26, 1.47], [12.8, 0, 0.68, 30, 1.55])
+        m.box(voidPaint, 0, 5.21, -0.155, 21, 10.44, 0.072)
+        for (let k = -12; k <= 12; k++)
+          m.box(tone(k % 6 ? 0.19 : 0.51), 0.824 * k, 5.17, -0.264, 0.157, 10.34, 0.109)
+        m.box(steel, 0, 11.8, -1.85, 32, 1.36, 4.62, 0.38)
+        for (const s of sides) {
+          m.box(ivory, s * 10.58, 5.17, -0.215, 0.19, 10.34, 0.19)
+          m.box(voidPaint, s * 11.53, 5.24, -0.135, 1.29, 10.54, 0.18)
+        }
+      })
+    } else {
+      m.place(edge(t, 0, 0), [0, facing(t, 0), 0], () => {
+        m.hull(tone(0.32), [1.24, 0, 0.1, 0.48, 0.44], [11.9, 0, 0.66, 0.92, 1.75])
+        m.box(black, 0, 11.46, -0.53, 3.98, 0.49, 1.58)
+        if (i % 3 === 0) pennant(m, 0, 13.78, -1.62, 3.2, 8.5)
+      })
+    }
+  }
+}
+
+// The crest is also used on the tribunal and the entry screen.
+function pennant(m: Model, x: number, y: number, z: number, w: number, h: number) {
+  const q = w / 10
+  m.face(black, [x - w / 2, y, z], [x + w / 2, y, z], [x + w / 2, y - h, z], [x - w / 2, y - h, z])
+  const b = y - h * 0.19
+  for (const s of sides) {
+    const l = x + s * 3.13 * q
+    m.rail(ivory, [l, b, z - 0.16], [l, b - 3.64 * q, z - 0.16], 0.235 * q, 4)
+    m.rail(ivory, [l, b - 3.64 * q, z - 0.16], [x, b - 6.8 * q, z - 0.16], 0.234 * q, 4)
+  }
+  m.rail(ivory, [x, b, z - 0.16], [x, b - 10.5 * q, z - 0.16], 0.224 * q, 4)
+}
+
+function stands(m: Model, { front, bank }: ReturnType<typeof audience>) {
+  let y = 16,
+    r = 2,
+    seed = 19
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  for (let deck = 0; deck < decks; deck++) {
+    const rise = 23 + deck * 3.2
+    for (let bay = 0; bay < bays; bay++) {
+      const a = bay * turn
+      const [dx, , dz] = sub(edge(a + turn, r + run / 2, 0), edge(a, r + run / 2, 0))
+      const seats = 4 * Math.round(Math.hypot(dx, dz) / (4 * 0.69))
+      // A seat address in the colour channels lets the shader animate
+      // every distant row without a matrix or draw call per spectator.
+      for (let j = 0; j < 4; j++) {
+        const start = m.positions.length / 3,
+          sector = deck * bays + bay
+        const left = a + (turn * j) / 4,
+          right = left + turn / 4
+        const v = edge(left, r, y),
+          w = edge(right, r, y),
+          u = edge(left, r + run, y + rise)
+        const upperRight = edge(right, r + run, y + rise)
+        bank(v, w, u, upperRight, seats / 4, j === 0)
+        const n = unit(cross(sub(u, v), sub(w, v)))
+        const col = (j * seats) / 4,
+          next = ((j + 1) * seats) / 4
+        m.vertex(v, n, [col, 0, sector, 23], 0, 0)
+        m.vertex(u, n, [col, rows, sector, 23], 0, 0)
+        m.vertex(upperRight, n, [next, rows, sector, 23], 0, 0)
+        m.vertex(w, n, [next, 0, sector, 23], 0, 0)
+        m.indices.push(start, start + 1, start + 2, start, start + 2, start + 3)
+      }
+      const t = a + (turn / seats) * 1.33
+      m.rail(porcelain, edge(t, r, y + 0.32), edge(t, r + run, y + rise + 0.32), 0.124, 4)
+      // Dark entry tunnels and a small canopy cut into alternate aisles.
+      if ((bay + deck) % 2 === 0) {
+        m.place(edge(t, r + run * 0.47, y + rise * 0.47), [0, facing(t, r + run * 0.47), 0], () => {
+          m.box(voidPaint, 0, 1.14, 1.13, 4.34, 3.43, 3)
+          m.box(steel, 0, 2.93, 0.77, 5.1, 0.46, 4.68)
+          m.box(stripLight, 0, 2.73, -1.462, 3.66, 0.23, 0.32)
+        })
+      }
+      // Fully model the front rank where heads and hands break the
+      // silhouette of the parapet, especially during a standing ovation.
+      for (let k = 3; k < seats; k++) {
+        const t = a + (turn * (k + 0.3 + random() * 0.3)) / seats
+        const [x, , z] = edge(t, r - 1.14, y)
+        if (random() < 0.025 || (z > 0 && Math.abs(x) < 38 && deck < 3)) continue
+        front.put(
+          x,
+          y - 0.19,
+          z,
+          Math.atan2(-x, -z) + 0.6 * random() - 0.3,
+          0.93 + 0.23 * random(),
+          0,
+          0,
+          random() * tau,
+          random(),
+          random(),
+          0.32 + random() ** 1.86 * 1.32,
+        )
+      }
+    }
+    r += run
+    y += rise
+    strip(m, voidPaint, r, y, r + 1.12, y + 4.32)
+    strip(m, porcelain, r + 1.12, y + 4.32, r - 3.6, y + 5.58)
+    strip(m, black, r - 3.6, y + 5.58, r - 3.6, y + 7.78)
+    strip(m, porcelain, r - 3.6, y + 7.78, r - 3.5, y + 8.07)
+    strip(m, black, r - 3.5, y + 8.07, r, y + 8.4)
+    for (let i = 0; i < bays * 2; i++) {
+      const t = (i * turn) / 2
+      const a = t + 0.003,
+        b = t + 0.014
+      m.face(
+        stripLight,
+        edge(a, r - 3.68, y + 6.88),
+        edge(b, r - 3.68, y + 6.88),
+        edge(b, r - 3.68, y + 7.23),
+        edge(a, r - 3.68, y + 7.23),
+      )
+      m.rail(tone(0.44), edge(t, r - 0.04, y), edge(t, r - 1.32, y + 5.3), 0.67, 5, 1.24)
+    }
+    y += 8.4
+  }
+  return { r, y }
+}
+
+// The crown is a series of massive fluted bays. Slits, aerials and the
+// little standards on the parapet keep a human unit of scale at the rim.
+function crown(m: Model, r: number, y: number) {
+  strip(m, voidPaint, r, y, r + 1, y + 8)
+  strip(m, porcelain, r + 1, y + 8, r + 9, y + 19)
+  strip(m, steel, r + 9, y + 19, r + 9, y + 20.24)
+  strip(m, black, r + 9, y + 20.24, r + 14, y + 21)
+  strip(m, black, r + 22, y, r + 24, y + 30)
+  for (let i = 0; i < bays; i++) {
+    const a = i * turn
+    const [dx, , dz] = sub(edge(a + turn * 0.5, r + 35, 0), edge(a - turn * 0.5, r + 35, 0))
+    const w = Math.hypot(dx, dz)
+    const major = i % 12 === 0
+    const h =
+      41 +
+      8 * Math.cos(8 * a) +
+      6 * Math.cos(4 * a) +
+      (major ? 90 : i % 6 === 0 ? 46 : i % 3 === 0 ? 21 : 0)
+    m.place(edge(a, r + 35, y), [0, facing(a, r + 35), 0], () => {
+      const section = (height: number, scale: number, back: number, depth: number): V[] =>
+        Array.from({ length: 16 }, (_, i) => {
+          const t = (tau * i) / 16
+          return [w * scale * 0.5 * Math.sin(t), height, back - depth * Math.cos(t)]
         })
       m.join(
-        i % 3 === 0 ? porcelain : alabaster,
+        major ? porcelain : alabaster,
         [
-          curve(24, 1.27, 3, 11),
-          curve(41, 1.14, 1, 12),
-          curve(high - 4, 1.04, 2, 12),
-          curve(high - 1, 1, 3, 12),
-          curve(high, 0.91, 3, 11),
-          curve(high + 0.31, 0.71, 3, 8),
+          section(-12, 1.34, 3, 31),
+          section(h * 0.5, 1.16, 2, 25),
+          section(h - 7, 1.016, 7, 22),
+          section(h - 1, 0.94, 11, 19),
+          section(h, 0.8, 14, 16),
         ],
         true,
       )
-      m.hull(
-        black,
-        [32, 0, -11, w * 0.54, 4, 1],
-        [high - 6, 0, -8.8, w * 0.4, 4, 1],
-        [high - 1.8, 0, -7.5, w * 0.29, 4, 1],
-      )
-      for (const s of sides)
-        for (let j = 0; j < 3; j++) {
-          const x = s * w * (0.068 + j * 0.05)
-          m.rail(steel, [x, 37, -13.05], [0.59 * x, high - 3, -10.04], 0.088, 6, 0.04)
+      m.hull(black, [12, 0, -24, 0.59 * w, 10, 3], [h - 5, 0, -11, 0.36 * w, 13, 2])
+      for (const s of sides) {
+        m.rail(steel, [s * w * 0.14, 13, -30], [s * w * 0.092, h - 6, -18], 0.66, 5, 0.36)
+        if (major) {
+          m.rail(black, [s * w * 0.22, h - 7, 7], [s * w * 0.22, h + 36, 12], 0.64, 5, 0.23)
+          m.hull(
+            alabaster,
+            [6, s * w * 0.47, -14, w * 0.31, 51, 4],
+            [0.72 * h, s * w * 0.42, -7, w * 0.2, 34, 3],
+            [h - 12, s * w * 0.31, 2, w * 0.15, 21, 2],
+          )
         }
+      }
+      if (major || i % 6 === 0) {
+        m.hull(
+          black,
+          [5, 0, -23, 14, 17, 2],
+          [34, 0, -32, 21, 51, 3],
+          [41, 0, -39, 28, 56, 4],
+          [45, 0, -35, 27, 55, 4],
+        )
+        m.box(stripLight, 0, 41, -67.2, 17, 0.71, 0.87)
+        pennant(m, 0, 39, -66.47, major ? 16 : 11, major ? 76 : 51)
+      }
+    })
+    m.place(edge(a, r + 8, y + 19), [0, facing(a, r + 8), 0], () => {
+      m.post(black, 0, -2, 0, 0.53, 26, 6, 0.28)
+      m.rail(black, [-2.8, 23, 0], [2.8, 23, 0], 0.13, 4)
+      pennant(m, 0, 23, -0.23, 5.24, 16.5)
     })
   }
 }
 
-function bystander() {
-  const m = new Model()
-  // Only the upper torso is above the step in front of it.
-  m.post(tone(0.28), 0, 0, 0, 0.17, 0.72, 5, 0.237)
-  m.post(tone(0.41), 0, 0.72, 0, 0.237, 0.106, 5, 0.104)
-  m.post(tone(0.82), 0, 0.806, 0, 0.101, 0.243, 5, 0.11)
-  for (const s of sides)
-    m.face(
-      tone(0.44, s > 0 ? 21 : 22),
-      [s * 0.13, 0.74, 0],
-      [s * 0.263, 0.63, 0.01],
-      [s * 0.396, 0.17, 0.05],
-      [s * 0.302, 0.16, 0.07],
-    )
-  return m
-}
-
-export function terraces(scene: Scene, material: ShaderMaterial) {
-  const m = new Model()
-  m.box(tone(1, 19), 0, 0, 0, 1200, 1200, 1200)
-  m.face(tone(1, 18), [-46, 0, -54], [-46, 0, 54], [46, 0, 54], [46, 0, -54])
-  stands(m)
-  towers(m)
-  dais(m)
-  m.mesh(scene, material, 'the Crucible').freezeWorldMatrix()
-  const people = new Batch(scene, material, 'galleries', bystander(), 19500)
-  let seed = 19
-  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
-  for (let tier = 0; tier < 3; tier++)
-    for (let row = 0; row < 12; row++) {
-      const r = 2.14 + tier * 10.8 + row * 0.826
-      const y = 5.52 + tier * 7.6 + row * 0.518
-      const count = Math.round(((pit.x + pit.z + 2 * r) * 3.5) / 0.743)
-      for (let k = 0; k < count; k++) {
-        const a = ((k + random() * 0.24 + (row % 2) * 0.5) * tau) / count
-        if (Math.abs(Math.sin(a * 10)) < 0.062 || random() < 0.023) continue
-        const [x, , z] = edge(a, r, y)
-        if (tier === 0 && Math.abs(x) < 12 && z > 0) continue
-        people.put(
-          x,
-          y + 0.046 * random(),
-          z,
-          Math.atan2(-x, -z) + 0.6 * random() - 0.3,
-          0.92 + random() * 0.29,
+function dais(m: Model, front: Batch) {
+  // An enormous recessed tribunal above the north gate. The canopy floats
+  // out beyond the gallery like the prow of a ship. Its lip and the rails
+  // below frame the much smaller spectators looking down at the fighters.
+  m.place([0, 0, pit.z], [0, 0, 0], () => {
+    m.hull(black, [12, 0, 1, 39, 7, 2], [51, 0, 19, 64, 80, 7], [63, 0, 12, 104, 104, 12])
+    m.hull(tone(0.24), [53, 0, 16, 69, 98, 6], [59, 0, 12, 118, 116, 11], [66, 0, 10, 124, 119, 10])
+    m.box(black, 0, 66.8, 11, 125, 2.3, 123, 11)
+    m.box(stripLight, 0, 68.13, 11, 125.3, 0.46, 123.34, 11)
+    m.box(black, 0, 69.54, 11, 125, 2.37, 123, 11)
+    m.box(voidPaint, 0, 84, 34, 130, 30, 121, 7)
+    for (const s of sides) {
+      m.hull(
+        porcelain,
+        [34, s * 31, 25, 17, 67, 5],
+        [72, s * 54, 23, 27, 111, 7],
+        [95, s * 64, 11, 28, 97, 5],
+        [106, s * 75, 27, 19, 86, 5],
+      )
+      // Buttresses flare from the side of the gate to the projecting seats.
+      for (let j = 0; j < 7; j++) {
+        const offset = j * 1.94
+        m.rail(
+          tone(0.37),
+          [s * (12 + offset), 14, -1],
+          [s * (29 + 1.33 * offset), 60, -43],
+          0.63,
+          6,
+          1.06,
+        )
+        m.rail(tone(0.39), [0, 92, -81 + 4 * j], [s * (80 - 4 * j), 92, -46 + 3 * j], 0.78, 6, 0.55)
+      }
+      m.box(stripLight, s * 28, 87, -27, 41, 0.47, 1)
+      for (let j = 0; j < 15; j++) m.box(tone(0.3), s * (3 + 2.9 * j), 87.3, -27.56, 1.4, 8.4, 1.5)
+      m.hull(black, [18, s * 37, 17, 9, 19, 4], [93, s * 79, 14, 22, 73, 5], [154, s * 89, 81, 8, 36, 2])
+      m.hull(tone(0.32), [30, s * 33, 22, 5, 40], [92, s * 77, 4, 6, 61], [154, s * 89, 72, 3, 21])
+      for (let i = 0; i < 11; i++) {
+        const x = s * (18 + i * 2.79)
+        m.rail(black, [x, 71, -43], [x * 1.13, 94, -39], 0.56, 6, 0.35)
+      }
+      m.rail(steel, [0, 71.82, -49.5], [s * 49, 71.82, -49.5], 0.093, 6)
+      for (let j = 0; j < 32; j++) m.post(black, s * (1.5 * j + 0.4), 70.69, -49.51, 0.076, 1.13, 4)
+      m.box(tone(0.09), s * 81, 96, -23, 21, 3, 9, 1.6)
+      pennant(m, s * 81, 96, -28, 17, 67)
+    }
+    const shell = (y: number, width: number, tip: number, wing: number, back: number): V[] => [
+      [-width, y, back],
+      [-width * 0.93, y, wing],
+      [0, y, tip],
+      [width * 0.93, y, wing],
+      [width, y, back],
+    ]
+    m.join(black, [
+      shell(92, 87, -83, -48, 67),
+      shell(95, 89, -84, -49, 67),
+      shell(103, 78, -51, -26, 74),
+      shell(138, 48, 44, 66, 88),
+    ])
+    for (const s of sides) {
+      m.rail(alabaster, [0, 95, -84], [s * 82.77, 95, -49], 0.47, 5)
+      for (let j = 1; j <= 7; j++) {
+        const k = j / 8
+        const rib = tone(0.227)
+        m.rail(rib, [s * k * 82.77, 95, -84 + k * 35], [s * k * 72.54, 104, -51 + k * 25], 1.07, 6)
+        m.rail(rib, [s * k * 72.54, 104, -51 + k * 25], [s * k * 44.64, 138, 44 + k * 22], 1.07, 6)
+      }
+    }
+    pennant(m, 0, 70.73, -51.52, 16.5, 37)
+    for (let j = 0; j < 8; j++) {
+      m.box(black, 0, 70.5 + j * 0.48, -46.25 + j * 1.05, 95, 0.91, 1.32)
+      for (let i = -54; i <= 54; i++) {
+        if (j % 2 === 0 && i % 7 === 0) continue
+        front.put(
+          i * 0.86,
+          70.94 + j * 0.48,
+          pit.z - 46.25 + j * 1.05,
+          Math.PI,
+          1.16,
           0,
           0,
-          random() * 6.28,
-          random(),
-          random(),
-          0.23 + random() ** 1.8 * 1.54,
+          i * 3.84 + j,
+          0.45,
+          0.81,
+          1.12 + 0.77 * Math.cos(i * 3.66 + j),
         )
       }
     }
-  for (let i = -8; i <= 8; i++)
-    people.put(i * 1.02, 14.14, pit.z - 4.94, Math.PI, 1.57, 0, 0, i * 3, 0.9, 0.8, 1.3)
-  people.flush()
+  })
+}
+
+export function terraces(scene: Scene, material: ShaderMaterial) {
+  const grounds = new Model()
+  grounds.box(tone(1, 19), 0, 0, 0, 2560, 2560, 2560)
+  const x = pit.x + 3,
+    z = pit.z + 3
+  grounds.face(tone(1, 18), [-x, 0, -z], [-x, 0, z], [x, 0, z], [x, 0, -z])
+  grounds.mesh(scene, material, 'the parade ground').freezeWorldMatrix()
+  const m = new Model()
+  const crowd = audience(scene, material)
+  gates(m)
+  const { r, y } = stands(m, crowd)
+  crown(m, r, y)
+  loge(m)
+  dais(m, crowd.front)
+  crowd.front.flush()
+  const stadium = m.mesh(scene, material, 'the Crucible')
+  stadium.freezeWorldMatrix()
+  castFixedShadow(scene, material, stadium, new Vector3(0, 140, 0), blackSun, 1540)
+  return crowd.refresh
 }

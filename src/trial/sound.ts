@@ -1,8 +1,8 @@
 import type { Recordings } from '../recordings.ts'
-import type { Trial } from './duel.ts'
+import { pit, type Trial } from './duel.ts'
 
 // Arrakis goes silent during the crossing. Keep this mix on the same volume,
-// limiter and pause controls, with its own short slap off the far terraces.
+// limiter and pause controls. The distant walls return a soft, late echo.
 export class TerraceSound {
   private out: GainNode
   private pit: GainNode
@@ -22,12 +22,12 @@ export class TerraceSound {
     this.out.connect(master)
     this.pit = ctx.createGain()
     this.pit.connect(this.out)
-    const delay = ctx.createDelay(),
+    const delay = ctx.createDelay(2),
       echo = ctx.createGain(),
       wall = ctx.createBiquadFilter()
-    delay.delayTime.value = 0.194
-    wall.frequency.value = 2100
-    echo.gain.value = 0.196
+    delay.delayTime.value = (2 * pit.x) / 343
+    wall.frequency.value = 1350
+    echo.gain.value = 0.102
     this.pit.connect(delay).connect(wall).connect(echo).connect(this.out)
     this.crowd = clips.loop(ctx, 'terraces', this.out)
   }
@@ -77,7 +77,12 @@ export class TerraceSound {
     const dir = Math.sin(Math.atan2(dx, dz) - m.yaw) * 0.78
     const near = 1 / (1 + 0.33 * Math.hypot(dx, dz))
     const fight = m.stage === 'fight'
-    this.crowd.set(fight ? (m.dropped ? 0.33 : 0.22) : 0.26, 0.88, m.stage === 'dead' ? 420 : 3700)
+    const gallery = m.stage === 'entry'
+    this.crowd.set(
+      gallery ? 0.39 : fight ? (m.dropped ? 0.33 : 0.22) : 0.26,
+      0.88,
+      gallery ? 7400 : m.stage === 'dead' ? 420 : 3000,
+    )
     const step = Math.floor(m.phase / Math.PI),
       other = Math.floor(f.stride / Math.PI)
     if (audible && foot && fight) {

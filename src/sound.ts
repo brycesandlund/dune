@@ -1,3 +1,5 @@
+import { Soundtrack } from './music/player.ts'
+import type { Situation } from './music/director.ts'
 import { TerraceSound } from './trial/sound.ts'
 import type { Trial } from './trial/duel.ts'
 import { fieldSound } from './campaign/acoustics.ts'
@@ -64,8 +66,37 @@ export class Soundscape {
   private recordings = new Recordings()
   private ctx?: AudioContext
   private master!: GainNode
+  private effects!: GainNode
   private bus!: GainNode
   private terraces?: TerraceSound
+  private soundtrack?: Soundtrack
+  private musicLevel = 0
+  private farewellUntil = 0
+
+  musicVolume(v: number) {
+    if (!v) this.pauseScore()
+    this.musicLevel = v
+    if (this.soundtrack) this.soundtrack.volume = v
+  }
+  get track() {
+    return this.musicLevel ? (this.soundtrack?.label ?? '') : 'Music off'
+  }
+  score(state: Situation, duck = false) {
+    this.farewellUntil = 0
+    if (this.playing && this.volume) this.soundtrack?.update(state, duck)
+  }
+  // A downed traveller can wait half an hour. Let the final phrase
+  // fade once, with gameplay effects silent throughout the revival menu.
+  farewell(downed: boolean) {
+    if (!this.farewellUntil) return
+    const remaining = this.farewellUntil - this.ctx!.currentTime
+    if (!downed || remaining <= 0) return this.pauseScore()
+    this.soundtrack?.update({ scene: 'loss' }, false, smooth(clamp(remaining / 5)))
+  }
+  pauseScore() {
+    this.soundtrack?.pause(!!this.farewellUntil)
+    this.farewellUntil = 0
+  }
 
   trial(m?: Trial) {
     const ctx = this.ctx
@@ -73,7 +104,7 @@ export class Soundscape {
     if (m) {
       if (!this.terraces) {
         this.bus.gain.setTargetAtTime(0, ctx.currentTime, 0.07)
-        this.terraces = new TerraceSound(ctx, this.master, this.buffer, this.recordings)
+        this.terraces = new TerraceSound(ctx, this.effects, this.buffer, this.recordings)
       }
       this.terraces.update(m, this.stepLevel, this.playing && this.volume > 0)
     } else if (this.terraces) {
@@ -113,23 +144,36 @@ export class Soundscape {
     if (!this.ctx) this.build()
     void this.ctx!.resume()
     this.playing = true
+    if (this.volume) this.soundtrack?.resume()
     this.level(this.volume)
   }
-  pause() {
+  pause(downed = false) {
     if (!this.ctx) return
     this.playing = false
+    if (downed && this.musicLevel && this.volume) this.farewellUntil = this.ctx.currentTime + 18
+    else this.pauseScore()
     this.level(this.volume)
+    this.farewell(downed)
   }
   level(v: number) {
     this.volume = v
-    if (this.ctx) this.master.gain.setTargetAtTime(this.playing ? v : 0, this.ctx.currentTime, 0.13)
+    if ((!this.playing && !this.farewellUntil) || !v) this.pauseScore()
+    if (!this.ctx) return
+    this.effects.gain.setTargetAtTime(this.playing ? 1 : 0, this.ctx.currentTime, 0.13)
+    this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.13)
   }
   private build() {
     const ctx = (this.ctx = new AudioContext())
     this.bus = ctx.createGain()
     this.master = ctx.createGain()
     this.master.gain.value = 0
-    this.bus.connect(this.master)
+    this.effects = ctx.createGain()
+    this.effects.gain.value = 0
+    this.bus.connect(this.effects).connect(this.master)
+    if (typeof Audio !== 'undefined' && typeof ctx.createMediaElementSource === 'function') {
+      this.soundtrack = new Soundtrack(ctx, this.master)
+      this.soundtrack.volume = this.musicLevel
+    }
     const limiter = ctx.createDynamicsCompressor()
     limiter.threshold.value = -13
     limiter.ratio.value = 6
@@ -452,7 +496,8 @@ export class Soundscape {
       }
     // Two nearby breaches share the headroom. A distant sign contributes
     // little, so it cannot cut a loud foreground pass in half.
-    this.wormMix.gain.setTargetAtTime(1 / Math.sqrt(1 + 1.6 * Math.max(0, power - 1)), t, 0.045)
+    const room = 1 - 0.33 * (this.soundtrack?.atStrike ?? 0)
+    this.wormMix.gain.setTargetAtTime(room / Math.sqrt(1 + 1.6 * Math.max(0, power - 1)), t, 0.045)
     this.stepBus.gain.setTargetAtTime(steps, t, active ? 0.06 : 0.25)
     this.windBus.gain.setTargetAtTime(wind, t, active ? 0.16 : 0.55)
   }
@@ -1457,7 +1502,10 @@ export class Soundscape {
     const beat = time % 0.65
     const thud =
       Math.exp(-(((beat - 0.08) / 0.04) ** 2)) + 0.59 * Math.exp(-(((beat - 0.235) / 0.046) ** 2))
-    this.pulse.gain.setTargetAtTime(0.124 * critical * thud, time, 0.018)
+    // Let the heartbeat in the recordings take over. Keep the original
+    // warning when music is off, missing, still fading in or interrupted.
+    const heartbeat = clamp((this.soundtrack?.heartbeat ?? 0) * 2)
+    this.pulse.gain.setTargetAtTime(0.124 * critical * thud * (1 - heartbeat), time, 0.018)
     // A long, rolling resonance in deep open sand. The sound falls away
     // on the rock shelf or when the listener rises off the ground.
     const deep = player.free || player.mounted ? 0 : player.ground.conditions(player.x, player.z).worm

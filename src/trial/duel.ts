@@ -5,7 +5,9 @@ import { contact } from '../melee.ts'
 import { yawDelta } from '../people/patrol.ts'
 import type { Action } from '../online/protocol.ts'
 
-export const pit = { x: 36, z: 45 }
+// Half-extents in metres. The duellists start at sword-fighting distances
+// in the central circle, but the full parade ground is traversable.
+export const pit = { x: 210, z: 280 }
 export const interlude = 2.95
 export type Spot = { x: number; z: number; yaw: number }
 type Cue =

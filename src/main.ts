@@ -75,6 +75,7 @@ const pref = [
   ),
   ...hudFields,
   dimFlash,
+  slider('music'),
 ]
 let timer: number
 function message(text: string, ms = 3100) {
@@ -316,6 +317,11 @@ async function main() {
         !event.deltaY
       )
         return
+      if (ring) {
+        event.preventDefault()
+        ring.scroll(event.deltaY, event.deltaMode)
+        return
+      }
       if (tools.scroll(event.deltaY, event.deltaMode)) {
         event.preventDefault()
         return
@@ -662,6 +668,11 @@ async function main() {
   }
   addEventListener('resize', resize)
   const defaults = pref.map((field) => field.value)
+  function showTrack() {
+    const label = el('musicTitle')
+    label.textContent = label.title = audio.track
+    label.hidden = !label.textContent
+  }
   function refresh() {
     refreshHudSettings()
     for (const input of pref) {
@@ -673,6 +684,8 @@ async function main() {
     if (volume) unmuted = volume
     audio.level(volume / 100)
     audio.stepLevel = range('steps') / 100
+    audio.musicVolume(range('music') / 100)
+    showTrack()
     el('audio').classList.toggle('alternate', !volume)
     el('audio').ariaLabel = el('audio').title = volume ? 'Mute sound' : 'Enable sound'
     stats.hidden = !diagnostics && !slider('perf').checked
@@ -921,7 +934,8 @@ async function main() {
     dragging = false
     touching = false
     message('')
-    audio.pause()
+    audio.pause(dead() && !document.hidden)
+    showTrack()
   }
   function lock() {
     if (!canvas.requestPointerLock) return
@@ -1016,7 +1030,10 @@ async function main() {
   }
   addEventListener('pagehide', pause)
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) pause()
+    if (document.hidden) {
+      pause()
+      audio.pauseScore()
+    }
   })
   window.onblur = () => {
     pause()
@@ -1025,7 +1042,7 @@ async function main() {
   const look = (dx: number, dy: number) => {
     if (account?.latest.self.trial?.stage === 'entry') return
     if (!worm.caught && !ritual.active && !journal.visible() && !room?.typing())
-      player.look(dx, dy, (range('look') * 0.000022) / zoom())
+      player.look(dx, dy, (range('look') * 0.000022) / (ring?.zoom ?? zoom()))
   }
   canvas.oncontextmenu = (e) => {
     if (playing) e.preventDefault()
@@ -1164,6 +1181,7 @@ async function main() {
       if (e.code === 'KeyE') account.act({ kind: 'signal' })
       else if (e.code === 'Space') account.act({ kind: 'jump' })
       else if (e.code === 'KeyH') account.act({ kind: 'shield' })
+      else if (e.code === 'KeyQ') ring?.toggleGlasses()
       else keys.add(e.code)
       return
     }
@@ -1557,7 +1575,8 @@ async function main() {
     focusPitch = 0
   let ring: ReturnType<typeof arena> | undefined
   function tick(dt: number) {
-    if (!account && journal.visible()) return
+    if (!playing) audio.farewell(dead())
+    if (!account && journal.visible()) return audio.pauseScore()
     if (ritual.active) offering(playing || account ? dt : 0)
     const wind = range('wind') * 0.01
     if (account?.practice)
@@ -1577,10 +1596,14 @@ async function main() {
         ring = arena(engine, account.act)
       }
       room?.update(playing, pause)
-      if (playing && match.stage !== 'entry') player.arrowLook(dt, keys)
+      if (playing && match.stage !== 'entry') player.arrowLook(dt, keys, ring.zoom)
       if (playing) account.input(buttons(keys), player.yaw, player.pitch, performance.now(), false, true)
       ring.draw(match, dt, player.yaw, player.pitch, range('motion') / 100)
       audio.trial(match)
+      if (playing)
+        audio.score({
+          scene: match.stage === 'dead' ? 'loss' : match.round === 2 ? 'finalist' : 'arena',
+        })
       return
     }
     if (ring && account) {
@@ -1596,8 +1619,10 @@ async function main() {
       if (journey.war) dispatch(player, journey, life.time, account, playing && !dead(), !!riding.active)
     }
     sky = heavens(life.time, life.calendar)
-    if (relay.frame(world, player, playing || account ? dt : 0, life.time, clock, windTime, wind, sky))
+    if (relay.frame(world, player, playing || account ? dt : 0, life.time, clock, windTime, wind, sky)) {
+      if (playing) audio.score({ scene: 'atomic', lead: relay.untilImpact })
       return
+    }
     const status = world.advance(returning ? 0 : player.x, returning ? 0 : player.z, sky)
     if (returning && status === 'ready') {
       player = new Player(terrain, collide)
@@ -1832,7 +1857,30 @@ async function main() {
       rider && views.get(rider),
     )
     const eye = camera.position
-    audio.settlement(world.company.people.values(), camera, shelter(eye.x, eye.y, eye.z), sky.night)
+    const indoor = shelter(eye.x, eye.y, eye.z)
+    if (playing)
+      audio.score(
+        {
+          player,
+          time: life.time,
+          rate: account?.practice ? Number(gameSpeed.value) : rate,
+          water: life.water,
+          night: sky.night,
+          indoor,
+          spice: terrain.conditions(player.x, player.z).spice,
+          // The stationary southern storm belt has no arrival deadline.
+          front: weather.height > 900 ? undefined : weather.front,
+          rumble: local.rumble,
+          riding: !!hooks,
+          flight,
+          battle,
+          war: journey.war,
+          charges: worm.state.charges,
+          ritual,
+        },
+        journal.visible() || room?.typing(),
+      )
+    audio.settlement(world.company.people.values(), camera, indoor, sky.night)
     audio.campaign(journey, camera, life.time, player, hooks?.heave ?? 0)
     audio.wings(flight, camera)
     audio.engines(world.works.sounds, camera)
