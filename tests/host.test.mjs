@@ -416,3 +416,19 @@ test('fatal arena result sends the Trial expiry event, then removes only that li
   assert.equal((await h.visit(cookie)).data.worlds.length, 0)
   assert.equal(h.room(63), undefined)
 })
+
+test('music access follows the joined device and expires at disconnect', async (t) => {
+  const h = await host(t)
+  const a = await h.visit()
+  const b = await h.visit()
+  const allowed = (user) => h.game.connected({ headers: { cookie: user.cookie } })
+  assert.equal(allowed(a), false)
+  const { ws } = await h.enter(a.cookie, 19)
+  assert.equal(allowed(a), true)
+  assert.equal(allowed(b), false)
+  const closed = once(ws, 'close')
+  ws.close()
+  await closed
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(allowed(a), false)
+})

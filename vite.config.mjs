@@ -5,7 +5,7 @@ import { localMusic } from './server/music.mjs'
 
 function mount(server) {
   const host = multiplayer(server.httpServer)
-  server.middlewares.use(localMusic())
+  server.middlewares.use(localMusic(undefined, host.connected))
   server.middlewares.use(host.accounts)
   server.middlewares.use(narration())
 }

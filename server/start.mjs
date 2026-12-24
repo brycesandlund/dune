@@ -10,7 +10,6 @@ const base = fileURLToPath(new URL('../dist/', import.meta.url))
 const host = process.env.HOST || '127.0.0.1'
 const port = Number(process.env.PORT || 5173)
 const voice = narration()
-const music = localMusic()
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -61,10 +60,11 @@ const server = createServer((req, res) => {
   music(req, res, () => game.accounts(req, res, () => voice(req, res, () => serve(req, res))))
 })
 const game = multiplayer(server)
+const music = localMusic(undefined, game.connected)
 server.on('upgrade', (req, socket) => {
   if (req.url !== '/api/world') socket.destroy()
 })
-server.listen(port, host, () => console.log('Sirocco listening on http://' + host + ':' + port))
+server.listen(port, host, () => console.log('Dune World listening on http://' + host + ':' + port))
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.once(signal, () => {
     game.close()

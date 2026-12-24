@@ -374,7 +374,7 @@ test('exploration leaves intentional silence, danger interrupts it and pausing k
   at(4, 'desert')
   first.media.currentTime = first.cue.end - first.offset
   at(100, 'desert')
-  assert.equal(music.label, '4 local tracks')
+  assert.equal(music.label, '4 tracks')
   assert.equal(at(109, 'desert').cue, undefined)
   assert.ok(at(128, 'desert').cue)
   assert.notEqual(music.label, title)
@@ -421,7 +421,7 @@ test('an interrupted fade keeps the louder deck, and missing or broken tracks ca
   at(8, 'arena')
   assert.equal(music.current.cue, undefined)
   assert.equal(music.previous.cue, undefined)
-  assert.equal(music.label, '3 local tracks')
+  assert.equal(music.label, '3 tracks')
   assert.equal(at(9, 'combat').cue.id, 221)
 })
 

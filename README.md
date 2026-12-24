@@ -1,4 +1,4 @@
-# Sirocco • The Great Erg
+# Dune World • The Great Erg
 
 A first-person desert survival game for 1–16 players per seed. Play alone or meet friends on the same server. A new world starts about six real minutes before sunset. A day takes an hour of world time, split evenly between daylight and night. Water is the sole survival resource.
 
@@ -62,11 +62,11 @@ Settings shows the internal render dimensions directly under the resolution labe
 
 Enable the performance overlay to read the actual internal size and frame timing. The idle menu limits frames to save power when the overlay is off. The menu shows your coordinates. Gameplay keeps them off the HUD.
 
-### Local soundtrack
+### Shared soundtrack
 
 **Settings → Music** starts at 60%. The line under the slider shows the current recording. Use **M** to mute everything or set Music to zero to keep only game sounds. Esc pauses the score while the shared world keeps running. A downed traveller hears a single 18-second closing passage.
 
-On the machine running the server, keep the three MP3 albums in `~/Downloads/Hans Zimmer`, `~/Downloads/Hans Zimmer 2` and `~/Downloads/Hans Zimmer 3`. Use the original track numbers and filenames such as `01 - Title.mp3`, directly inside each folder or one album subfolder down. Set `ERG_MUSIC_ROOT` to their parent folder if you move them, or to `off` to disable discovery. Reload after changing the library. Both the development and production servers serve this music only to the local browser at [localhost](http://localhost:5173/) or a loopback address. The build and shared worlds contain no album audio. Guests on other machines still hear the game effects.
+On the machine running the server, keep the three MP3 albums in `~/Downloads/Hans Zimmer`, `~/Downloads/Hans Zimmer 2` and `~/Downloads/Hans Zimmer 3`. Use the original track numbers and filenames such as `01 - Title.mp3`, directly inside each folder or one album subfolder down. Set `ERG_MUSIC_ROOT` to their parent folder if you move them, or to `off` to disable discovery. Reload after changing the library. Players who join a world stream the host’s tracks through the game server. Playback follows each traveller’s situation and volume setting. Localhost can also play music in solo test scenes. Keep this server on a trusted network. Anyone who joins can receive the recordings.
 
 Day and night have different desert rotations with quiet stretches between passages. Combat, flight, worm rides and local campaign events interrupt them. The recordings supply a pulse below 15% water, with a second warning at 5.5%. The mix keeps the existing heartbeat when the recordings are absent or another event takes priority. The [cue sheet](src/music/cues.ts) uses seconds in the original MP3s. A cue with an accent starts partway through the passage to meet a predicted impact. This follows the simulation speed without changing the game clock.
 

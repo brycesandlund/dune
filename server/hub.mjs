@@ -101,6 +101,15 @@ export function multiplayer(
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096, perMessageDeflate: false })
   const worlds = new Map()
   const sessions = new WeakMap()
+  const devices = new WeakMap()
+  function connected(req) {
+    const token = cookie(req)
+    if (!token || closed) return false
+    for (const ws of sockets.clients) {
+      if (ws.joined && ws.readyState === WebSocket.OPEN && devices.get(ws) === token) return true
+    }
+    return false
+  }
   let closed = false
   const tickMs = STEP_SECONDS * 1000
   function save(host, now, unload = false) {
@@ -297,9 +306,10 @@ export function multiplayer(
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return
     }
-    sockets.handleUpgrade(req, socket, head, (ws) =>
-      connect(ws, owner, ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)),
-    )
+    sockets.handleUpgrade(req, socket, head, (ws) => {
+      devices.set(ws, cookie(req))
+      connect(ws, owner, ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress))
+    })
   }
   server.on('upgrade', upgrade)
   const loop = automatic ? setInterval(() => tick(), tickMs / 2).unref() : undefined
@@ -333,5 +343,5 @@ export function multiplayer(
     }
   }
   server.once('close', close)
-  return { accounts: accounts(store, worlds), close, worlds, tick }
+  return { accounts: accounts(store, worlds), connected, close, worlds, tick }
 }

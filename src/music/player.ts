@@ -175,7 +175,7 @@ export class Soundtrack {
     if (!this.ready) return ''
     if (this.current.blocked) return 'Resume to enable music'
     if (cue) return this.library.get(cue.id) ?? ''
-    return this.library.size ? this.library.size + ' local tracks' : 'No local albums'
+    return this.library.size ? this.library.size + ' tracks' : 'No soundtrack available'
   }
   get heartbeat() {
     return (this.call?.scene === 'thirst' || this.call?.scene === 'critical') && !this.stopped

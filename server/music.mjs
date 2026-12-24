@@ -3,14 +3,15 @@ import { frameIndex } from './frames.mjs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-// The score is a private player library on the host, never a public asset.
-// A LAN guest, unrelated web origin or arbitrary path cannot retrieve it.
-function local(req) {
+// Keep host-only practice available without a session. Other browsers
+// must have a live, joined game socket on the same device.
+function allowed(req, connected) {
   const { host, origin } = req.headers
   const site = req.headers['sec-fetch-site']
   return (
-    ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) &&
-    /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host ?? '') &&
+    ((['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) &&
+      /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host ?? '')) ||
+      connected(req)) &&
     (!origin || origin === 'http://' + host || origin === 'https://' + host) &&
     (!site || site === 'same-origin')
   )
@@ -54,7 +55,10 @@ function bytes(header, size) {
   if (start <= end) return [start, end]
 }
 
-export function localMusic(root = process.env.ERG_MUSIC_ROOT ?? join(homedir(), 'Downloads')) {
+export function localMusic(
+  root = process.env.ERG_MUSIC_ROOT ?? join(homedir(), 'Downloads'),
+  connected = () => false,
+) {
   let library
   return async function music(req, res, next) {
     if (req.url !== '/api/music' && !req.url?.startsWith('/api/music/')) return next()
@@ -66,15 +70,22 @@ export function localMusic(root = process.env.ERG_MUSIC_ROOT ?? join(homedir(), 
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
     if (req.method !== 'GET' && req.method !== 'HEAD') return fail(405)
     const list = req.url === '/api/music'
-    if (!local(req)) {
+    if (!allowed(req, connected)) {
       if (!list) return fail(404)
       res.setHeader('Content-Type', 'application/json')
       return res.end('{}')
     }
     let file
     try {
+      if (list || !library) {
+        const nextLibrary = await catalog(root)
+        for (const [key, entry] of nextLibrary) {
+          const prior = library?.get(key)
+          if (prior?.path === entry.path) entry.index = prior.index
+        }
+        library = nextLibrary
+      }
       if (list) {
-        library = await catalog(root)
         res.setHeader('Content-Type', 'application/json')
         return res.end(
           JSON.stringify(Object.fromEntries(Array.from(library, ([id, f]) => [id, f.title]))),
@@ -84,13 +95,17 @@ export function localMusic(root = process.env.ERG_MUSIC_ROOT ?? join(homedir(), 
       const track = id && library?.get(Number(id[1]))
       if (!track || !(await lstat(track.path)).isFile()) return fail(404)
       file = await open(track.path, 'r')
-      const { size: total } = await file.stat()
+      const { size: total, mtimeMs: modified } = await file.stat()
       if (!total) return fail(404)
       let offset = 0
       if (Number(id[2]) > 0) {
         // Expose the requested suffix as its own seekable media resource.
         // Byte ranges are relative to that stream, including Safari probes.
-        track.index ??= file.readFile().then(frameIndex)
+        if (track.size !== total || track.modified !== modified) {
+          track.size = total
+          track.modified = modified
+          track.index = file.readFile().then(frameIndex)
+        }
         const seek = await track.index
         offset = seek?.(Number(id[2]))
         if (offset === undefined || offset >= total) return fail(416)
