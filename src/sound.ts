@@ -1,3 +1,5 @@
+import { TerraceSound } from './trial/sound.ts'
+import type { Trial } from './trial/duel.ts'
 import { fieldSound } from './campaign/acoustics.ts'
 import type { Journey } from './journey.ts'
 import { relayImpact } from './strikes.ts'
@@ -61,7 +63,25 @@ export class Soundscape {
   stepLevel = 0.5
   private recordings = new Recordings()
   private ctx?: AudioContext
+  private master!: GainNode
   private bus!: GainNode
+  private terraces?: TerraceSound
+
+  trial(m?: Trial) {
+    const ctx = this.ctx
+    if (!ctx) return
+    if (m) {
+      if (!this.terraces) {
+        this.bus.gain.setTargetAtTime(0, ctx.currentTime, 0.07)
+        this.terraces = new TerraceSound(ctx, this.master, this.buffer, this.recordings)
+      }
+      this.terraces.update(m, this.stepLevel, this.playing && this.volume > 0)
+    } else if (this.terraces) {
+      this.terraces.dispose()
+      this.terraces = undefined
+      this.bus.gain.setTargetAtTime(1, ctx.currentTime, 0.15)
+    }
+  }
   private buffer!: AudioBuffer
   private windBus!: GainNode
   private stepBus!: GainNode
@@ -102,12 +122,14 @@ export class Soundscape {
   }
   level(v: number) {
     this.volume = v
-    if (this.ctx) this.bus.gain.setTargetAtTime(this.playing ? v : 0, this.ctx.currentTime, 0.13)
+    if (this.ctx) this.master.gain.setTargetAtTime(this.playing ? v : 0, this.ctx.currentTime, 0.13)
   }
   private build() {
     const ctx = (this.ctx = new AudioContext())
     this.bus = ctx.createGain()
-    this.bus.gain.value = 0
+    this.master = ctx.createGain()
+    this.master.gain.value = 0
+    this.bus.connect(this.master)
     const limiter = ctx.createDynamicsCompressor()
     limiter.threshold.value = -13
     limiter.ratio.value = 6
@@ -123,7 +145,7 @@ export class Soundscape {
     ceiling.curve = curve
     const trim = ctx.createGain()
     trim.gain.value = 0.5
-    this.bus.connect(limiter).connect(trim).connect(ceiling).connect(ctx.destination)
+    this.master.connect(limiter).connect(trim).connect(ceiling).connect(ctx.destination)
     this.buffer = ctx.createBuffer(1, ctx.sampleRate * 9, ctx.sampleRate)
     const data = this.buffer.getChannelData(0)
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
@@ -1021,9 +1043,9 @@ export class Soundscape {
       time,
       this.sampledAt,
     )
-    const latest = j.war.orders.at(-1) ?? j.war.rallyAt
+    const latest = j.war.conquest ?? j.war.orders.at(-1) ?? j.war.rallyAt
     if (latest !== undefined && latest > this.sampledAt && latest <= time && time - latest < 0.6) {
-      this.signal(j.war.victory !== undefined)
+      this.signal(j.war.victory !== undefined || j.war.conquest !== undefined)
     }
     this.sampledAt = time
     const strike = lift <= 0.028 && this.launchHeight > 0.028

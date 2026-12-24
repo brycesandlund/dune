@@ -23,6 +23,14 @@ export class Company {
   private centre = ''
   time = 0
   focus?: Person
+  // Conversation gestures belong to the person being addressed in this
+  // view. Never publish a private answer or disturb combat / movement.
+  private replyAt = -Infinity
+  private consent = false
+  acknowledge(grant = false) {
+    this.replyAt = performance.now()
+    this.consent = grant
+  }
   private j: Journey
   constructor(terrain: Terrain, works: Works, j: Journey) {
     this.j = j
@@ -278,7 +286,9 @@ export class Company {
         model = far ? distant(p, this.works) : rig(p, this.works)
         this.models.set(p, model)
       }
-      model.move(time)
+      const speaking =
+        this.focus === p && p.hp > 0 && p.aiming < 0.05 && p.speed < 0.2 && !p.footing.down
+      model.move(time, speaking ? (performance.now() - this.replyAt) / 1000 : Infinity, this.consent)
       this.works.casters.push(...model.parts)
     }
   }

@@ -1,0 +1,252 @@
+.in-trial
+  :is(
+    #vitals,
+    #situation,
+    #paracompass,
+    #veil,
+    #afterimage,
+    #blackout,
+    #fatigue,
+    #hitShade,
+    #dot,
+    #armed,
+    #fieldKeys,
+    #nearby,
+    #speakMenu,
+    #collect,
+    #tilt,
+    #mount,
+    #defence,
+    #hint,
+    #coordinates,
+    #identity
+  ) {
+  display: none !important;
+}
+.in-trial #menu {
+  background: linear-gradient(transparent, #09090977);
+}
+#crucible {
+  position: fixed;
+  inset: 0;
+  color: #fffef8;
+  pointer-events: none;
+  transition: box-shadow 80ms;
+}
+body:not(.play) #crucible {
+  display: none;
+}
+.pit-cut {
+  position: absolute;
+  inset: 0;
+  background: #0c0b0b;
+  opacity: 0;
+}
+.edicts {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  padding: 15vh 6.1vw 7vh;
+  background:
+    radial-gradient(ellipse 67% 92% at 14% 100%, #090909f7, #101010ce 40%, #10101091 69%, transparent),
+    linear-gradient(0deg, #0909095c, transparent 77%);
+  text-shadow: 0 2px 10px #1118;
+}
+.edicts svg {
+  height: clamp(28px, 4.2vh, 56px);
+  margin-bottom: 1.9vh;
+}
+.edicts .where,
+.toll small,
+.commands,
+.combat-stats,
+.telegraph {
+  font:
+    400 clamp(10px, 0.84vw, 17px) 'IBM Plex Mono',
+    monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.19em;
+}
+.edicts .where {
+  letter-spacing: 0.43em;
+}
+.edicts h2 {
+  font-weight: 480;
+  font-size: clamp(32px, 4.7vw, 102px);
+  text-transform: uppercase;
+  letter-spacing: 0.246em;
+  margin: 0 0 0.8vh -0.026em;
+}
+.edicts p {
+  font-size: clamp(15px, 1.27vw, 26px);
+  max-width: 29em;
+  line-height: 1.38;
+  margin: 0;
+  color: #f1eee9;
+}
+.commands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1em 2.2em;
+  margin: 3.1vh 0 3.9vh;
+  letter-spacing: 0.11em;
+  color: #cdcac6;
+}
+.commands b {
+  font:
+    500 1.04em 'Jost Variable',
+    sans-serif;
+  color: white;
+  padding-right: 0.5em;
+}
+.edicts button {
+  pointer-events: auto;
+  background: #fffef8;
+  color: #131313;
+  padding: 1.16em 1.54em;
+  gap: 1.3em;
+  font-size: clamp(12px, 0.9vw, 19px);
+  font-weight: 600;
+}
+.edicts button b {
+  border: 1px solid #1119;
+  font:
+    500 1em 'IBM Plex Mono',
+    monospace;
+  padding: 0.12em 0.34em;
+  letter-spacing: 0;
+}
+.edicts button span {
+  letter-spacing: 0;
+  font-size: 1.7em;
+  line-height: 0.7;
+}
+.edicts button:hover {
+  background: #dfddd8;
+}
+.combat-stats {
+  position: absolute;
+  bottom: 0;
+  inset-inline: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2vw;
+  letter-spacing: 0.14em;
+  padding: 9vh 0 4vh;
+  background: linear-gradient(transparent, #101010ad);
+  text-shadow: 0 1px 5px #000;
+}
+.combat-stats div:not(.tally) {
+  width: clamp(112px, 16vw, 310px);
+  border-bottom: 1px solid #fffa;
+}
+.combat-stats div:last-child {
+  text-align: right;
+}
+.combat-stats i {
+  background: currentColor;
+  display: block;
+  width: 100%;
+  height: 2px;
+  margin-top: 0.65em;
+  transition: transform 0.13s;
+  transform-origin: left;
+}
+.combat-stats div:last-child i {
+  transform-origin: right;
+}
+.telegraph,
+.toll,
+.pit-bearing {
+  position: absolute;
+  text-align: center;
+  inset-inline: 0;
+  text-shadow:
+    0 1px 4px #000,
+    0 1px 9px #000,
+    0 1px 17px #000;
+}
+.telegraph {
+  bottom: 17%;
+  font-weight: 600;
+  letter-spacing: 0.23em;
+}
+.toll {
+  top: 24%;
+}
+.toll strong {
+  display: block;
+  text-transform: uppercase;
+  font-weight: 510;
+  font-size: clamp(19px, 2.4vw, 55px);
+  letter-spacing: 0.225em;
+  margin-top: 0.46em;
+}
+.pit-bearing {
+  width: 1em;
+  top: 48%;
+  font-size: 23px;
+}
+.pit-taps {
+  display: none;
+}
+@media (pointer: coarse) {
+  .pit-taps {
+    display: flex;
+    position: absolute;
+    right: 2vw;
+    bottom: 12vh;
+    gap: 6px;
+  }
+  .pit-taps button {
+    background: #111b;
+    color: #fff;
+    font-size: 11px;
+    letter-spacing: 0.07em;
+    padding: 0.95rem 0.7rem;
+    touch-action: none;
+    pointer-events: auto;
+  }
+  .telegraph {
+    bottom: 26%;
+  }
+  .commands,
+  .edicts button b {
+    display: none;
+  }
+  .edicts button {
+    margin-top: 3vh;
+  }
+}
+@media (max-height: 520px) {
+  .edicts {
+    padding-bottom: 4vh;
+    background: linear-gradient(#09090900, #090909ce 56%);
+  }
+  .edicts svg {
+    display: none;
+  }
+  .edicts p {
+    max-width: 43em;
+    font-size: 13px;
+  }
+  .edicts h2 {
+    font-size: 27px;
+  }
+}
+@media (max-width: 600px) {
+  .edicts {
+    background: linear-gradient(transparent, #090909a8 38%, #090909e3);
+  }
+  .commands {
+    gap: 0.65em 1.32em;
+  }
+  .combat-stats {
+    letter-spacing: 0.06em;
+  }
+  .telegraph {
+    letter-spacing: 0.13em;
+    padding-inline: 6vw;
+  }
+}

@@ -28,7 +28,23 @@ export class Recordings {
     src.start(ctx.currentTime)
   }
 
-  loop(ctx: AudioContext, name: 'shear' | 'front' | 'crawler' | 'court' | 'rigging', out: AudioNode) {
+  async applause(ctx: AudioContext, out: AudioNode, power: number) {
+    const start = ctx.currentTime
+    const buffer = await this.load(ctx, 'acclaim')
+    if (!buffer || ctx.currentTime - start > 0.5) return
+    const s = ctx.createBufferSource()
+    s.buffer = buffer
+    s.playbackRate.value = 0.91 + Math.random() * 0.1
+    const level = ctx.createGain()
+    level.gain.value = power
+    s.connect(level).connect(out)
+    s.start()
+  }
+  loop(
+    ctx: AudioContext,
+    name: 'shear' | 'front' | 'crawler' | 'court' | 'rigging' | 'terraces',
+    out: AudioNode,
+  ) {
     const level = ctx.createGain()
     const pan = ctx.createStereoPanner()
     const low = ctx.createBiquadFilter()

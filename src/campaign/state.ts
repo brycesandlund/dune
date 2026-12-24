@@ -55,6 +55,13 @@ export type War = {
   rallyAt?: number
   orders: number[]
   victory?: number
+  conquest?: number
+  // Remaining fighters at each persistent position. Index 0 is the
+  // airfield, index 1 the southern tribes, the rest follow the halls.
+  resistance?: number[]
+  petition?: boolean
+  speakerLost?: boolean
+  prefectLost?: boolean
   // A few shared exceptions to the procedural battle. The host and
   // clients can evaluate thousands of poses without sending them all.
   casualties: Record<string, number>
@@ -92,6 +99,7 @@ export function newWar(seed: number, epoch = START): War {
   }
 }
 export function chapter(w: War, time: number) {
+  if (w.conquest !== undefined) return 'conquest'
   if (w.victory !== undefined) return 'free'
   if (w.rallyAt !== undefined) return 'liberation'
   if (time >= w.occupied) return 'occupation'
@@ -146,7 +154,7 @@ export function siegeUnderway(w: War) {
 // Scouts report a formation once it is close enough to intercept.
 // The journal can be opened again after the short in-world warning.
 export function scouts(w: War, t: number) {
-  if (w.victory !== undefined) return
+  if (w.victory !== undefined || w.conquest !== undefined) return
   const peaceful = t < w.invasion
   const left = Math.ceil((peaceful ? w.invasion : w.nextSiege) - t)
   if (left <= 0 || left > 240 || (!peaceful && (t < w.occupied || siegeUnderway(w)))) return
@@ -166,9 +174,16 @@ export function scouts(w: War, t: number) {
       (peaceful ? 'Reinforce the eastern gate' : 'Intercept the siege ship'),
   }
 }
-export const lastHooks = (w: War) => w.lost.includes(0) || !!w.missingRider
+export const lastHooks = (w: War) => w.lost.includes(0) || !!w.missingRider || w.resistance?.[2] === 0
+export const councilLost = (w: War) => w.resistance?.[1] === 0 && w.rallyAt === undefined
 export function objective(w: War, t: number, p: Place, trained: boolean) {
   const stage = chapter(w, t)
+  if (stage === 'conquest')
+    return { point: city, name: 'Garrison of Arrakeen', task: 'House Harkonnen holds the planet' }
+  if (councilLost(w))
+    return inSouth(p)
+      ? { point: council, name: 'Southern cistern', task: 'Return to South Pass' }
+      : { point: city, name: 'Occupied Arrakeen', task: 'The southern council has fallen' }
   if (inSouth(p))
     return {
       point: council,

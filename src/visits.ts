@@ -26,6 +26,19 @@ const places = [
     ],
   ],
   [
+    'Conversations and the Trial',
+    [
+      ['war-ordan', 'Ordan · The invitation'],
+      ['war-trial', 'The Trial · Blade practice'],
+      ['war-conquest', 'The last defender'],
+      ['war-nima', 'Nima · Sandwalking'],
+      ['war-elya', 'Sister Elya · The Voice'],
+      ['war-hadir', 'Hadir · Maker hooks'],
+      ['war-varro', 'Captain Varro · Sword and vault'],
+      ['war-sura', 'Sura · Southern council'],
+    ],
+  ],
+  [
     'The deep desert',
     [
       ['ridge', 'Starting ridge'],

@@ -1,4 +1,6 @@
 import { dye, gaiter, ridingCoat, linenSleeve, wrapDye } from './dyes.ts'
+import { speaker } from '../campaign/house.ts'
+import { headdress, insignia, riderWrap, robeFor } from './insignia.ts'
 import { coat } from './civic.ts'
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -17,35 +19,40 @@ export function rig(person: Person, works: Works) {
     v = person.post.variant,
     w = person.post.weapon
   const visitor = person.traveller
-  const robe = visitor && !visitor.suited
+  const robe = robeFor(person)
+  const portrait = !visitor && speaker(person.post)
   const hawk = person.allied && !person.liberated
   const role = person.post.role,
     civic = !!robe || role === 'marshal' || role === 'artisan'
   const group = hawk
     ? 'hawk' + v + '/'
     : robe
-      ? 'robe' + visitor.outfit + '/'
+      ? 'robe' + robe.outfit + '/'
       : (civic ? role : local ? 'guide' : 'sentry') + v + '/'
   const parts: Mesh[] = []
   function mount(name: string, make: () => Model, parent?: Mesh, x = 0, y = 0, z = 0) {
-    const fabric = robe && name === 'head'
-    const mesh = works.instance(
-      (name === w ? 'equipment/' : group) + name,
-      fabric ? () => dye(make(), wrapDye(visitor.outfit), v === 3 ? 0.78 : 1) : make,
-    )
+    const detail = portrait && (name === 'head' || name === 'body') ? portrait : undefined
+    const prefix = name === w ? 'equipment/' : detail ? 'portrait/' + detail + '/' : group
+    const mesh = works.instance(prefix + name, () => {
+      const part = make()
+      if (robe && name === 'head') dye(part, wrapDye(robe.outfit), v === 3 ? 0.78 : 1)
+      if (!detail) return part
+      if (detail === 'rider' && name === 'head') dye(part, riderWrap)
+      return name === 'head' ? headdress(part, detail) : insignia(part, detail)
+    })
     parts.push(mesh)
     if (parent) mesh.parent = parent
     mesh.position.set(x, y, z)
     return mesh
   }
   const chest = mount('body', () =>
-    hawk ? coat(v, true) : civic ? coat(v, role === 'marshal', visitor?.outfit) : body(local, v),
+    hawk ? coat(v, true) : civic ? coat(v, role === 'marshal', robe?.outfit) : body(local, v),
   )
   const mantle =
     local && !hawk && !civic ? mount('cloak', () => cloak(v), chest, 0, 0.49, -0.18) : undefined
   const headMesh = mount('head', () => (hawk ? guardHelm(v) : head(local, v)), chest, 0, neck, 0.009)
   chest.scaling.setAll(person.scale)
-  if (visitor?.woman) {
+  if (visitor?.woman || robe?.woman) {
     chest.scaling.x *= 0.89
     chest.scaling.z *= 0.94
     headMesh.scaling.set(1.06, 0.965, 1.02)
@@ -53,14 +60,14 @@ export function rig(person: Person, works: Works) {
   const limbs = sides.map((s) => {
     const upper = mount(
       'upper' + s,
-      () => (robe ? ridingCoat(visitor.outfit, s) : leg(local, true, s, v)),
+      () => (robe ? ridingCoat(robe.outfit, s) : leg(local, true, s, v)),
       chest,
       s * 0.1,
       0.0,
     )
     const shin = mount(
       'shin' + (robe ? s : ''),
-      () => (robe ? gaiter(visitor.outfit, s) : leg(local, false, s, v)),
+      () => (robe ? gaiter(robe.outfit, s) : leg(local, false, s, v)),
       upper,
       0,
       -thigh,
@@ -68,7 +75,7 @@ export function rig(person: Person, works: Works) {
     const foot = mount('boot', () => shoe(local), shin, 0, -calf)
     const sleeveTop = mount(
       'shoulder' + s,
-      () => (robe ? linenSleeve(visitor.outfit, s, false) : sleeve(local, false, s, v)),
+      () => (robe ? linenSleeve(robe.outfit, s, false) : sleeve(local, false, s, v)),
       chest,
       s * 0.232,
       shoulder,
@@ -76,7 +83,7 @@ export function rig(person: Person, works: Works) {
     )
     const hand = mount(
       'hand' + s,
-      () => (robe ? linenSleeve(visitor.outfit, s, true) : sleeve(local, true, s, v)),
+      () => (robe ? linenSleeve(robe.outfit, s, true) : sleeve(local, true, s, v)),
       sleeveTop,
       0,
       -arm,
@@ -140,7 +147,7 @@ export function rig(person: Person, works: Works) {
   const reachPoint = Vector3.Zero()
   const upperRest = Quaternion.Identity(),
     lowerRest = Quaternion.Identity()
-  const move = (time: number) => {
+  const move = (time: number, reply = Infinity, grant = false) => {
     const gait = person.stride * Math.PI
     const run = person.running
     const walk = clamp(person.speed / 1.15)
@@ -179,13 +186,29 @@ export function rig(person: Person, works: Works) {
       person.gaze + 0.092 * Math.sin(0.93 * time + v * 3.23),
       0.033 * Math.sin(time + v),
     )
+    // A small beat as they acknowledge a thought, then a longer nod
+    // when a lesson or pledge is granted. Only the free arm gestures.
+    const beat = reply < 1.85 ? smooth(clamp(reply / 0.36)) * smooth(clamp((1.85 - reply) / 0.84)) : 0
+    if (beat) {
+      headMesh.rotation.x += beat * ((grant ? 0.129 : 0.064) * Math.sin(6.4 * reply - 0.73) + 0.022)
+      headMesh.rotation.z += beat * (grant ? 0.029 : -0.071)
+      headMesh.rotation.y += beat * 0.063 * Math.sin(3.2 * reply + v)
+      chest.rotation.x += 0.03 * beat
+    }
     const aim = person.aiming
     if (!edged) {
       gun.scaling.setAll(w === 'maula' ? 1 : 0.816)
       const pistol = w === 'maula'
-      const yaw = (pistol ? 0.23 : 0.81) * (1 - aim) + 0.046 * aim
-      const pitch = (pistol ? 0.45 : 0.275) * (1 - aim) + aim * person.pitch + 0.015 * breath
-      gun.position.set(-0.138, 0.288 + 0.147 * aim + 0.008 * walk * Math.cos(gait), 0.246 + 0.047 * aim)
+      // The two armed negotiators keep their pistols low until provoked.
+      const rest = pistol && portrait ? 1 - aim : 0
+      const yaw = (pistol ? 0.23 : 0.81) * (1 - aim) + 0.046 * aim - 0.4 * rest
+      const pitch =
+        (pistol ? 0.45 : 0.275) * (1 - aim) + aim * person.pitch + 0.015 * breath + 0.875 * rest
+      gun.position.set(
+        -0.138 - 0.123 * rest,
+        0.288 + 0.147 * aim + 0.008 * walk * Math.cos(gait) - 0.219 * rest,
+        0.246 + 0.047 * aim - 0.084 * rest,
+      )
       gun.rotation.set(pitch, yaw, 0.046)
       if (brace) {
         // Keep the weapon in the trailing hand, clear of the supporting arm.
@@ -262,6 +285,13 @@ export function rig(person: Person, works: Works) {
           (0.132 + crouch * 0.193 + fall * 0.68 + person.hurt * 0.56) * s,
         )
         hand.rotation.set(-0.255 - walk * 0.27 - run * 0.54, 0, 0)
+        if (s === 1 && beat && (edged || w === 'maula')) {
+          const lift = beat * (grant ? 1.17 : 0.76)
+          sleeveTop.rotation.x -= lift * 0.53
+          sleeveTop.rotation.z += lift * 0.15
+          hand.rotation.x -= lift * (1.07 + 0.11 * Math.sin(7.7 * reply))
+          hand.rotation.y -= lift * 0.65
+        }
       }
       if (edged && visitor && !person.disarmed && s === -1) {
         sleeveTop.rotation.x -= aim * 1.08

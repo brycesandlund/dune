@@ -20,7 +20,7 @@ export function advanceWorms(room: Room, dt: number, now: number) {
   const { charges } = worm.state
   const g = field.ground
   const signals = Array.from(party.values())
-    .filter((t) => !t.down && !t.p.mounted)
+    .filter((t) => !t.trial && !t.down && !t.p.mounted)
     .map((t) => {
       const p = t.p,
         bed = g.conditions(p.x, p.z)
@@ -92,6 +92,7 @@ export function advanceWorms(room: Room, dt: number, now: number) {
   field.waves = Array.from(views.values())
   g.scour.update(views, time, time)
   for (const t of party.values()) {
+    if (t.trial) continue
     if (t.riding.active) t.riding.step(worm, t.p, dt, t.keys)
     if (t.p.footing.down || before.length || charges.length)
       t.p.rideSand(dt, before, field.waves, t.riding.bracing(worm, t.p))

@@ -36,6 +36,8 @@ export function greeting(role: Partner, j: Journey) {
 export interface Lesson {
   words: string
   teach?: Skill
+  seal?: 'oath' | 'trial'
+  fallback?: boolean
   conversational?: boolean
   order?: Order
 }
@@ -68,6 +70,7 @@ export function compel(person: Person, order: Order) {
   person.order = order === 'drop' ? 'halt' : order
   person.orderTime = 16
   person.disarmed ||= order === 'drop'
+  person.dropped ||= order === 'drop'
   person.stunned = order === 'leave' || order === 'follow' ? 0 : 16
   person.alert = 0
 }

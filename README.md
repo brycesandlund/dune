@@ -69,14 +69,27 @@ Everyone in a seed shares one calendar. A day lasts one hour of active world tim
 * **Atreides rule.** Walk the markets, visit the sietches or approach a friendly harvester. The streets have thousands of animated passersby. The people you can speak to and fight have individual server records.
 * **The fall of Arrakeen.** One to three days in, a dark orbital vessel appears at night. The bombardment, anti-aircraft fire, landings and fighting on the avenue last 224 seconds. You can bring down individual ships and kill soldiers. The city still falls. Formations share a deterministic battle plan, with 312 aircraft and up to 2,048 infantry. Nearby soldiers become combat targets. Distant formations use the same clock and casualty list.
 * **Occupation.** Look for the new flags, hostile guards and patrol ships. Fremen parties sometimes strike the heavy harvesters. The occupiers can fly a replacement crew into an intact spice field lost before the invasion. Losing a crew during the occupation stops that field for at least six harvesting runs (28 active minutes). Destroying equipment postpones the attacks on the sietches. The first fleet is due one to three days after the city falls. An early invasion usually leaves a longer reprieve. If you shoot down the lead ship twice, later attacks have long-range escorts. You can still buy evacuation time. Once the entrance collapses, the settlement and its inhabitants are permanently lost. Players caught inside are downed by the rubble and can be revived there.
-* **The crossing.** Ask Hadir in Sietch Tabr to teach you to ride. Follow the bearing to South pass and use **E** at the cache for water, hooks and a thumper. If Tabr has fallen, the cache also provides the lost riding lesson. Face the storm belt, press **T**, choose a smaller worm (try 60 m) and plant with **Enter**. Move sideways to the marked flank, stand still, jump and cast. Balance for the first few seconds. Once secure, follow the south bearing through the storm. Only a mounted crossing reaches the southern camp. Landing brings you to a separate region of the same multiplayer world.
-* **The return.** After the occupation begins, press **E** at the southern council. This brings the army and active travellers on foot in the south to the eastern gate. Move with the columns. At the gate, the avenue and the old court, wait for your troops to get into position and press **E** by the standard to give orders. Sieges continue during the advance. The last order frees the north for the whole seed and recalls the enemy fleet.
+* **The crossing.** Ask Hadir in Sietch Tabr to teach you to ride. Follow the bearing to South pass and use **E** at the cache for water, hooks and a thumper. If Tabr has fallen or Hadir has been killed, the cache also provides the lost riding lesson. Face the storm belt, press **T**, choose a smaller worm (try 60 m) and plant with **Enter**. Move sideways to the marked flank, stand still, jump and cast. Balance for the first few seconds. Once secure, follow the south bearing through the storm. Only a mounted crossing reaches the southern camp. Landing brings you to a separate region of the same multiplayer world.
+* **The return.** After the occupation begins, speak to Sura at the southern cistern and persuade her to pledge the tribes. If Sura has fallen, the surviving elders will hear you at the cistern. Press **E** at the council to call the army while its members still live. This brings the army and its active supporters on foot in the south to the eastern gate. Move with the columns. At the gate, the avenue and the old court, wait for your troops to get into position and press **E** by the standard to give orders. Sieges continue during the advance. The last order frees the north for the whole seed and recalls the enemy fleet.
+
+### The Trial on Giedi Prime
+
+During the occupation, before the southern army marches, **Tab** shows a bearing to Prefect Ordan outside the eastern gate. Put your weapon and hooks away with **0** and switch off any active shield with **H**. Approach with empty hands, speak with **E**, and give him a reason to sponsor your wager. Threatening him can start a fight. After he offers his seal, **Esc** closes the conversation. **E** at his post spends the seal. Going to the arena is voluntary. Once there, defeat **permanently ends that life**, with no rescue window.
+
+Each entrant fights in a private arena. The rest of the seed keeps running. The herald supplies a blade and a shield. Press **E** to start. Move with **WASD**, cut with the left mouse button, thrust with the right and parry with **Space**. The first two captives are drugged. The last can deflect a frontal attack. Catch the incoming strike, then counter before he recovers. Blade training helps. Health carries over between rounds. Disconnecting saves the bout at its current point.
+
+- Win shielded to return to Arrakeen with your existing allegiance.
+- Throw the shield away once with **H** during a fight and win to join House Harkonnen. The arena shield cannot be recovered. You return with a long blade. The occupiers accept you and the remaining Atreides and Fremen fight you.
+- **Tab** lists the surviving groups. Follow their bearings to the landing pad, the courier camp, four northern sietches and the southern council. Ride a worm from South Pass to reach the last group. The pass cache provides training, hooks, a thumper and water to a House recruit. **E** at the southern cistern returns recruits north.
+- Defeat the last resistance before the southern army frees Arrakeen. The tally covers 6 Atreides and 90 Fremen before casualties, including named residents. Abandoned survey patrols and background crowds are not extra objectives. Fallen residents, worm losses, strikes and destroyed sietches count across saves. Allegiance is personal. The first side to finish its campaign decides the outcome for the entire seed.
 
 Find the suspensor harness at an industrial yard and the stone burner at a spice field. A burner is consumed when planted. Everyone nearby, including the person who planted it, can lose sight. Distance, facing and cover matter at the instant the countdown ends. A glancing exposure fades, a direct hit at close range can leave your view white for the rest of this life. **Settings → Darken stone burner flash** changes the flash and veil to a dark effect with the same loss of vision. Use this before testing if you want to avoid a bright white screen.
 
 ### Rehearse without changing a save
 
-The campaign links run an isolated game server inside the browser. They use the shared game rules and pause in the menu. Start with **Enter desert**. Use `+` and `-` to change speed. Reload to reset. On timed scenes, `&at=60` visits the action 60 seconds in.
+[The Trial](http://localhost:5173/?campaign=trial) starts at the arena briefing. [The last defender](http://localhost:5173/?campaign=conquest) puts the long blade in your hand with one Atreides guard left. Strike before he does to test the alternate ending. [Ordan](http://localhost:5173/?campaign=ordan) starts with the wager outside the eastern gate. Ordan and the other conversation visits below use a private, unsaved room on the local game server. They can make billable calls.
+
+The remaining campaign links run an isolated game server inside the browser. They use the shared game rules and pause in the menu. Start with **Enter desert**. Use `+` and `-` to change speed. Reload to reset. On timed scenes, `&at=60` visits the action 60 seconds in.
 
 | Scene | Try it |
 | --- | --- |
@@ -209,20 +222,35 @@ The walls break into bays and the city into individual buildings. A gate span or
 
 The family reserve holds **one charge per world**. The chart outlines a **4.03 km radius** and warns if the parked scout is inside. The shock front reaches the edge in 11.6 seconds. Each structure starts falling as the front reaches its centre, even if it was outside the loaded terrain window. You watch from shelter through the relay, then resume in the vault. The mushroom cloud remains visible above ground for up to 168 seconds of play. Other players see the front from their own positions. Damage persists in that world.
 
-### Local dialogue
+### Character conversations
 
-The default game uses authored dialogue and keeps conversations in the browser, with separate history for each character. Try “Can you teach me to ride a worm?” or “Where is the stillsuit?” The game handles teaching, unlocking skills, applying orders and giving directions directly.
+Press **E** near a named speaker, type freely and use **Enter** to send. If **E** offers a different action, face the speaker and press **Enter** to keep talking. **Esc** leaves the conversation and cancels a pending turn. A small line identifies the hosted provider before sending. Dialogue and actions happen on the live server. Ordinary guards, villagers, local orders prefixed with `V:` and nearby player chat stay in the game.
 
-The optional [Ollama chat](https://docs.ollama.com/api/chat) experiment supports free conversation. On a host with [Ollama](https://docs.ollama.com/faq) running locally, fetch [Qwen3 4B](https://ollama.com/library/qwen3:4b) once and start a separate test server from the project directory.
+| Unsaved conversation visit | What to ask about |
+| --- | --- |
+| [Nima](http://localhost:5173/?campaign=nima) | Crossing open sand without a regular rhythm |
+| [Sister Elya](http://localhost:5173/?campaign=elya) | Learning the Voice and surviving the Water of Life |
+| [Hadir](http://localhost:5173/?campaign=hadir) | Approaching a worm, riding and receiving maker hooks |
+| [Captain Varro](http://localhost:5173/?campaign=varro) | Close combat and the family reserve, as separate conversations |
+| [Sura](http://localhost:5173/?campaign=sura) | Why the southern families should help retake Arrakeen |
+| [Prefect Ordan](http://localhost:5173/?campaign=ordan) | Sponsorship in the Trial |
 
-```sh
-ollama pull qwen3:4b
-ERG_DB=:memory: ERG_VOICE_MODEL=qwen3:4b npm run dev -- --port 5189 --strictPort --bypass-lock
-```
+Each speaker gets a private thread per traveller per world. The server saves the ten most recent exchanges, a brief summary and any pending offer. The host sends the matching thread, the current line, a character prompt, selected campaign facts and the legal decisions for that turn to the configured model. Keep personal information out of dialogue. The server checks that both parties are still present, in range and eligible before applying a result. Model text cannot itself grant a skill or start a fight.
 
-Visit [Nima](http://localhost:5189/?region=fremen), press E, introduce yourself, then ask what she remembers. Try [Ancestral Memory](http://localhost:5189/?region=mountains&kit=1) with Enter. For regular play, start the game server with `ERG_VOICE_MODEL=qwen3:4b npm run dev`. Leave the variable unset to disable the experiment.
+#### Host settings
 
-When enabled, the game server sends open questions and a few recent lines from the same character to Ollama on its loopback interface. The model can improvise personal responses and may be inaccurate. For Ancestral Memory it reads a short excerpt from an approved gameplay file and selects a topic. The game supplies the actual answer using its own rules. The model has no tools for running commands, changing state or writing saves. Authored dialogue takes over when inference is busy, slow or unavailable.
+Use server environment variables with either `npm run dev` or `npm start`. Restart the server to change providers. Keep keys out of client assets, browser settings and any variable beginning with `VITE_`.
+
+| Variable | Behavior |
+| --- | --- |
+| `ANTHROPIC_API_KEY` | Uses Claude Haiku 4.5 by default when available |
+| `OPENAI_API_KEY` | Uses GPT-4.1 mini by default when only this key is present |
+| `ERG_DIALOGUE_MODEL` | Select a Claude model ID beginning with `claude-` or a GPT model such as `gpt-4.1-mini` that supports structured replies. Use `off` for authored replies only. |
+| `ERG_DIALOGUE_DAILY` | Maximum attempts per server process per UTC day, default 1200. A restart resets the counter. |
+
+The host permits eight simultaneous requests, one per traveller at a time and up to sixteen attempts per account in a minute. Inference times out after eleven seconds. With no configured provider the game uses the existing local scripts. The conversation shows a local reply notice if a configured provider becomes unavailable. The unsaved `?region=` test scenes also use authored replies.
+
+The separate optional Ancestral Memory reader uses [Ollama](https://docs.ollama.com/api/chat) on the game host. To try it, run `ollama pull qwen3:4b`, then `ERG_VOICE_MODEL=qwen3:4b npm run dev`. Use **Enter** in an [equipped test scene](http://localhost:5173/?region=mountains&kit=1). This local reader can select a topic from approved gameplay excerpts. It is independent of the hosted conversations.
 
 ### Design references
 

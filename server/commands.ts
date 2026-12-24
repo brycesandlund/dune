@@ -1,4 +1,6 @@
-import { dispatches } from '../src/campaign/talk.ts'
+import { converse } from './parley.ts'
+import { duelAction } from '../src/trial/duel.ts'
+import { speaker } from '../src/campaign/house.ts'
 import { trail, rangeTo } from '../src/campaign/atlas.ts'
 import { signal } from './campaign.ts'
 import { ignite } from './equipment.ts'
@@ -8,7 +10,7 @@ import { diameters, firstCrawlerSize } from '../src/fieldTools.ts'
 import { clamp } from '../src/geography.ts'
 import { has, hooksDrawn, draw, award, recovered, releaseReserve, launch, well } from '../src/journey.ts'
 import { supplies, burrows } from '../src/landmarks.ts'
-import { compel, respond, greeting, talkHeight, talkRange, type Lesson } from '../src/people/lessons.ts'
+import { talkHeight, talkRange } from '../src/people/lessons.ts'
 import { equipment, labels, reserve } from '../src/sites.ts'
 import { isTarget } from '../src/strikes.ts'
 import { thumperTarget } from '../src/works/operation.ts'
@@ -34,6 +36,8 @@ function validAction(a: Action) {
     case 'revive':
     case 'extract':
       return id
+    case 'silence':
+      return Number.isSafeInteger(a.turn) && a.turn >= 0
     case 'talk':
       return id && line && Number.isSafeInteger(a.turn) && a.turn >= 0
     case 'say':
@@ -66,6 +70,7 @@ export function validInput(v: Input) {
     Number.isInteger(v.mask) &&
     v.mask >= 0 &&
     v.mask <= 255 &&
+    (v.arena === undefined || typeof v.arena === 'boolean') &&
     (v.aboard === undefined || typeof v.aboard === 'boolean') &&
     Number.isFinite(v.yaw) &&
     Math.abs(v.yaw) <= 1e6 &&
@@ -87,7 +92,7 @@ function canReach(t: Traveller, at: { x: number; y: number; z: number }, range: 
 // distance checks used when the revive action arrives. This keeps the
 // prompt out of reach of a predicted client walking ahead of the server.
 export function rescueTarget(room: Room, t: Traveller) {
-  if (t.down || t.drink || t.p.mounted || t.p.footing.down) return
+  if (t.trial || t.down || t.drink || t.p.mounted || t.p.footing.down) return
   let best = REACH,
     id: string | undefined
   for (const other of room.party.values()) {
@@ -158,6 +163,10 @@ function take(room: Room, t: Traveller, id: string) {
 export function act(room: Room, t: Traveller, a: Action) {
   const { field, party, time, history, people } = room
   const { p, j, battle } = t
+  if (t.trial) {
+    duelAction(t.trial, a)
+    return
+  }
   if (a.kind === 'say') {
     const text = a.line
       .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ')
@@ -166,7 +175,7 @@ export function act(room: Room, t: Traveller, a: Action) {
     if (!text || time - t.lastSay < 0.55) return
     t.lastSay = time
     for (const other of party.values())
-      if (other.online && distance(p, other.p) <= HEARING && other.notes.length < 32)
+      if (other.online && !other.trial && distance(p, other.p) <= HEARING && other.notes.length < 32)
         other.notes.push({ type: 'chat', name: t.identity.name, text })
     return
   }
@@ -277,26 +286,23 @@ export function act(room: Room, t: Traveller, a: Action) {
       if (!error) room.dirty = true
       break
     }
+    case 'silence':
+      if (t.speaking?.turn === a.turn) t.silence()
+      return
     case 'talk': {
-      const reply = (response: Lesson) => {
-        if (t.notes.length < 32) t.notes.push({ type: 'reply', turn: a.turn, response })
-      }
       const who = people.get(a.id)
-      if (!who || who.hp <= 0 || who.footing.down || !canReach(t, who, who.local ? talkRange : 21))
-        return reply({ words: 'Move closer to speak.' })
-      const role = who.post.role
-      const answer = respond(role, a.line, j, t.history.get(a.id) ?? greeting(role, j))
-      const response =
-        answer.teach || answer.order ? answer : (dispatches(who, room.war, time, a.line) ?? answer)
-      if (response.order) {
-        compel(who, response.order)
-        room.commanders.set(who, t)
-      } else t.history.set(a.id, response.words)
-      if (response.teach && award(j, response.teach)) {
-        if (response.teach === 'ride') draw(j, 'hooks')
-        room.dirty = true
+      const valid = () =>
+        !!who &&
+        people.get(a.id) === who &&
+        who.hp > 0 &&
+        !who.footing.down &&
+        canReach(t, who, who.local || speaker(who.post) ? talkRange : 21)
+      if (!who || !valid() || !a.line.trim()) {
+        if (t.notes.length < 32)
+          t.notes.push({ type: 'reply', turn: a.turn, response: { words: 'Move closer to speak.' } })
+        return
       }
-      reply(response)
+      converse(room, t, who, a.line.trim(), a.turn, valid)
       break
     }
     case 'extract': {

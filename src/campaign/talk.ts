@@ -1,7 +1,18 @@
+import type { Journey } from '../journey.ts'
+import { enlisted, opposes } from './house.ts'
 import { burrows } from '../landmarks.ts'
 import type { Person } from '../people/patrol.ts'
 import type { Lesson } from '../people/lessons.ts'
-import { lastHooks, chapter, rally, orderReady, scouts, siegeUnderway, type War } from './state.ts'
+import {
+  councilLost,
+  lastHooks,
+  chapter,
+  rally,
+  orderReady,
+  scouts,
+  siegeUnderway,
+  type War,
+} from './state.ts'
 
 type Witness = Pick<Person, 'post' | 'allied' | 'liberated' | 'local'>
 function councilWords(w: War, t: number) {
@@ -9,14 +20,26 @@ function councilWords(w: War, t: number) {
     return 'The gates are ours. Our children can visit the northern wells again. The cistern will take you back to the city.'
   if (w.rallyAt)
     return 'Our riders have left for Arrakeen. Go to the blue water under the striped canopy and follow them north.'
+  if (w.petition && !w.speakerLost && t >= w.occupied)
+    return 'Sura speaks for the southern families. Find her beside the cistern. Ask for her oath before you call us north.'
   if (t < w.occupied)
     return 'The north still flies the hawk. If Arrakeen falls, call us here at the cistern. Until then, you can return to the pass.'
   return 'We heard you ride through the storm. Stand at the cistern under the high canopy and call us. We will follow your banner north.'
 }
 
-export function welcome(person: Witness, w: War | undefined, time: number) {
+export function welcome(person: Witness, w: War | undefined, time: number, j?: Journey) {
   if (!w) return
   const { post } = person
+  if (j && enlisted(j)) {
+    if (post.id === 'prefect')
+      return 'They still talk about your last stroke on Giedi Prime. What do you want of me now?'
+    if (opposes(j, person)) return 'I know that seal. You serve our enemies.'
+    if (post.role === 'guard') return 'I recognise the mark of the arena. You have leave to pass.'
+  }
+  if (post.id === 'prefect')
+    return 'Hands where I can see them. I have one place left in the Trial on Giedi Prime. Why should I risk my purse on you?'
+  if (post.id === 'tribe/0' && time >= w.occupied && !w.rallyAt)
+    return 'Your worm woke every hearth. I speak for the families here. What would you have us do?'
   if (post.id.startsWith('tribe/')) {
     return [
       councilWords(w, time),
@@ -97,6 +120,8 @@ export function dispatches(person: Witness, w: War, t: number, raw: string): Les
   if (
     /\b(south|southern|cross(ing)? the storm|recruit|council|tribes?|fundamentalists?)\b/.test(words)
   ) {
+    if (councilLost(w))
+      return reply('The last hearth in the south has gone cold. Nobody will answer the call.')
     if (w.victory)
       return reply('The tribes have taken the city. Their standards fly all the way to the palace.')
     if (w.rallyAt) {

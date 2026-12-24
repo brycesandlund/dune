@@ -1,10 +1,22 @@
+import { Resistance } from './resistance.ts'
+import { trial } from '../src/trial/duel.ts'
+import {
+  disarmed,
+  enlisted,
+  needsOath,
+  occupied,
+  trialPost,
+  writ,
+  remnant,
+} from '../src/campaign/house.ts'
 import { defenceId, fleetAt, emplacements } from '../src/campaign/cover.ts'
-import { city, burrows, under, chamber, shelter } from '../src/landmarks.ts'
-import { award, has, draw } from '../src/journey.ts'
+import { city, burrows, under, chamber, shelter, riderPost } from '../src/landmarks.ts'
+import { award, has, draw, fallen } from '../src/journey.ts'
 import { cellSeed, clamp, rand } from '../src/geography.ts'
 import { DAY, type Direction } from '../src/cycle.ts'
 import {
   lastHooks,
+  councilLost,
   approach,
   hostile,
   orderReady,
@@ -89,14 +101,39 @@ export function relocate(room: Room, t: Traveller, to: Place, yaw: number) {
 export function signal(room: Room, t: Traveller) {
   const { p } = t,
     { war: w, time } = room
-  if (p.airborne || p.mounted) return
+  if (p.airborne || p.mounted || p.floating || t.trial) return
+  if (t.j.marks.includes(writ) && occupied(w, time) && !enlisted(t.j)) {
+    const sponsor = room.people.get(trialPost.id)
+    if (
+      sponsor &&
+      sponsor.hp > 0 &&
+      !sponsor.footing.down &&
+      distance(p, sponsor) <= 3.25 &&
+      time >= t.provokedUntil
+    ) {
+      if (!disarmed(t.j)) return t.note('Holster your weapon and lower your shield')
+      t.silence()
+      t.battle.cancelAttack()
+      t.keys.clear()
+      p.vx = p.vy = p.vz = 0
+      t.j.marks.splice(t.j.marks.indexOf(writ), 1)
+      t.trial = trial(has(t.j, 'blade'))
+      room.dirty = true
+      return
+    }
+  }
   if (inSouth(p) && distance(p, { ...council, y: 9 }) < 12) {
+    if (enlisted(t.j) || w.conquest !== undefined || councilLost(w)) {
+      relocate(room, t, trail, 1.4)
+      return t.note('Returned to South Pass')
+    }
     if (time < w.occupied) {
       relocate(room, t, trail, 1.4)
       return t.note('The tribes hold their oath until Arrakeen falls')
     }
     const recruiting = !w.rallyAt && !w.victory
     if (recruiting) {
+      if (needsOath(w, t.j)) return t.note('Seek Sura at the cistern   ·   Ask for her oath')
       w.rallyAt = time
       w.casualties = {}
       delete w.dazzled
@@ -104,7 +141,15 @@ export function signal(room: Room, t: Traveller) {
     }
     let i = 0
     for (const q of room.party.values()) {
-      if ((!recruiting && q !== t) || q.down || !inSouth(q.p) || !q.online || q.p.mounted) continue
+      if (
+        enlisted(q.j) ||
+        (!recruiting && q !== t) ||
+        q.down ||
+        !inSouth(q.p) ||
+        !q.online ||
+        q.p.mounted
+      )
+        continue
       relocate(
         room,
         q,
@@ -115,7 +160,7 @@ export function signal(room: Room, t: Traveller) {
     }
     return
   }
-  if (w.rallyAt && !w.victory) {
+  if (!enlisted(t.j) && w.rallyAt && !w.victory) {
     const flag = rally[w.orders.length]
     if (distance(p, { ...flag, y: 9 }) > 17) return t.note('Reach the standard at ' + flag.name)
     if (!orderReady(w, time)) return t.note('Hold until the columns are in position')
@@ -129,10 +174,10 @@ export function signal(room: Room, t: Traveller) {
     } else broadcast(room, 'Advance to ' + rally[w.orders.length].name)
     return
   }
-  if (rangeTo(p, trail) < 12 && !lastHooks(w) && !has(t.j, 'ride'))
+  if (rangeTo(p, trail) < 12 && !lastHooks(w) && !enlisted(t.j) && !has(t.j, 'ride'))
     return t.note('Learn to ride from Hadir in Sietch Tabr')
   if (rangeTo(p, trail) < 12) {
-    if (lastHooks(w)) award(t.j, 'ride')
+    if (lastHooks(w) || enlisted(t.j)) award(t.j, 'ride')
     draw(t.j, 'hooks')
     if (!t.found.some((key) => key.startsWith('thumper:'))) t.found.push('thumper:pass')
     t.life.water = 1
@@ -207,6 +252,7 @@ function hull(
 }
 
 export class Campaign {
+  private resistance = new Resistance()
   private wrecks = new Map<string, number>()
   private checked = 0
   private lastStage = ''
@@ -299,7 +345,9 @@ export class Campaign {
     const { war: w, field, time, seed } = room
     if (time >= w.nextPatrol) {
       const dice = rand(cellSeed(seed, 75, ++w.sorties))
-      const players = Array.from(room.party.values()).filter((t) => t.online && !t.down && !inSouth(t.p))
+      const players = Array.from(room.party.values()).filter(
+        (t) => t.online && !t.trial && !t.down && !enlisted(t.j) && !inSouth(t.p),
+      )
       const mark = players[Math.floor(dice() * players.length)]
       const force = strength(w, time)
       if (mark) {
@@ -378,7 +426,7 @@ export class Campaign {
     for (const m of field.sounds) {
       if (m.stopped || m.grounded) continue
       for (const t of room.party.values()) {
-        if (t.down || distance(t.p, m) > 106 || t.riding.active) continue
+        if (t.trial || enlisted(t.j) || t.down || distance(t.p, m) > 106 || t.riding.active) continue
         const source = { x: m.x, y: m.y + (m.heavy ? 52 : 21), z: m.z }
         const aim = { x: t.p.x, y: t.p.y + 1.15, z: t.p.z }
         const hit = Math.sin(time * 4.8 + m.x) > -0.42
@@ -391,7 +439,7 @@ export class Campaign {
   private shock(room: Room, at: Direction, radius: number) {
     for (const t of room.party.values()) {
       const d = distance(t.p, at)
-      if (t.down || d >= radius) continue
+      if (t.trial || t.down || d >= radius) continue
       t.battle.wound(1.26 * (1 - d / radius), t.p, false, t.j.shield, at)
       if (!t.p.mounted && !t.p.floating && d < 0.77 * radius)
         t.p.footing.topple(t.p.z - at.z > 0 ? 1 : -1)
@@ -403,7 +451,9 @@ export class Campaign {
       this.guards.clear()
       return
     }
-    const party = Array.from(room.party.values()).filter((t) => !t.down && rangeTo(t.p, city) < 2800)
+    const party = Array.from(room.party.values()).filter(
+      (t) => !t.trial && !t.down && rangeTo(t.p, city) < 2800,
+    )
     const live = new Set<string>()
     if (party.length)
       for (let i = 0; i < aircraftCount; i++) {
@@ -423,7 +473,7 @@ export class Campaign {
           ),
         )
       }
-    const walkers = party.filter((t) => nearCourt(t.p, 240) && t.p.y < 155)
+    const walkers = party.filter((t) => !enlisted(t.j) && nearCourt(t.p, 240) && t.p.y < 155)
     if (walkers.length)
       for (let i = 0; i < pairs; i++) {
         const f = infantry(c, w, i, !c.reverse, time)
@@ -488,6 +538,7 @@ export class Campaign {
     this.lastAttack = c.now
   }
   opponents(t: Traveller) {
+    if (enlisted(t.j)) return
     for (const [id, who] of this.guards) if (distance(t.p, who) < 130) t.foes.set(id, who)
   }
   hit(room: Room, p: Person, amount: number) {
@@ -501,7 +552,10 @@ export class Campaign {
   }
   post(room: Room, p: Posting) {
     const { war: w, time } = room
+    // Retain bodies at the site of the final engagement.
+    if (w.conquest !== undefined && fallen(room.history.marks, p.id)) return true
     if (!deployed(w, p.id)) return false
+    if (w.conquest !== undefined && p.role !== 'guard' && p.role !== 'artisan') return false
     if (time >= w.occupied && (p.id === 'marshal' || p.id.startsWith('city/'))) return false
     if (inSouth(p) && !p.id.startsWith('tribe/')) return false
     return true
@@ -512,7 +566,7 @@ export class Campaign {
     // A strike can reach the rider's post before a siege ever arrives.
     // Keep the crossing available to a late joiner in a devastated world.
     if (!lastHooks(w) && room.history.releasedAt !== undefined) {
-      const teacher = under(burrows[0], 15, 14)
+      const teacher = riderPost(burrows[0])
       if (field.destroyed(teacher.x, teacher.z)) {
         w.missingRider = true
         room.dirty = true
@@ -524,8 +578,29 @@ export class Campaign {
       if (stage === 'occupation') broadcast(room, 'Arrakeen has fallen   ·   Find the southern tribes')
     }
     this.lastStage = stage
+    if (
+      occupied(w, time) &&
+      !w.prefectLost &&
+      ((room.people.get('prefect')?.hp ?? 1) <= 0 ||
+        field.destroyed(trialPost.x, trialPost.z) ||
+        room.history.marks.includes('lost/prefect') ||
+        fallen(room.history.marks, 'prefect'))
+    ) {
+      w.prefectLost = true
+      room.dirty = true
+    }
+    if (occupied(w, time) && Array.from(room.party.values()).some((t) => rangeTo(t.p, trialPost) < 930))
+      field.posts.set(trialPost.id, trialPost)
+    else field.posts.delete(trialPost.id)
     for (const id of field.posts.keys()) if (id.startsWith('lance/')) field.posts.delete(id)
-    if (hostile(w, time)) {
+    if (time >= w.occupied && w.victory === undefined) {
+      for (const post of remnant) {
+        if (Array.from(room.party.values()).some((t) => rangeTo(t.p, post) < 930))
+          field.posts.set(post.id, post)
+        else field.posts.delete(post.id)
+      }
+    } else for (const post of remnant) field.posts.delete(post.id)
+    if (hostile(w, time) && w.conquest === undefined) {
       this.patrols(room)
       // A column may hold at the gate indefinitely. The rest of the
       // north stays at war until the standard is raised in the court.
@@ -543,14 +618,21 @@ export class Campaign {
     for (const [id, p] of field.posts) if (!this.post(room, p)) field.posts.delete(id)
   }
   finish(room: Room) {
+    this.resistance.tally(room)
     checkBurners(room)
     for (const t of room.party.values()) {
-      if (t.down) continue
+      if (t.trial || t.down) continue
       const { p } = t
       if (t.riding.active && !inSouth(p) && latitude(p.x, p.z) > passage) {
         relocate(room, t, landing, -Math.PI / 2)
         t.life.water = Math.max(t.life.water, 0.61)
-        t.note('Beyond the storm   ·   Find the council at the cistern')
+        t.note(
+          councilLost(room.war)
+            ? 'The council has fallen   ·   Return at the cistern'
+            : enlisted(t.j)
+              ? 'Southern outpost   ·   Return at the cistern'
+              : 'Beyond the storm   ·   Find the council at the cistern',
+        )
       }
     }
   }

@@ -410,6 +410,7 @@ export function parade(make: Pool) {
     const flight = !southView && c.active
     function populate(list: Crowd[], fear = 0) {
       for (let k = 0; k < list.length; k++) {
+        if (southView && w.resistance && k % 32 >= w.resistance[1]) continue
         const r = list[k],
           ax = r.x - p.x,
           az = r.z - p.z
@@ -448,6 +449,7 @@ export function parade(make: Pool) {
       }
     }
     if (southView) {
+      if (w.resistance?.[1] === 0) return
       populate(crowd.camp)
       for (let i = 0; i < 7; i++) {
         const a = (i * 2 * Math.PI) / 7

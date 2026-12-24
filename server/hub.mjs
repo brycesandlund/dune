@@ -1,8 +1,10 @@
 import { WebSocket, WebSocketServer } from 'ws'
+import { meeting } from './meeting.ts'
+import { dialogue } from './voices.mjs'
 import { Room } from './room.ts'
 import { Snapshot } from './snapshot.ts'
 import { openStore, WorldBusy } from './store.mjs'
-import { CAPACITY, FRAME_TICKS, MAX_SEED, STEP_SECONDS } from '../src/online/protocol.ts'
+import { meetings, CAPACITY, FRAME_TICKS, MAX_SEED, STEP_SECONDS } from '../src/online/protocol.ts'
 
 const path = '/api/world'
 const send = (ws, packet) => {
@@ -92,23 +94,30 @@ function accounts(store, worlds) {
   }
 }
 
-export function multiplayer(server, { store = openStore(), clock = Date.now, automatic = true } = {}) {
+export function multiplayer(
+  server,
+  { store = openStore(), clock = Date.now, automatic = true, voices = dialogue() } = {},
+) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096, perMessageDeflate: false })
   const worlds = new Map()
   const sessions = new WeakMap()
   let closed = false
   const tickMs = STEP_SECONDS * 1000
   function save(host, now, unload = false) {
-    store.commit(host.room, now, unload)
+    if (host.visit) {
+      host.room.dirty = false
+      host.room.departures.clear()
+    } else store.commit(host.room, now, unload)
     host.saved = now
   }
   function retire(host) {
     for (const [owner, data] of host.room.departures) {
       if (data) continue
+      const trial = host.room.trialLosses.delete(owner)
       const peer = host.peers.get(owner)
       if (!peer) continue
       host.peers.delete(owner)
-      send(peer.ws, { type: 'expired' })
+      send(peer.ws, { type: 'expired', trial: trial || undefined })
       peer.ws.close(4002, 'Life ended')
     }
   }
@@ -154,7 +163,7 @@ export function multiplayer(server, { store = openStore(), clock = Date.now, aut
       }
     }
   }
-  function connect(ws, owner) {
+  function connect(ws, owner, local) {
     let host, traveller
     let count = 0,
       start = clock()
@@ -167,6 +176,7 @@ export function multiplayer(server, { store = openStore(), clock = Date.now, aut
       if (closed || !host || host.peers.get(owner)?.ws !== ws) return
       host.peers.delete(owner)
       host.room.leave(owner, clock())
+      if (host.visit) worlds.delete(host.visit)
     })
     ws.on('message', (raw, binary) => {
       if (closed || ws.readyState !== WebSocket.OPEN) return
@@ -200,11 +210,22 @@ export function multiplayer(server, { store = openStore(), clock = Date.now, aut
       )
         return reject(ws, 'Choose a valid world seed and traveller.')
       try {
-        let entry = worlds.get(seed)
+        if (
+          packet.visit !== undefined &&
+          (!local || !meetings.includes(packet.visit) || packet.resume !== undefined)
+        )
+          return reject(ws, 'Unknown visit.')
+        const visit = packet.visit ? Symbol(packet.visit) : undefined
+        const key = visit ?? seed
+        let entry = worlds.get(key)
         if (!entry) {
-          const room = new Room(seed, store.acquire(seed, now))
-          entry = { room, peers: new Map(), next: now + tickMs, saved: now, frame: 0 }
-          worlds.set(seed, entry)
+          const room = new Room(seed, visit ? undefined : store.acquire(seed, now))
+          room.voices = voices
+          // Changing providers or restarting without keys must never bypass
+          // the southern leader. She has an authored fallback for outages.
+          room.war.petition = true
+          entry = { room, visit, peers: new Map(), next: now + tickMs, saved: now, frame: 0 }
+          worlds.set(key, entry)
         }
         const { room, peers } = entry
         room.expire(now)
@@ -215,7 +236,7 @@ export function multiplayer(server, { store = openStore(), clock = Date.now, aut
         if (!room.party.has(owner) && room.party.size >= CAPACITY)
           return reject(ws, 'This world is full. Try again when a traveller leaves.')
         const active = room.party.get(owner)
-        const saved = active ? undefined : store.character(seed, owner)
+        const saved = active || visit ? undefined : store.character(seed, owner)
         // A reconnect names the already established life. A fresh, deliberate
         // join from the lobby is the only way to create or take over a life.
         if (packet.resume !== undefined) {
@@ -227,7 +248,14 @@ export function multiplayer(server, { store = openStore(), clock = Date.now, aut
           if (active && sessions.has(active) && sessions.get(active) !== packet.session)
             return reject(ws, 'This traveller continued on another device.')
         }
-        traveller = room.join(owner, sex, now, saved, active || saved ? undefined : store.names(seed))
+        traveller = room.join(
+          owner,
+          sex,
+          now,
+          saved,
+          active || saved || visit ? undefined : store.names(seed),
+        )
+        if (visit) meeting(room, traveller, packet.visit)
         sessions.set(traveller, packet.session)
         const prior = peers.get(owner)
         const cursor = new Snapshot()
@@ -241,6 +269,12 @@ export function multiplayer(server, { store = openStore(), clock = Date.now, aut
           seed,
           identity: traveller.identity,
           calendar: room.calendar,
+          dialogue: !!voices,
+          provider: voices?.provider,
+          conversations: Object.entries(traveller.threads).map(([name, thread]) => [
+            name,
+            thread.turns.slice(-5),
+          ]),
           frame: cursor.frame(room, traveller),
         })
       } catch (error) {
@@ -263,7 +297,9 @@ export function multiplayer(server, { store = openStore(), clock = Date.now, aut
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return
     }
-    sockets.handleUpgrade(req, socket, head, (ws) => connect(ws, owner))
+    sockets.handleUpgrade(req, socket, head, (ws) =>
+      connect(ws, owner, ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)),
+    )
   }
   server.on('upgrade', upgrade)
   const loop = automatic ? setInterval(() => tick(), tickMs / 2).unref() : undefined
@@ -287,6 +323,7 @@ export function multiplayer(server, { store = openStore(), clock = Date.now, aut
     sockets.close()
     try {
       for (const host of worlds.values()) {
+        for (const traveller of host.room.party.values()) traveller.silence()
         host.room.expire(clock())
         save(host, clock(), true)
       }

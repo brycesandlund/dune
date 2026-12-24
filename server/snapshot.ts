@@ -62,6 +62,7 @@ export class Snapshot {
       scour: scour.profile.slice(0, 8 * scour.count),
     }
     for (const other of room.party.values()) {
+      if (t.trial || other.trial) continue
       if (other !== t && distance(t.p, other.p) < 930) players.push(packOther(other.other()))
       for (const fx of other.battle.flashes) {
         if (fx.remaining <= 0 || Math.min(distance(fx.from, t.p), distance(fx.to, t.p)) > 1800) continue
@@ -77,7 +78,7 @@ export class Snapshot {
         if (distance(t.p, rocket.tip) < 930) frame.rockets.push(rocket)
     }
     for (const [id, a] of room.people) {
-      if (distance(a, t.p) > 930) continue
+      if (t.trial || distance(a, t.p) > 930) continue
       const actor: Actor = [
         id,
         q(a.x),

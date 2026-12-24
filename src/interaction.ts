@@ -1,3 +1,4 @@
+import { enlisted, opposes } from './campaign/house.ts'
 import { talkHeight, talkRange } from './people/lessons.ts'
 import { rackId, type Action as Command } from './online/protocol.ts'
 import type { createWorld } from './world.ts'
@@ -49,7 +50,7 @@ export function interaction(
         d - 0.18
       )
         continue
-      if (!person.local && !has(j, 'voice')) continue
+      if (opposes(j, person) && person.post.id !== 'prefect' && !has(j, 'voice')) continue
       best = d
       found = person
     }
@@ -96,7 +97,8 @@ export function interaction(
     const person = nearest(p)
     if (person)
       return {
-        label: (person.local ? 'Talk to ' : 'Command ') + person.label,
+        label:
+          (!opposes(j, person) || person.post.id === 'prefect' ? 'Talk to ' : 'Command ') + person.label,
         run: () => journal.talk(person),
       }
     if (has(j, 'extractor') && life.water < 0.995)

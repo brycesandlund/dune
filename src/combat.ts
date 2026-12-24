@@ -36,6 +36,7 @@ export interface Battlefield {
   history?: Journey
   hullHealth?: Map<string, number>
   harm?: (person: Person, amount: number, melee: boolean) => boolean
+  targetable?: (person: Person) => boolean
   guarding?: (person: Person) => boolean
 }
 export interface Walker extends Point {
@@ -108,6 +109,11 @@ export function cover(world: Battlefield, p: Point, v: Point, max: number) {
   }
   return range
 }
+// Personal allegiances change valid targets without changing any other
+// observer's copy of the actor or their faction uniform.
+function targetable(world: Battlefield, who: Person) {
+  return world.targetable?.(who) ?? !who.local
+}
 export function traceShot(world: Battlefield, p: Point, v: Point, max: number, edge = 0) {
   let range = cover(world, p, v, max)
   let person: Person | undefined,
@@ -125,7 +131,7 @@ export function traceShot(world: Battlefield, p: Point, v: Point, max: number, e
     }
   }
   for (const who of world.people.values()) {
-    if (who.hp <= 0 || who.local || distance(p, who) > range + 2) continue
+    if (who.hp <= 0 || !targetable(world, who) || distance(p, who) > range + 2) continue
     const scale = who.scale
     for (const [h, r] of [
       [1.666, 0.179],
@@ -217,7 +223,7 @@ export class Battle {
     if (this.injury >= 1) this.j.defeat = 'combat'
   }
   private hurt(who: Person, amount: number, melee = false) {
-    if (who.hp <= 0 || who.local) return
+    if (who.hp <= 0 || !targetable(this.world, who)) return
     this.hitMarker = 0.21
     if (this.world.harm?.(who, amount, melee)) return
     who.hp -= amount
@@ -393,7 +399,8 @@ export class Battle {
   private guard(who: Person, p: Walker, dt: number) {
     const active = who.alert >= 1
     const d = distance(who, p)
-    const far = who.post.weapon === 'maula' ? 38 : 72
+    const close = blade(who.post.weapon)
+    const far = close ? 2.04 : who.post.weapon === 'maula' ? 38 : 72
     const ready = !who.footing.down && !who.disarmed && who.stunned <= 0 && !who.order
     const face = Math.abs(yawDelta(Math.atan2(p.x - who.x, p.z - who.z), who.yaw))
     const chest = up(p, p.eye * 0.72),
@@ -417,14 +424,14 @@ export class Battle {
     this.hot = 3
     if (who.alert === 0 && this.warning <= 0) {
       this.warning = 6
-      this.tell('Sentinel  ·  Leave the perimeter', 2300)
+      this.tell(who.local ? 'Ambush   ·   ' + who.label : 'Sentinel  ·  Leave the perimeter', 2300)
       this.flash('order', eye, chest, 0.18)
     }
     if (who.alert < 1) {
       who.alert += dt * (this.j.equipped ? 0.57 : 0.31)
       return
     }
-    who.alert = this.j.shield ? 4 : 2
+    who.alert = this.j.shield || close ? 4 : 2
     if (who.cooldown > 0 || d > far || face > 0.75) {
       if (who.cooldown < 0.34 && !this.target.has(who)) this.target.set(who, chest)
       return
@@ -458,7 +465,12 @@ export class Battle {
     if (dt > 0 && this.burn) this.cut(p)
     this.advanceRockets(dt, p)
     for (const who of this.world.people.values()) {
-      if (who.local || who.hp <= 0 || who.duty || (this.world.guarding && !this.world.guarding(who)))
+      if (
+        !targetable(this.world, who) ||
+        who.hp <= 0 ||
+        who.duty ||
+        (this.world.guarding && !this.world.guarding(who))
+      )
         continue
       const at = fallen((this.world.history ?? this.j).marks, who.post.id)
       if (at) {

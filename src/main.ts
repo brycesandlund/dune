@@ -1,3 +1,5 @@
+import { arena } from './trial/view.ts'
+import { buttons } from './online/protocol.ts'
 import { campaignAction, campaignHud, campaignHint } from './campaign/hud.ts'
 import { Channel } from './online/channel.ts'
 import { Defence, fronts, type Front } from './defence.ts'
@@ -172,7 +174,7 @@ async function main() {
     ['sietch', { x: 272, z: 347, yaw: 0, pitch: -0.178 }],
     ['entrance', { x: 272, z: 181, yaw: 0, pitch: -0.2 }],
     ['adept', { x: 258, z: 377.4, yaw: 0, pitch: 0.193 }],
-    ['rider', { x: 287, z: 383.3, yaw: 0, pitch: 0.177 }],
+    ['rider', { x: 287, z: 381.3, yaw: 0, pitch: 0.177 }],
     ['aftershock', StreetView.start],
     ['demolition', { x: -1337, z: 358, yaw: -Math.PI / 2, pitch: -0.227 }],
     ['reserve', { x: -364, z: -269.8, yaw: Math.PI, pitch: 0.07 }],
@@ -392,6 +394,7 @@ async function main() {
     defence,
     account?.act,
     world.lockers,
+    account,
   )
   const interactions = interaction(
     world,
@@ -490,6 +493,7 @@ async function main() {
   }
   function recover() {
     if (!playing || dead() || player.free) return
+    if (account?.latest.self.trial) return account.act({ kind: 'signal' })
     if (ritual.active) return drink()
     if (player.footing.down) return account ? account.act({ kind: 'rise' }) : player.footing.rise()
     if (account) {
@@ -1019,6 +1023,7 @@ async function main() {
     audio.pause()
   }
   const look = (dx: number, dy: number) => {
+    if (account?.latest.self.trial?.stage === 'entry') return
     if (!worm.caught && !ritual.active && !journal.visible() && !room?.typing())
       player.look(dx, dy, (range('look') * 0.000022) / zoom())
   }
@@ -1028,6 +1033,15 @@ async function main() {
   canvas.onmousedown = (event) => {
     if (!playing || dead() || ritual.active || journal.visible() || relay.target || room?.typing())
       return
+    if (account?.latest.self.trial) {
+      if (event.button === 0 || event.button === 2)
+        account.act({ kind: 'fire', stab: event.button === 2 })
+      if (!document.pointerLockElement) {
+        dragging = true
+        lock()
+      }
+      return
+    }
     if (
       event.button === 0 &&
       !player.mounted &&
@@ -1113,6 +1127,7 @@ async function main() {
   }
   addEventListener('keydown', (e) => {
     if (
+      !account?.latest.self.trial &&
       room?.key(
         e,
         !journal.visible() &&
@@ -1124,7 +1139,7 @@ async function main() {
       )
     )
       return
-    if (journal.key(e)) return
+    if (!account?.latest.self.trial && journal.key(e)) return
     if (
       e.metaKey ||
       e.altKey ||
@@ -1142,6 +1157,14 @@ async function main() {
     }
     if (e.code === 'Escape') {
       pause()
+      return
+    }
+    if (account?.latest.self.trial) {
+      e.preventDefault()
+      if (e.code === 'KeyE') account.act({ kind: 'signal' })
+      else if (e.code === 'Space') account.act({ kind: 'jump' })
+      else if (e.code === 'KeyH') account.act({ kind: 'shield' })
+      else keys.add(e.code)
       return
     }
     if (ritual.active) {
@@ -1256,7 +1279,10 @@ async function main() {
       player.jump()
     }
     if (e.code === 'KeyP') capture = true
-    if (e.code === 'KeyE') recover()
+    if (e.code === 'KeyE') {
+      e.preventDefault()
+      return recover()
+    }
     if (!account && e.code === 'KeyG') {
       stormPreview = stormOrigin(player.z)
       message(`Sandstorm approaching from the west  ·  ${stormLead} seconds`)
@@ -1527,12 +1553,44 @@ async function main() {
   const passageScreen = el('passage')
   let curtainUntil = 0
   let previousHemisphere = player.x < -24000
+  let focusYaw = 0,
+    focusPitch = 0
+  let ring: ReturnType<typeof arena> | undefined
   function tick(dt: number) {
     if (!account && journal.visible()) return
     if (ritual.active) offering(playing || account ? dt : 0)
     const wind = range('wind') * 0.01
     if (account?.practice)
-      account.advance(playing && !blocked ? dt * Math.min(8, Number(gameSpeed.value)) : 0)
+      account.advance(playing && (!blocked || !!ring) ? dt * Math.min(8, Number(gameSpeed.value)) : 0)
+    // Keep the desert scene resident for the return. Its predicted movement
+    // and combat must never run or send another input while in the ring.
+    if (!first && account && account.latest.self.trial) {
+      const match = account.latest.self.trial
+      if (!ring) {
+        release()
+        tools.close()
+        journal.close(false)
+        room?.close(false)
+        keys.clear()
+        player.yaw = match.yaw
+        player.pitch = match.pitch
+        ring = arena(engine, account.act)
+      }
+      room?.update(playing, pause)
+      if (playing && match.stage !== 'entry') player.arrowLook(dt, keys)
+      if (playing) account.input(buttons(keys), player.yaw, player.pitch, performance.now(), false, true)
+      ring.draw(match, dt, player.yaw, player.pitch, range('motion') / 100)
+      audio.trial(match)
+      return
+    }
+    if (ring && account) {
+      ring.dispose()
+      ring = undefined
+      audio.trial()
+      keys.clear()
+      player.yaw = account.latest.self.yaw
+      player.pitch = account.latest.self.pitch
+    }
     if (account) {
       receive(dt, wind)
       if (journey.war) dispatch(player, journey, life.time, account, playing && !dead(), !!riding.active)
@@ -1653,7 +1711,28 @@ async function main() {
       const facing = Math.cos(player.yaw - Math.atan2(riding.active.dx, riding.active.dz))
       camera.rotation.x = clamp(camera.rotation.x - motion * bow * 0.54 * facing, -1.54, 1.54)
     }
-    camera.fov = mix(camera.fov, lensFov(1.08 + 0.055 * player.sprint, zoom()), 1 - Math.exp(-dt * 19))
+    // Frame the speaker beside the dialogue without changing the player's
+    // actual aim on the server. The conversation stays live during combat.
+    const person = world.company.focus
+    const dx = (person?.x ?? player.x) - player.x,
+      dz = (person?.z ?? player.z) - player.z
+    const distance = Math.hypot(dx, dz)
+    const close = person && distance > 0.24 && distance < 5.1
+    const wide = innerWidth >= 800 && innerHeight >= 510
+    const lens = close ? clamp(distance * 0.81, 1, 2.49) : zoom()
+    camera.fov = mix(camera.fov, lensFov(1.08 + 0.055 * player.sprint, lens), 1 - Math.exp(-dt * 13))
+    const turn = close ? Math.atan2(dx, dz) - player.yaw : 0
+    const offset =
+      close && wide ? Math.atan(0.36 * Math.tan(camera.fov / 2) * engine.getAspectRatio(camera)) : 0
+    const raise = close
+      ? Math.atan2(camera.position.y - person.y - person.scale * (wide ? 1.41 : 1.34), distance) -
+        player.pitch
+      : 0
+    const follow = 1 - Math.exp(-dt * 13)
+    focusYaw = mix(focusYaw, Math.atan2(Math.sin(turn), Math.cos(turn)) + offset, follow)
+    focusPitch = mix(focusPitch, raise, follow)
+    camera.rotation.y += focusYaw
+    camera.rotation.x += focusPitch
     world.animate(player, clock, breathing, windTime, localWind, worm.caught || ritual.active)
     // WebGL normally trades near-field depth for a stable skyline.
     // Restore close focus in the hall as the spout reaches the lips.

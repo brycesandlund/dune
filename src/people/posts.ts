@@ -1,5 +1,5 @@
 import { garrison } from '../campaign/people.ts'
-import { city, burrows, under, mentors } from '../landmarks.ts'
+import { city, burrows, under, mentors, riderPost } from '../landmarks.ts'
 import { guardPost, type Posting } from './patrol.ts'
 import type { Basin } from '../geography.ts'
 
@@ -116,12 +116,13 @@ export function posts(
         route,
       })
     }
-    for (let i = 0; i < 4; i++)
+    const sentries = [under(b, -14, 8), riderPost(b), under(b, -6, -34), under(b, 16, -7)]
+    for (const [i, at] of sentries.entries())
       include({
         id: b.name + i,
         role: i === 0 && b === burrows[0] ? 'adept' : i === 1 && b === burrows[0] ? 'rider' : 'scout',
         variant: [3, 2, 1, 0][i],
-        ...under(b, [-14, 15, -6, 16][i], [8, 14, -34, -7][i]),
+        ...at,
         weapon: i === 2 ? 'maula' : 'crysknife',
         route: i < 2 ? [] : [under(b, 3, -29), under(b, 11, 4), under(b, -8, -4)],
         yaw: (i % 2 ? -0.4 : 0.4) + (b.turn === 1 ? Math.PI : 0),

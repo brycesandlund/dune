@@ -149,11 +149,13 @@
         <span id="speaker"></span
         ><button id="endTalk" type="button" aria-label="End conversation">×</button>
       </header>
+      <div id="voiceNotice" hidden></div>
       <div id="exchange" role="log" aria-live="polite"></div>
+      <div id="replyStatus" role="status" hidden></div>
       <label
         ><input
           id="words"
-          maxlength="245"
+          maxlength="320"
           placeholder="Speak…"
           autocomplete="off"
           aria-label="Say something" />

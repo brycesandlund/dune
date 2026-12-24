@@ -115,6 +115,7 @@ export class Person implements Direction {
   order: 'halt' | 'leave' | 'follow' | 'drop' | undefined
   orderTime = 0
   disarmed = false
+  dropped = false
   constructor(post: Posting) {
     this.disarmed = post.role === 'artisan' || post.role === 'keeper'
     this.post = post
@@ -132,6 +133,8 @@ export class Person implements Direction {
     return this.local ? [0.965, 1.017, 1.06, 1][this.post.variant] : 1.052 + 0.018 * this.post.variant
   }
   get label() {
+    if (this.post.id === 'prefect') return 'Prefect Ordan'
+    if (this.post.id === 'tribe/0') return 'Sura'
     if (this.allied) return this.liberated ? 'Fremen guard' : 'Atreides guard'
     if (this.post.id?.startsWith('tribe/')) return 'Southern elder'
     return this.post.id === 'watch/0' ? 'Saira' : names[this.post.role]

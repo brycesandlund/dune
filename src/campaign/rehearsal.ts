@@ -1,10 +1,13 @@
 // Local diagnostic visits run the same Room, controls and snapshot codec
 // as multiplayer, without opening a socket or touching anyone's save.
+import { trial } from '../trial/duel.ts'
+import { prefect, iron, remnant } from './house.ts'
+import { groups } from './resistance.ts'
 import { Room } from '../../server/room.ts'
 import { Snapshot } from '../../server/snapshot.ts'
 import { STEP_SECONDS, type Input } from '../online/protocol.ts'
 import { city, burrows, supplies } from '../landmarks.ts'
-import { award, draw, skills } from '../journey.ts'
+import { award, draw, skills, recordFall } from '../journey.ts'
 import { START, DAY } from '../cycle.ts'
 import { council, crossing, latitude, passage, trail } from './atlas.ts'
 import { rally } from './state.ts'
@@ -38,7 +41,24 @@ export function rehearsal(name: string, params: URLSearchParams) {
   const at = Number(params.get('at'))
   const age = (base: number, max = 300) =>
     params.has('at') && Number.isFinite(at) ? clamp(at, 0, max) : base
-  if (name === 'invasion' || name === 'duel' || name === 'defence') {
+  if (name === 'trial' || name === 'conquest') {
+    time = START + 3 * DAY - 489
+    w.occupied = time - 315
+    w.invasion = w.occupied - 224
+    w.nextPatrol = w.nextAmbush = w.nextSiege = time + 640
+    if (name === 'trial') {
+      scene(prefect.x + 2, prefect.z, -Math.PI / 2, 0.04)
+      t.trial = trial(false)
+    } else {
+      // One real defender left. Victory still requires a legal hit.
+      const last = remnant[0]
+      for (const g of groups())
+        for (const a of g.members) if (a.id !== last.id) award(room.history, recordFall(a.id, a))
+      award(j, iron)
+      draw(j, 'sword')
+      scene(last.x + 2.28, last.z, -Math.PI / 2, 0.179)
+    }
+  } else if (name === 'invasion' || name === 'duel' || name === 'defence') {
     time = w.invasion + age(name === 'duel' ? 88 : name === 'defence' ? 46 : 43, 224)
     if (name === 'duel') {
       scene(city.x + 468, city.z - 1.8, -1.44, 0.021)
@@ -177,6 +197,7 @@ export function rehearsal(name: string, params: URLSearchParams) {
     identity: t.identity,
     start,
     notes: t.notes,
+    lost: () => room.trialLosses.has('visit'),
     input: (v: Input) => room.input(t, v, ms),
     advance,
   }

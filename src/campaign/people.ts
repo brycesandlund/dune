@@ -1,8 +1,9 @@
+import { trialPost, remnant, outriders } from './house.ts'
 import { city, burrows } from '../landmarks.ts'
 import { boroughs } from '../boroughs.ts'
 import { cellSeed, rand } from '../geography.ts'
 import type { Posting } from '../people/patrol.ts'
-import { south, rangeTo, type Place } from './atlas.ts'
+import { south, hearths, rangeTo, type Place } from './atlas.ts'
 import { hostile, cityAge, trooper, type War } from './state.ts'
 
 // Real, interactive sentries and residents. Large distant foot traffic
@@ -31,7 +32,7 @@ export function garrison(p: Place, add: (post: Posting) => void) {
             { x, z },
           ]
         : [],
-      weapon: k % 3 ? 'lasgun' : 'maula',
+      weapon: id.startsWith('tribe/') ? (k % 7 ? 'crysknife' : 'maula') : k % 3 ? 'lasgun' : 'maula',
     })
   }
   if (rangeTo(p, city) < 1800) {
@@ -56,8 +57,9 @@ export function garrison(p: Place, add: (post: Posting) => void) {
   if (rangeTo(p, south) < 1120) {
     const roll = rand(cellSeed(397, 1, 42))
     for (let i = 0; i < 32; i++) {
-      const a = i * 0.81,
-        r = i < 4 ? 6 : 15 + roll() * 14
+      const a = i * 0.81
+      let r = i < 4 ? 6 : 15 + roll() * 14
+      if (hearths.some((v) => Math.hypot(r * Math.sin(a) - v.x, r * Math.cos(a) - v.z) < 2.6)) r -= 3.6
       post(
         'tribe/' + i,
         south.x + r * Math.sin(a),
@@ -71,6 +73,8 @@ export function garrison(p: Place, add: (post: Posting) => void) {
   }
 }
 export function dropPost(w: War | undefined, id: string): Posting | undefined {
+  if (id === 'prefect') return trialPost
+  if (id.startsWith('remnant/')) return remnant.find((p) => p.id === id)
   if (!w || !id.startsWith('lance/')) return
   const [, n, k] = id.split('/')
   const lift = w.patrols.find((p) => p.id === 'drop-' + n)
@@ -98,16 +102,22 @@ export function relieved(w: War | undefined, t: number, post: Posting) {
   return post.x >= front - 41
 }
 export function friendly(w: War | undefined, t: number, post: Posting) {
-  return !isGuard(post) || !hostile(w, t) || relieved(w, t, post)
+  return post.id.startsWith('remnant/') || !isGuard(post) || !hostile(w, t) || relieved(w, t, post)
 }
 export function deployed(w: War, id: string) {
   if (id.startsWith('lance/')) {
     const carrier = 'drop-' + id.split('/')[1]
     return !w.victory && w.patrols.some((p) => p.id === carrier)
   }
+  if (w.conquest !== undefined && (id.startsWith('tribe/') || id.startsWith('remnant/'))) return false
   if (id.startsWith('tribe/')) return true
   if (w.lost.some((i) => id.startsWith(burrows[i].name))) return false
-  if (w.lost.length === w.sieges.length && (id.endsWith('/guide') || id.endsWith('/lookout')))
-    return false
+  if (id.endsWith('/guide') || id.endsWith('/lookout')) {
+    if (w.conquest !== undefined) return false
+    if (outriders.some((q) => q.id === id)) return true
+    // Survey parties withdraw when the last northern refuge has fallen.
+    if (w.lost.length === w.sieges.length || w.resistance?.slice(2, -1).every((n) => n === 0))
+      return false
+  }
   return true
 }

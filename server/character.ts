@@ -1,3 +1,6 @@
+import type { Trial } from '../src/trial/duel.ts'
+import type { Thread } from './parley.ts'
+import type { Speaker } from '../src/campaign/house.ts'
 import { Player } from '../src/player.ts'
 import { Survival } from '../src/cycle.ts'
 import { Battle } from '../src/combat.ts'
@@ -54,6 +57,9 @@ export function pose(p: Player): Pose {
 }
 export interface SavedCharacter {
   identity: Identity
+  trial?: Trial
+  threads?: Partial<Record<Speaker, Thread>>
+  provokedUntil?: number
   pose: Pose
   vy: number
   footing: object
@@ -116,6 +122,15 @@ export class Traveller {
   lastSay = -Infinity
   lastPlant = -Infinity
   drink?: number
+  trial?: Trial
+  trialReady = false
+  threads: Partial<Record<Speaker, Thread>> = {}
+  speaking?: { turn: number; abort: AbortController }
+  provokedUntil = 0
+  silence() {
+    this.speaking?.abort.abort()
+    this.speaking = undefined
+  }
   history = new Map<string, string>()
   constructor(field: Desert, worm: Worm, identity: Identity, now: number, saved?: SavedCharacter) {
     this.identity = identity
@@ -128,6 +143,9 @@ export class Traveller {
     if (saved) {
       Object.assign(p, saved.pose, { vy: saved.vy, mounted: false })
       Object.assign(p.footing, saved.footing)
+      this.trial = saved.trial
+      this.threads = saved.threads ?? {}
+      this.provokedUntil = saved.provokedUntil ?? 0
       this.life.water = saved.water
       this.pressure = saved.pressure
       this.down = saved.down
@@ -161,6 +179,7 @@ export class Traveller {
     if (this.online && this.notes.length < 32) this.notes.push({ type: 'note', text })
   }
   stop() {
+    this.trialReady = false
     this.keys.clear()
     this.pending.length = 0
     this.seen = this.ack = 0
@@ -177,6 +196,7 @@ export class Traveller {
   presence(connected: boolean, now: number) {
     this.count(now)
     this.engulf = undefined
+    this.silence()
     this.online = connected
     this.grace = connected ? 0 : now + GRACE_MS
     this.stop()
@@ -184,6 +204,7 @@ export class Traveller {
   }
   incapacitate(cause: Cause, now: number) {
     if (this.down) return
+    this.silence()
     this.down = { cause, left: REVIVE_MS }
     this.countedAt = now
     this.keys.clear()
@@ -243,6 +264,7 @@ export class Traveller {
       ...pose(this.p),
       vy: this.p.vy,
       ack: this.ack,
+      trial: this.trial,
       water,
       rate,
       sunlight,
@@ -266,6 +288,9 @@ export class Traveller {
     const { injury, recovery, cooldown, rockets } = this.battle
     return {
       identity: this.identity,
+      trial: this.trial,
+      threads: this.threads,
+      provokedUntil: this.provokedUntil,
       pose: pose(this.p),
       vy: this.p.vy,
       footing: { ...this.p.footing },

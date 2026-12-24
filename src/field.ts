@@ -1,5 +1,16 @@
+import { groups } from './campaign/resistance.ts'
+import { occupied, enlisted, speaker, prefect, writ, needsOath } from './campaign/house.ts'
+import type { Channel } from './online/channel.ts'
 import { welcome } from './campaign/talk.ts'
-import { lastHooks, chapter, objective, scouts, siegeUnderway, standard } from './campaign/state.ts'
+import {
+  lastHooks,
+  chapter,
+  objective,
+  scouts,
+  siegeUnderway,
+  standard,
+  councilLost,
+} from './campaign/state.ts'
 import { trail, inSouth } from './campaign/atlas.ts'
 import { rackId, type Action } from './online/protocol.ts'
 import type { Defence } from './defence.ts'
@@ -60,10 +71,12 @@ export function field(
   defence?: Defence,
   send?: (a: Action) => void,
   lockers?: { spent?: ReadonlySet<string> },
+  account?: Channel,
 ) {
   const form = $('talk') as HTMLFormElement
   const words = $('words') as HTMLInputElement
   const log = $('exchange')
+  const status = $('replyStatus')
   const sheet = $('field')
   const threads = new Map<string, HTMLElement[]>()
   let partner: Partner = 'memory'
@@ -72,6 +85,8 @@ export function field(
   let generation = 0
   let pending: { turn: number; deliver: (response: Lesson) => void; timer: number } | undefined
   function cancelReply() {
+    status.hidden = true
+    form.removeAttribute('aria-busy')
     if (pending) clearTimeout(pending.timer)
     pending = undefined
   }
@@ -103,6 +118,11 @@ export function field(
   function close(relock = true) {
     if (!visible()) return
     generation++
+    if (pending) {
+      send?.({ kind: 'silence', turn: pending.turn })
+      const messages = threads.get(key)
+      if (messages?.at(-1)?.classList.contains('you')) messages.pop()?.remove()
+    }
     cancelReply()
     finish()
     words.blur()
@@ -244,58 +264,115 @@ export function field(
       const state = chapter(w, t)
       const goal = objective(w, t, p, has(j, 'ride'))
       title(inSouth(p) ? 'Southern hemisphere   /   The tribes' : 'Arrakeen   /   ' + standard(w, t))
-      const report = scouts(w, t)
-      if (report && !inSouth(p)) {
-        route(report.name, report.point)
-        add(out, 'p', report.info)
-      }
-      const siege = siegeUnderway(w)
-      if (siege && state === 'liberation' && !inSouth(p)) {
-        const hall = burrows[siege.index]
-        route(hall.name + ' under fire', under(hall, 0, -180))
-        add(
-          out,
-          'p',
-          siege.support
-            ? 'Evacuate before the fleet brings down the cliff.'
-            : 'Bring down the siege ship or take the palace to save the sietch.',
-        )
-      }
-      route(goal.name, goal.point)
-      const description = {
-        peace:
-          'The Atreides hold the city and the spice fields. Prepare for the crossing before the next siege.',
-        invasion: 'The fleet has broken through. Bring a siege laser or rockets to the eastern gate.',
-        occupation:
-          'Destroy harvesters and carriers to delay the next siege. Ride a worm through the southern storm to rally the tribes.',
-        liberation: 'Advance with your troops. Press E at each desert standard to give the next order.',
-        free: 'The tribes hold Arrakeen and the northern spice fields.',
-      }
-      const counsel =
-        t < w.occupied
-          ? 'The tribes will rally if Arrakeen falls. Press E at the cistern to return to South Pass.'
-          : w.rallyAt
-            ? 'Press E at the cistern to rejoin the north.'
-            : 'Press E at the cistern to call the tribes. Everyone here will march north with you.'
-      add(out, 'p', inSouth(p) ? counsel : goal.task + '   ·   ' + description[state])
-      if (state !== 'peace')
-        add(
-          out,
-          'p',
-          w.sieges.length -
-            w.lost.length +
-            ' of ' +
-            w.sieges.length +
-            ' northern sietches remain. ' +
-            (w.delay > 0 ? Math.floor(w.delay / 60) + ' minutes gained by cutting supply lines.' : ''),
-        )
-      if (!inSouth(p) && (has(j, 'ride') || lastHooks(w)) && !w.rallyAt && !p.mounted) {
-        if (goal.point !== trail) route('South pass', trail)
-        add(
-          out,
-          'p',
-          'At South Pass, press E by the cache to draw your hooks. Face the arrow, press T, tune to 60 m and plant with Enter. Move to the flank, jump as the head passes, then press E to cast. Balance with A and D. W breaches and S dives.',
-        )
+      if (enlisted(j) || state === 'conquest') {
+        if (state === 'conquest')
+          add(
+            out,
+            'p',
+            enlisted(j)
+              ? 'Victory. No one remains to oppose the House.'
+              : 'Arrakis has fallen to House Harkonnen.',
+          )
+        else if (state === 'free')
+          add(out, 'p', 'The southern army has taken Arrakeen. Your House has lost the north.')
+        else {
+          add(
+            out,
+            'p',
+            'You serve House Harkonnen. Defeat the remaining Atreides and Fremen. The siege fleet can destroy northern refuges in your absence.',
+          )
+          for (const [i, g] of groups().entries()) {
+            const n = w.resistance?.[i]
+            if (!n) continue
+            const label = g.name + '   ·   ' + n + ' left'
+            if (inSouth(g.point) === inSouth(p)) route(label, g.point)
+            else add(out, 'p', label)
+          }
+          if (inSouth(p)) add(out, 'p', 'Press E at the cistern to return to South Pass.')
+          else if (w.resistance?.[1]) {
+            route('South Pass', trail)
+            add(
+              out,
+              'p',
+              'Press E at the cache for hooks and a thumper. Ride a worm through the storm belt to reach the southern council.',
+            )
+          }
+        }
+      } else {
+        const report = scouts(w, t)
+        if (report && !inSouth(p)) {
+          route(report.name, report.point)
+          add(out, 'p', report.info)
+        }
+        const siege = siegeUnderway(w)
+        if (siege && state === 'liberation' && !inSouth(p)) {
+          const hall = burrows[siege.index]
+          route(hall.name + ' under fire', under(hall, 0, -180))
+          add(
+            out,
+            'p',
+            siege.support
+              ? 'Evacuate before the fleet brings down the cliff.'
+              : 'Bring down the siege ship or take the palace to save the sietch.',
+          )
+        }
+        route(goal.name, goal.point)
+        const description = {
+          peace:
+            'The Atreides hold the city and the spice fields. Prepare for the crossing before the next siege.',
+          invasion: 'The fleet has broken through. Bring a siege laser or rockets to the eastern gate.',
+          occupation: councilLost(w)
+            ? 'There is no army left to call. Protect the surviving Fremen from the siege fleet.'
+            : 'Destroy harvesters and carriers to delay the next siege. Ride a worm through the southern storm to rally the tribes.',
+          liberation:
+            'Advance with your troops. Press E at each desert standard to give the next order.',
+          free: 'The tribes hold Arrakeen and the northern spice fields.',
+        }
+        const counsel = councilLost(w)
+          ? 'The southern council has fallen. Press E at the cistern to return to South Pass.'
+          : t < w.occupied
+            ? 'The tribes will rally if Arrakeen falls. Press E at the cistern to return to South Pass.'
+            : w.rallyAt
+              ? 'Press E at the cistern to rejoin the north.'
+              : needsOath(w, j)
+                ? 'Speak with Sura on the far side of the cistern. Win her pledge to bring the tribes north.'
+                : 'Press E at the cistern to call the tribes. Everyone here will march north with you.'
+        add(out, 'p', inSouth(p) ? counsel : goal.task + '   ·   ' + description[state])
+        if (occupied(w, t) && !w.prefectLost && !inSouth(p)) {
+          route('Prefect Ordan   /   The Trial', prefect)
+          add(
+            out,
+            'p',
+            j.marks.includes(writ)
+              ? 'Ordan has offered you a place. Return to him and press E to enter. Defeat ends this life.'
+              : 'Approach the prefect beyond the eastern gate with empty hands and shield down. Persuade him to sponsor you on Giedi Prime.',
+          )
+        }
+        if (state !== 'peace')
+          add(
+            out,
+            'p',
+            w.sieges.length -
+              w.lost.length +
+              ' of ' +
+              w.sieges.length +
+              ' northern sietches remain. ' +
+              (w.delay > 0 ? Math.floor(w.delay / 60) + ' minutes gained by cutting supply lines.' : ''),
+          )
+        if (
+          !inSouth(p) &&
+          (has(j, 'ride') || lastHooks(w)) &&
+          !councilLost(w) &&
+          !w.rallyAt &&
+          !p.mounted
+        ) {
+          if (goal.point !== trail) route('South pass', trail)
+          add(
+            out,
+            'p',
+            'At South Pass, press E by the cache to draw your hooks. Face the arrow, press T, tune to 60 m and plant with Enter. Move to the flank, jump as the head passes, then press E to cast. Balance with A and D. W breaches and S dives.',
+          )
+        }
       }
     }
     if (!inSouth(p)) {
@@ -359,9 +436,9 @@ export function field(
   }
   function talk(person?: Person) {
     if (visible()) return
-    // Generative narration remains optional. Shared worlds validate lesson
-    // requests and commands using the game's own dialogue rules.
-    if (!checked) {
+    // The optional local reader is for ancestral memory. Named NPCs
+    // use the room's private conversation instead.
+    if (!person && !checked) {
       checked = true
       void fetch('/api/dialogue', { method: 'HEAD', cache: 'no-store' })
         .then((r) => {
@@ -372,20 +449,40 @@ export function field(
     key = person?.post.id ?? 'memory'
     partner = person?.post.role ?? 'memory'
     company.focus = person
+    company.acknowledge()
     form.hidden = false
     quiet()
     $('speaker').textContent = person?.label ?? 'Ancestral memory'
     words.value = ''
-    words.placeholder = partner === 'guard' && !person?.allied ? 'V: Drop your weapon' : 'Speak…'
+    const named = person && speaker(person.post)
+    form.classList.toggle('in-person', !!person)
+    const connected = named && account?.dialogue
+    $('voiceNotice').hidden = !connected
+    if (connected)
+      $('voiceNotice').textContent =
+        'Sent to ' +
+        (account.provider ?? 'hosted AI') +
+        (account.visit ? '  ·  Unsaved visit' : '  ·  Saved with this traveller')
+    words.placeholder = named
+      ? 'Speak freely…'
+      : partner === 'guard' && !person?.allied
+        ? 'V: Drop your weapon'
+        : 'Speak…'
     if (!threads.has(key)) threads.set(key, [])
     log.replaceChildren(...threads.get(key)!)
+    if (named && !log.childElementCount) {
+      for (const [q, a] of account?.conversations.get(named) ?? []) {
+        line(q, 'you')
+        line(a)
+      }
+    }
     const watch = !!person && defence?.allies.includes(person) && defence.state === 'waiting'
     if (watch) words.placeholder = 'Ask for their help…'
     if (!log.childElementCount)
       line(
         watch
           ? 'Two columns are coming. If they hold the line between the lamps for seven seconds, our families have no way out. Will you stand with us?'
-          : ((person && welcome(person, j.war, now())) ?? greeting(partner, j)),
+          : ((person && welcome(person, j.war, now(), j)) ?? greeting(partner, j)),
       )
     else {
       prior = threads.get(key)!.findLast((n) => !n.className)?.textContent ?? ''
@@ -425,11 +522,33 @@ export function field(
       }
     }
     const deliver = (response: Lesson) => {
+      if (response.fallback) line('Dialogue service unavailable   ·   Local reply', 'lesson')
       if (response.order) {
         if (!send && person) compel(person, response.order)
         return line(response.words, 'lesson')
       }
+      if (person) company.acknowledge(!!(response.seal || response.teach))
       line(response.words)
+      if (response.seal === 'trial') {
+        line(
+          'Three captives. Any defeat ends this life. Keep your shield and win to return free. Drop it and win to join House Harkonnen.',
+        )
+        line(
+          'Invitation secured   ·   ' +
+            (matchMedia('(pointer: coarse)').matches
+              ? 'Close to enter the Trial'
+              : 'Esc then E to enter'),
+          'lesson',
+        )
+      }
+      if (response.seal === 'oath')
+        line(
+          'Pledge secured   ·   ' +
+            (matchMedia('(pointer: coarse)').matches
+              ? 'Close and rally the tribes at the cistern'
+              : 'Esc then E at the cistern to rally the tribes'),
+          'lesson',
+        )
       const learn = response.teach
       if (learn) {
         if (!send) award(j, learn)
@@ -441,7 +560,7 @@ export function field(
       }
       // Never replace a concrete lesson, warning or control with improvised
       // text. Superseded responses cannot cross conversations.
-      if (!local || (!response.conversational && partner !== 'memory')) return
+      if (!local || partner !== 'memory') return
       const node = threads.get(key)!.at(-1)!
       waiting = { node, fallback: response.words }
       node.textContent = '…'
@@ -457,9 +576,14 @@ export function field(
         })
     }
     if (send && person) {
+      if (speaker(person.post) && account?.dialogue && !/^v\s*:/i.test(raw)) {
+        status.textContent = person.label + ' is listening'
+        status.hidden = false
+        form.setAttribute('aria-busy', 'true')
+      }
       const timer = window.setTimeout(
         () => reply(token, { words: 'No answer. Try speaking again.' }),
-        5500,
+        14500,
       )
       pending = { turn: token, deliver, timer }
       send({ kind: 'talk', id: person.post.id, line: raw, turn: token })

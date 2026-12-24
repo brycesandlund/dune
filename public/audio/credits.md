@@ -19,3 +19,7 @@ These mono sound effects are original mixes made from the following [CC0 1.0](ht
 The **court** mix is built from [Medium Crowd Chatter](https://freesound.org/people/thetrain1919/sounds/182738/) by thetrain1919 and [Crowd talking / murmur](https://freesound.org/people/trezz77/sounds/546676/) by trezz77, both CC0 1.0.
 
 The offline recipe is in `tools/terrain_audio.py`. The game ships the finished mixes. No third-party audio service or Python dependency is needed during play.
+
+## The Trial
+
+The stereo crowd in **terraces** and **acclaim** comes from a generated recording made for the game with OpenAI Sound. The first mix loops under the fight. The second swells when a fighter falls or the shield is cast aside.

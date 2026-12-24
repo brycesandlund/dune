@@ -2,6 +2,7 @@ import { Model, brass, shade, sides, iron, rubber, type Paint } from '../works/m
 import type { Works } from '../works/scene.ts'
 import { clamp } from '../geography.ts'
 import { drape, canvas, belt, night, carbon, sand, signal } from './cloth.ts'
+import { riderWrap, robeFor } from './insignia.ts'
 import { braid, clothDye, hemLength, wrapDye } from './dyes.ts'
 import { cover, weave, cloak } from './kit.ts'
 import type { Person } from './patrol.ts'
@@ -131,13 +132,13 @@ export function coat(v: number, marshal: boolean, outfit?: number) {
 export function distant(person: Person, works: Works) {
   const { role, variant: v } = person.post
   const visitor = person.traveller
-  const robe = visitor && !visitor.suited
+  const robe = robeFor(person)
   const civic = !!robe || role === 'artisan' || role === 'marshal'
   const hawk = person.allied && !person.liberated
   const c = hawk
     ? uniform
     : robe
-      ? clothDye(visitor.outfit)
+      ? clothDye(robe.outfit)
       : role === 'marshal'
         ? uniform
         : civic
@@ -150,7 +151,7 @@ export function distant(person: Person, works: Works) {
     : person.liberated
       ? 'far freed ' + v
       : robe
-        ? 'far robe ' + visitor.outfit
+        ? 'far robe ' + robe.outfit
         : 'far ' + role + v
   const body = works.instance(prefix, () => {
     const m = new Model()
@@ -159,7 +160,7 @@ export function distant(person: Person, works: Works) {
       c,
       [
         [
-          robe ? -hemLength(visitor.outfit) : civic ? -0.638 : -0.09,
+          robe ? -hemLength(robe.outfit) : civic ? -0.638 : -0.09,
           civic ? 0.34 : 0.165,
           civic ? 0.23 : 0.136,
           robe ? -0.06 : civic ? -0.128 : 0,
@@ -174,7 +175,15 @@ export function distant(person: Person, works: Works) {
     )
     drape(
       m,
-      hawk ? uniform : robe ? wrapDye(visitor.outfit) : person.local ? cover(v) : iron,
+      hawk
+        ? uniform
+        : robe
+          ? wrapDye(robe.outfit)
+          : role === 'rider'
+            ? riderWrap
+            : person.local
+              ? cover(v)
+              : iron,
       [
         [0.455, 0.223, 0.167],
         [0.59, 0.14, 0.14],
@@ -203,7 +212,7 @@ export function distant(person: Person, works: Works) {
     return m
   })
   body.scaling.setAll(person.scale)
-  if (visitor?.woman) body.scaling.x *= 0.9
+  if (visitor?.woman || robe?.woman) body.scaling.x *= 0.9
   const mantle =
     person.local && !hawk && !civic ? works.instance(prefix + ' cloak', () => cloak(v, true)) : undefined
   if (mantle) {

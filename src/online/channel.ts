@@ -1,6 +1,8 @@
 import type { Journey } from '../journey.ts'
 import {
   decodeFrame,
+  meetings,
+  type Meeting,
   type WireFrame,
   STEP_SECONDS,
   type Action,
@@ -47,8 +49,22 @@ export class Channel {
     this.seed = seed
     this.sex = sex
   }
+  provider?: string
+  dialogue = false
+  conversations = new Map<string, [string, string][]>()
+  visit?: Meeting
   practice?: ReturnType<typeof import('../campaign/rehearsal.ts').rehearsal>
   static async visit(name: string, params: URLSearchParams) {
+    const visit = meetings.find((k) => k === name)
+    if (visit && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+      const r = await fetch('/api/traveller', { cache: 'no-store' })
+      if (!r.ok) throw Error('Could not enter the visit.')
+      const c = new Channel(7109, 'woman')
+      c.visit = visit
+      await new Promise<void>((resolve, reject) => c.connect(resolve, reject))
+      window.addEventListener('pagehide', () => c.close(), { once: true })
+      return c
+    }
     const { rehearsal } = await import('../campaign/rehearsal.ts')
     const trip = rehearsal(name, params)
     const c = new Channel(trip.seed, 'woman')
@@ -68,6 +84,10 @@ export class Channel {
     if (f) this.receive(f)
     else this.received = performance.now()
     this.notices.push(...this.practice.notes.splice(0))
+    if (this.practice.lost()) {
+      this.ended = 'You fell in the Trial. Reload to practise again.'
+      this.close()
+    }
   }
   static async open(seed: number, sex: Sex) {
     const c = new Channel(seed, sex)
@@ -107,6 +127,7 @@ export class Channel {
   }
   private receive(raw: WireFrame) {
     const frame = decodeFrame(raw, this.frames.at(-1))
+    if (!!this.latest?.self.trial !== !!frame.self.trial) this.pending.length = 0
     this.received = performance.now()
     this.latest = frame
     if (frame.inventory) this.inventory = frame.inventory
@@ -121,6 +142,9 @@ export class Channel {
     this.online = true
     this.identity = packet.identity
     this.calendar = packet.calendar
+    this.dialogue = !!packet.dialogue
+    this.provider = packet.provider
+    this.conversations = new Map(packet.conversations)
     this.seq = 0
     this.sent = -Infinity
     this.backoff = 350
@@ -137,6 +161,7 @@ export class Channel {
     ws.onopen = () => {
       const join: Join = {
         type: 'join',
+        visit: this.visit,
         seed: this.seed,
         sex: this.sex,
         session: this.session,
@@ -161,7 +186,9 @@ export class Channel {
         const reason =
           packet.type === 'error'
             ? packet.message
-            : 'Your revival window ended. Start a new life in this world.'
+            : packet.trial
+              ? 'You fell in the Trial. This life has ended.'
+              : 'Your revival window ended. Start a new life in this world.'
         this.ended = reason
         this.close()
         failed?.(new Error(reason))
@@ -179,6 +206,10 @@ export class Channel {
         failed?.(new Error('Could not reach the world. Check your connection and allow cookies.'))
         return
       }
+      if (this.visit) {
+        this.ended = 'Visit ended. Reload to try again.'
+        return
+      }
       this.retry = window.setTimeout(() => this.connect(), this.backoff)
       this.backoff = Math.min(4000, this.backoff * 1.7)
     }
@@ -192,7 +223,8 @@ export class Channel {
   act = (action: Action) => {
     if (this.online && this.pending.length < 8) this.pending.push(action)
   }
-  input(mask: number, yaw: number, pitch: number, now: number, aboard = false) {
+  input(mask: number, yaw: number, pitch: number, now: number, aboard = false, arena = false) {
+    if (arena !== !!this.latest.self.trial) return
     const ws = this.ws
     if (
       !this.online ||
@@ -202,6 +234,7 @@ export class Channel {
     const delay = now - this.sent
     if (delay < STEP_SECONDS * 1000 - 1 && !this.pending.length) return
     const packet: Input = { type: 'input', seq: ++this.seq, mask, yaw, pitch }
+    if (arena) packet.arena = true
     if (aboard) packet.aboard = true
     if (this.pending.length) packet.actions = this.pending.splice(0, 4)
     this.sent = now

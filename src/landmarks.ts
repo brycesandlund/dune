@@ -67,12 +67,15 @@ export function buriedLoot(): Find[] {
 export function localBasins(seed: number, x: number, z: number) {
   return basinsIn(seed, x, z, 486, noiseSeed(seed)).filter((b) => Math.hypot(x - b.x, z - b.z) < 402)
 }
+// The second sentry stands in the open aisle in both layouts. The
+// workshops have a full-height furnace where other halls have a bench.
+export const riderPost = (b: Burrow) => under(b, 15, b.turn === 1 ? 12 : 10.9)
 export function mentors() {
   const b = burrows[0]
   return {
     guide: { x: 226.13, z: -252.19 },
     adept: under(b, -14, 8),
-    rider: under(b, 15, 14),
+    rider: riderPost(b),
     marshal: { x: city.x, z: city.z - 85 },
   }
 }

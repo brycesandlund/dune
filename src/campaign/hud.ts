@@ -1,5 +1,8 @@
+import { sector } from './resistance.ts'
+import { enlisted, needsOath, occupied, prefect, writ } from './house.ts'
 import {
   lastHooks,
+  councilLost,
   castGuide,
   blindness,
   chapter,
@@ -28,6 +31,12 @@ const openings: Record<string, string> = {
   burner: 'V   Fly     ·     Space / C   Rise / sink     ·     B   Arm burner   (bright flash in 12 s)',
   pass: 'E   Take supplies     ·     T   Set thumper     ·     Scroll to 60 m     ·     Enter   Plant',
   south: 'V   Land     ·     Approach the central cistern to meet the council',
+  ordan: 'E   Talk to Prefect Ordan     ·     Keep your hands empty and your shield off',
+  sura: 'E   Talk to Sura     ·     Win the council’s support',
+  nima: 'E   Speak to Nima about crossing the sand',
+  hadir: 'E   Ask Hadir about riding a maker',
+  elya: 'E   Speak to Sister Elya about the Voice',
+  varro: 'E   Speak to Captain Varro about his blade or the family secret',
   oath: 'The council will bring everyone here back to Arrakeen',
   retake: 'Advance with your troops     ·     E   Give the order at each standard',
   wildlife: 'Q   Field scope     ·     Scroll to magnify     ·     Move slowly',
@@ -47,7 +56,11 @@ export function campaignHint(visit: string | null) {
 export function campaignAction(w: War, p: Player, time: number, j: Journey, send: Channel['act']) {
   if (p.airborne || p.mounted) return
   const prompt = (label: string) => ({ label, run: () => send({ kind: 'signal' }) })
-  if (inSouth(p) && rangeTo(p, council) < 11.8)
+  if (occupied(w, time) && !w.prefectLost && j.marks.includes(writ) && rangeTo(p, prefect) < 3.25)
+    return prompt('Enter the Trial   ·   Defeat is final')
+  if (inSouth(p) && rangeTo(p, council) < 11.8 && (enlisted(j) || councilLost(w)))
+    return prompt('Return to South Pass')
+  if (inSouth(p) && rangeTo(p, council) < 11.8 && !(occupied(w, time) && needsOath(w, j)))
     return prompt(
       time < w.occupied
         ? 'Return to the northern pass'
@@ -57,9 +70,17 @@ export function campaignAction(w: War, p: Player, time: number, j: Journey, send
     )
   if (rangeTo(p, trail) < 11.7)
     return prompt(
-      !has(j, 'ride') && lastHooks(w) ? 'Take the last maker hooks' : 'Resupply for the crossing',
+      !has(j, 'ride') && (lastHooks(w) || enlisted(j))
+        ? 'Take the last maker hooks'
+        : 'Resupply for the crossing',
     )
-  if (w.rallyAt && !w.victory && rangeTo(p, rally[w.orders.length]) < 16.85 && orderReady(w, time))
+  if (
+    !enlisted(j) &&
+    w.rallyAt &&
+    !w.victory &&
+    rangeTo(p, rally[w.orders.length]) < 16.85 &&
+    orderReady(w, time)
+  )
     return prompt(rally[w.orders.length].order)
 }
 
@@ -107,10 +128,42 @@ export function campaignHud(audio: Soundscape) {
             Math.ceil(s.at + s.seconds - time) +
             ' s'
           : 'Permanent for this life'
+    } else if (!heading && state === 'conquest') {
+      heading = enlisted(j) ? 'Victory   /   House Harkonnen' : 'Arrakis has fallen'
+      info = 'No Fremen or Atreides forces remain'
+    } else if (
+      !heading &&
+      enlisted(j) &&
+      w.resistance &&
+      !riding &&
+      !(hooksDrawn(j) && rangeTo(trail, p) < 380)
+    ) {
+      if (w.victory !== undefined) {
+        heading = 'Defeat   /   Arrakeen is free'
+        info = 'The southern tribes took the palace'
+      } else {
+        const next = sector(w, p, c.latest.actors)
+        const at = w.resistance[0],
+          fremen = w.resistance.slice(1).reduce((a, b) => a + b, 0)
+        heading = 'Harkonnen   /   ' + next.name
+        info =
+          Math.round(rangeTo(next.point, p)) + ' m   ·   ' + at + ' Atreides   ·   ' + fremen + ' Fremen'
+        direction = angle(p, next.point)
+      }
+    } else if (!heading && occupied(w, time) && !w.prefectLost && rangeTo(p, prefect) < 74) {
+      heading = 'Prefect Ordan'
+      info = j.marks.includes(writ)
+        ? 'The Trial awaits   ·   E to enter'
+        : 'Holster with 0 and lower your shield   ·   E to speak'
+      direction = angle(p, prefect)
     } else if (!heading && inSouth(p)) {
       heading = 'Southern hemisphere'
       info =
-        (w.rallyAt ? 'Return north' : 'Council of the tribes') +
+        (w.rallyAt || councilLost(w)
+          ? 'Return north'
+          : occupied(w, time) && needsOath(w, j)
+            ? 'Find Sura by the cistern'
+            : 'Council of the tribes') +
         '   ·   ' +
         Math.round(rangeTo(council, p)) +
         ' m'
@@ -151,7 +204,7 @@ export function campaignHud(audio: Soundscape) {
         direction = angle(p, crossing)
       }
     }
-    if (!heading && s) {
+    if (!heading && s && !enlisted(j)) {
       heading = burrows[s.index].name + '   /   ' + Math.max(0, Math.ceil(siegeEnds(s) - time)) + ' s'
       info = s.support ? 'Evacuate the sietch' : 'Destroy the siege ship'
       direction = angle(p, burrows[s.index])
@@ -183,5 +236,6 @@ export function campaignHud(audio: Soundscape) {
     pointer.hidden = direction === undefined
     if (direction !== undefined) pointer.style.transform = 'rotate(' + (direction - p.yaw) + 'rad)'
     bar.classList.toggle('urgent', !!alarm)
+    bar.classList.toggle('decided', state === 'conquest' && time - w.conquest! < 8 && !alarm && !burn)
   }
 }

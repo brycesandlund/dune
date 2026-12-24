@@ -37,13 +37,23 @@ export type Sex = 'man' | 'woman'
 export type Identity = { id: string; name: string; sex: Sex; outfit: number }
 export type Entry = Identity & { seed: number; down: boolean; left: number }
 export type Profile = { worlds: Entry[] }
-export type Join = { type: 'join'; seed: number; sex: Sex; session?: string; resume?: string }
+export const meetings = ['nima', 'elya', 'hadir', 'varro', 'sura', 'ordan'] as const
+export type Meeting = (typeof meetings)[number]
+export type Join = {
+  type: 'join'
+  visit?: Meeting
+  seed: number
+  sex: Sex
+  session?: string
+  resume?: string
+}
 export type Action =
   | { kind: 'jump' | 'rise' | 'mount' | 'shield' | 'drink' | 'float' | 'burner' | 'signal' }
   | { kind: 'equip'; item?: Weapon | 'hooks' }
   | { kind: 'thumper'; diameter: number }
   | { kind: 'fire'; stab?: boolean; rocket?: boolean }
   | { kind: 'revive' | 'take' | 'extract'; id: string }
+  | { kind: 'silence'; turn: number }
   | { kind: 'talk'; id: string; line: string; turn: number }
   | { kind: 'strike'; target: Target }
   | { kind: 'say'; line: string }
@@ -53,6 +63,7 @@ export type Input = {
   // A mount can rotate underneath the player. While aboard, transmit only
   // changes in look relative to that motion. On foot angles are absolute.
   aboard?: boolean
+  arena?: boolean
   mask: number
   yaw: number
   pitch: number
@@ -71,6 +82,7 @@ export type Pose = Direction & {
   mounted: boolean
 }
 export type Self = Pose & {
+  trial?: import('../trial/duel.ts').Trial
   ack: number
   rescue?: string
   sight?: import('../campaign/state.ts').Sight
@@ -313,6 +325,9 @@ export type Welcome = {
   identity: Identity
   calendar: number
   frame: WireFrame
+  dialogue?: boolean
+  provider?: string
+  conversations?: [string, [string, string][]][]
 }
 export type Notice =
   | { type: 'reply'; turn: number; response: Lesson }
@@ -320,6 +335,6 @@ export type Notice =
   | { type: 'chat'; name: string; text: string }
   | { type: 'relay'; target: Target }
   | { type: 'pickup'; water: boolean }
-  | { type: 'expired' }
+  | { type: 'expired'; trial?: boolean }
   | { type: 'error'; message: string }
 export type Packet = Welcome | WireFrame | Notice

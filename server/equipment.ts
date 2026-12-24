@@ -87,6 +87,7 @@ export function checkBurners(room: Room) {
     if (!world) continue
     dazzleRanks(room, b, world)
     for (const t of room.party.values()) {
+      if (t.trial) continue
       const { p } = t
       const s = exposure(b, { x: p.x, y: p.y + p.eye + p.bob, z: p.z }, p.yaw, p.pitch, world, t.sight)
       if (s) {

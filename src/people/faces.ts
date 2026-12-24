@@ -75,7 +75,7 @@ function eyes(m: Model, skin: Paint, spice: boolean) {
   }
 }
 
-function face(m: Model, variant: number, spice = true) {
+export function face(m: Model, variant: number, spice = true) {
   const skin = shade(dark, [1, 1.42, 0.82, 1.64][variant % 4])
   // Tangent-space sculpt of the glabella, recessed orbit and cheekbone,
   // with a separate shaped bridge so the profile reads in grazing light.

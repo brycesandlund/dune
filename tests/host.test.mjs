@@ -7,15 +7,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import WebSocket from 'ws'
 import { multiplayer } from '../server/hub.mjs'
+import { meeting } from '../server/meeting.ts'
+import { trial } from '../src/trial/duel.ts'
 import { openStore } from '../server/store.mjs'
 import { decodeFrame, GRACE_MS, REVIVE_MS } from '../src/online/protocol.ts'
 
 const timeout = () => AbortSignal.timeout(4000)
-async function host(t, filename = ':memory:', start = 100) {
+async function host(t, filename = ':memory:', start = 100, voices = null) {
   let now = start
   const store = openStore(filename)
   const server = createServer((req, res) => game.accounts(req, res, () => res.writeHead(404).end()))
-  const game = multiplayer(server, { store, automatic: false, clock: () => now })
+  const game = multiplayer(server, { store, voices, automatic: false, clock: () => now })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const origin = 'http://127.0.0.1:' + server.address().port
@@ -319,4 +321,98 @@ test('two hosts cannot simulate and checkpoint the same world concurrently', asy
     b.close()
     await rm(folder, { recursive: true, force: true })
   }
+})
+
+test('a local meeting with the same seed and browser never takes over a life or writes a test world', async (t) => {
+  const h = await host(t)
+  const { cookie } = await h.visit()
+  const live = await h.enter(cookie, 7109)
+  const rehearsal = await h.enter(cookie, 7109, 'woman', { visit: 'ordan' })
+  assert.notEqual(live.packet.identity.id, rehearsal.packet.identity.id)
+  assert.ok(rehearsal.packet.frame.actors.some((a) => a[0] === 'prefect'))
+  assert.ok(!live.packet.frame.actors.some((a) => a[0] === 'prefect'))
+  assert.equal(h.game.worlds.size, 2)
+  const isolated = [...h.game.worlds.values()].find((w) => w.visit)
+  const [peer] = isolated.peers.values()
+  await disconnect({ ...rehearsal, serverSocket: peer.ws })
+  assert.equal(h.game.worlds.size, 1)
+  assert.ok(live.serverSocket.joined)
+  h.advance(50)
+  const lobby = await h.visit(cookie)
+  assert.deepEqual(
+    lobby.data.worlds.map((q) => q.id),
+    [live.packet.identity.id],
+  )
+  const bad = await h.enter(cookie, 7109, 'woman', { visit: 'skip-to-victory' })
+  assert.equal(bad.packet.type, 'error')
+})
+
+test('the host routes replies to the speaker only, and only their own conversation resumes', async (t) => {
+  const content = 'whisper about the far gate'
+  const voices = Object.assign(
+    async (p) => ({ words: 'Understood, ' + p.line, decision: 'talk', memory: 'They whispered.' }),
+    { provider: 'Claude' },
+  )
+  const h = await host(t, ':memory:', 100, voices)
+  const { cookie } = await h.visit()
+  const { cookie: other } = await h.visit()
+  const a = await h.enter(cookie, 334)
+  const b = await h.enter(other, 334)
+  assert.equal(a.packet.provider, 'Claude')
+  const r = h.room(334)
+  const [u] = r.party.values()
+  meeting(r, u, 'nima')
+  const received = once(a.serverSocket, 'message', { signal: timeout() })
+  const event = {
+    type: 'input',
+    seq: 1,
+    yaw: 0,
+    pitch: 0,
+    mask: 0,
+    actions: [{ kind: 'talk', id: '224,-193/guide', line: content, turn: 10 }],
+  }
+  a.ws.send(JSON.stringify(event))
+  await received
+  const answer = new Promise((resolve, reject) => {
+    const stop = setTimeout(() => reject(Error('No reply')), 3500)
+    a.ws.on('message', (raw) => {
+      const data = JSON.parse(raw)
+      if (data.type === 'reply') {
+        clearTimeout(stop)
+        resolve(data)
+      }
+    })
+  })
+  const heard = []
+  b.ws.on('message', (raw) => heard.push(raw.toString()))
+  h.advance(40)
+  await new Promise((resolve) => setImmediate(resolve))
+  h.advance(40)
+  const response = await answer
+  assert.equal(response.turn, 10)
+  assert.ok(response.response.words.includes(content))
+  await disconnect(a)
+  assert.ok(!heard.join('').includes(content))
+  h.advance(GRACE_MS + 100)
+  const again = await h.enter(cookie, 334)
+  assert.deepEqual(again.packet.conversations, [['guide', [[content, response.response.words]]]])
+  assert.ok(!JSON.stringify(again.packet).includes('They whispered.'))
+  await disconnect(b)
+  const fresh = await h.enter(other, 334)
+  assert.deepEqual(fresh.packet.conversations, [])
+})
+
+test('fatal arena result sends the Trial expiry event, then removes only that life from the lobby', async (t) => {
+  const h = await host(t)
+  const { cookie } = await h.visit()
+  const { ws } = await h.enter(cookie, 63)
+  const [u] = h.room(63).party.values()
+  u.trial = trial()
+  u.trial.stage = 'dead'
+  u.trial.age = 3.4
+  const ended = next(ws)
+  h.advance(80)
+  assert.deepEqual(await ended, { type: 'expired', trial: true })
+  assert.equal((await h.visit(cookie)).data.worlds.length, 0)
+  assert.equal(h.room(63), undefined)
 })

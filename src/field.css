@@ -127,8 +127,17 @@
   width: min(622px, 92vw);
   padding-bottom: 12px;
 }
+#voiceNotice {
+  font-size: 12px;
+  letter-spacing: 0.025em;
+  margin: 0.12rem 0 1rem;
+  color: #dac6ae;
+}
 #exchange {
   overflow: auto;
+  overscroll-behavior: contain;
+  padding-right: 0.36rem;
+  user-select: text;
   max-height: min(28dvh, 181px);
   scrollbar-color: #dcad7799 transparent;
 }
@@ -138,7 +147,9 @@
   line-height: 1.36;
 }
 #exchange .you {
-  color: #c2b4a4;
+  color: #d8c3ac;
+  padding-left: 12%;
+  margin: 1.13em 0 0.61em;
   text-align: right;
   font-size: 14px;
 }
@@ -605,5 +616,61 @@ body.inRite #defence {
   #offering button {
     border: 1px solid #ffd9ab91;
     margin: 4px;
+  }
+}
+
+#exchange p {
+  overflow-wrap: anywhere;
+}
+#replyStatus {
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: #e9bd82;
+  margin-top: 12px;
+}
+#replyStatus::after {
+  content: ' ...';
+  animation: listening 1.7s ease-in-out infinite;
+}
+@keyframes listening {
+  50% {
+    opacity: 0.28;
+  }
+}
+#talk[aria-busy] button[type='submit'] {
+  opacity: 0.3;
+}
+
+body:has(#talk:not([hidden])) :is(#situation, #vitals, #nearby) {
+  display: none;
+}
+@media (min-width: 800px) and (min-height: 510px) {
+  #talk.in-person {
+    left: auto;
+    right: var(--edge);
+    width: clamp(355px, 38vw, 612px);
+    transform: none;
+    bottom: 10%;
+    box-shadow: 0 8px 34px #08050547;
+    background: linear-gradient(118deg, #161310ed, #241b15e0);
+  }
+  #talk.in-person #exchange {
+    max-height: min(44dvh, 568px);
+    margin-top: 0.65rem;
+  }
+  #talk.in-person #exchange p:not(.you, .lesson) {
+    font-size: clamp(16px, 1.19vw, 21px);
+  }
+  #talk.in-person #exchange .you {
+    font-size: clamp(14px, 1.04vw, 18px);
+  }
+}
+@media (max-height: 440px) {
+  #voiceNotice {
+    font-size: 10px;
+    margin: 0.1rem 0;
+  }
+  #talk #exchange {
+    max-height: 23dvh;
   }
 }

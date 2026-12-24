@@ -18,7 +18,7 @@ import { Burst } from './plume.ts'
 
 // Weapon, gloves and the section of sleeve in the field of view share
 // a grip transform. The muzzle follows the recoil and breath animation.
-function wielded(w: Weapon, suited: boolean) {
+export function wielded(w: Weapon, suited: boolean) {
   const jacket = suited ? carbon : canvas
   const m = weapon(w)
   const knife = blade(w)
@@ -66,7 +66,7 @@ function wielded(w: Weapon, suited: boolean) {
 }
 // Separate the forearm from the wrist so a slice rotates the blade without
 // revolving the entire sleeve through the camera.
-function bladeSleeve(suited: boolean) {
+export function bladeSleeve(suited: boolean) {
   const m = new Model()
   const jacket = suited ? carbon : canvas
   m.rail(jacket, [0, 0, 0], [0, 0, 1], 0.084, 18, 0.056)

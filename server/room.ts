@@ -1,8 +1,11 @@
+import { duelStep } from '../src/trial/duel.ts'
+import { disarmed, enlisted, iron, opposes } from '../src/campaign/house.ts'
+import { provoke, type Dialogue } from './parley.ts'
 import { Campaign, clearCave } from './campaign.ts'
 import { newWar, hostile, type War } from '../src/campaign/state.ts'
 import { deployed, friendly, relieved } from '../src/campaign/people.ts'
 import { START, heavens } from '../src/cycle.ts'
-import { shelter } from '../src/landmarks.ts'
+import { shelter, chamber } from '../src/landmarks.ts'
 import { station } from '../src/sites.ts'
 import { struck, scarRadius, sweepSeconds } from '../src/strikes.ts'
 import { clamp, cellSeed, rand } from '../src/geography.ts'
@@ -45,6 +48,11 @@ export interface SavedWorld {
 export class Room {
   readonly war: War
   readonly campaign = new Campaign()
+  voices?: Dialogue
+  owner(t: Traveller) {
+    for (const [owner, q] of this.party) if (t === q) return owner
+    return t.identity.id
+  }
   readonly seed: number
   readonly calendar: number
   time: number
@@ -67,6 +75,7 @@ export class Room {
   dirty = false
   // The transport commits the world and these final writes atomically
   // before unloading a room. A null entry retires that character for good.
+  readonly trialLosses = new Set<string>()
   readonly departures = new Map<string, SavedCharacter | null>()
   constructor(seed: number, saved?: SavedWorld) {
     this.seed = seed
@@ -111,6 +120,22 @@ export class Room {
         const { footing, ...rest } = saved
         Object.assign(person, rest)
         Object.assign(person.footing, footing)
+        // Older saves may have a stationary resident inside a furnace.
+        // Restore only those embedded guards to their new, open posts.
+        if (
+          person.hp > 0 &&
+          chamber(post.x, post.z) &&
+          !post.route.length &&
+          this.field.trace(
+            { x: person.x, y: person.y + 0.85, z: person.z },
+            { x: 1, y: 0, z: 0 },
+            0.05,
+          ) < 0.05
+        ) {
+          person.x = post.x
+          person.z = post.z
+          person.y = this.field.floor(post.x, post.z) - 0.031
+        }
         this.dormant.delete(id)
       } else {
         const dead = fallen(this.history.marks, id)
@@ -123,7 +148,7 @@ export class Room {
       const post = person.post
       person.allied = post.role === 'guard' && friendly(this.war, this.time, post)
       person.liberated = relieved(this.war, this.time, post)
-      if (person.allied) person.alert = 0
+      if (person.allied && !this.war.resistance) person.alert = 0
       if (this.field.destroyed(post.x, post.z)) this.people.delete(id)
       else if (!this.field.posts.has(id)) {
         if (person.hp > 0 && this.campaign.post(this, post)) this.dormant.set(id, patrolState(person))
@@ -233,11 +258,14 @@ export class Room {
         hulls: field.hulls,
         history: this.history,
         hullHealth: this.hullHealth,
+        targetable: (who) => t.foes.get(who.post.id) === who,
         guarding: (who) => this.targets.get(who) === t,
         harm: (who, amount, close) => {
+          if (who.post.id === 'prefect') provoke(this, t)
           if (this.campaign.hit(this, who, amount)) return true
           for (const q of this.party.values())
             if (who === q.target) {
+              if (q.trial) return true
               q.battle.wound(amount, q.p, close, q.j.shield, t.p)
               return true
             }
@@ -300,7 +328,7 @@ export class Room {
     }
   }
   down(t: Traveller, cause: Cause, now: number) {
-    if (t.down) return
+    if (t.down || t.trial) return
     this.dismount(t)
     if (t.p.floating) {
       t.p.floating = false
@@ -313,7 +341,9 @@ export class Room {
   // independently of the fixed-step movement and sky simulation.
   expire(now: number) {
     for (const [owner, t] of this.party) {
-      const dead = t.count(now)
+      const lost = t.trial?.stage === 'dead' && (!t.online || t.trial.age - t.trial.since >= 3.3)
+      if (lost) this.trialLosses.add(owner)
+      const dead = lost || t.count(now)
       if (dead || (!t.online && now >= t.grace)) {
         this.dismount(t)
         this.departures.set(owner, dead ? null : t.save())
@@ -328,7 +358,7 @@ export class Room {
     // the latest controls for this tick, preserving actions in order and
     // the relative steering of an already occupied mount.
     const last = t.pending.at(-1)
-    if (last && !last.actions?.length && !!last.aboard === !!v.aboard) {
+    if (last && !last.actions?.length && !!last.aboard === !!v.aboard && !!last.arena === !!v.arena) {
       t.pending.pop()
       if (v.aboard) v = { ...v, yaw: last.yaw + v.yaw, pitch: last.pitch + v.pitch }
     }
@@ -345,14 +375,50 @@ export class Room {
       t.ack = frame.seq
       // Ignore late frames from before a boarding or dismount. Otherwise
       // the old view would steer the ship and undo the worm's own turn.
-      if (!!frame.aboard !== p.mounted) continue
+      if (!!frame.aboard !== p.mounted || !!frame.arena !== !!t.trial) continue
+      if (t.trial) {
+        t.trialReady = true
+        t.trial.yaw = frame.yaw
+        t.trial.pitch = clamp(frame.pitch, -1.54, 1.54)
+        t.keys = unpack(frame.mask)
+        for (const a of frame.actions ?? []) act(this, t, a)
+        continue
+      }
       p.yaw = frame.aboard ? p.yaw + frame.yaw : frame.yaw
       p.pitch = clamp(frame.aboard ? p.pitch + frame.pitch : frame.pitch, -1.54, 1.54)
       t.keys = unpack(frame.mask)
-      for (const a of frame.actions ?? []) act(this, t, a)
+      for (const a of frame.actions ?? []) {
+        act(this, t, a)
+        if (t.trial) break
+      }
     }
     t.pending.length = 0
     if (now - t.inputAt > HOLD_MS) t.keys.clear()
+    if (t.trial) {
+      // A restored fighter cannot be attacked behind a loading screen.
+      // Once the player has control the round keeps running, even in menus.
+      if (!t.online || (!t.trialReady && t.trial.stage !== 'dead')) return
+      const match = t.trial
+      duelStep(match, dt, t.keys)
+      if (match.stage === 'won' && match.dropped && !enlisted(t.j)) {
+        award(t.j, iron)
+        award(t.j, 'sword')
+        this.dirty = true
+      }
+      if (match.stage === 'won' && match.age - match.since >= 5) {
+        t.trial = undefined
+        t.trialReady = false
+        t.keys.clear()
+        t.provokedUntil = 0
+        t.note(
+          enlisted(t.j)
+            ? 'House Harkonnen   ·   Sword received   ·   See field notes'
+            : 'The Trial is over   ·   You return free',
+        )
+        this.dirty = true
+      }
+      return
+    }
     if (t.down) return
     if (t.drink && this.time >= t.drink) {
       t.drink = undefined
@@ -404,10 +470,18 @@ export class Room {
         continue
       }
       let target: Traveller | undefined,
-        d = Infinity
+        visitor: Traveller | undefined,
+        d = Infinity,
+        closest = 4.6
       for (const t of this.party.values()) {
-        if (t.down || t.p.mounted) continue
+        if (t.trial || t.down || t.p.mounted) continue
         const dist = distance(t.p, who)
+        if (dist < closest) {
+          closest = dist
+          visitor = t
+        }
+        if (!opposes(t.j, who)) continue
+        if (id === 'prefect' && disarmed(t.j) && this.time >= t.provokedUntil) continue
         if (dist < d) {
           d = dist
           target = t
@@ -415,7 +489,7 @@ export class Room {
       }
       if (who.order && this.commanders.has(who)) {
         const leader = this.commanders.get(who)!
-        if (this.partyHas(leader) && !leader.down) target = leader
+        if (this.partyHas(leader) && !leader.down && !leader.trial) target = leader
       }
       if (
         target &&
@@ -426,9 +500,25 @@ export class Room {
         (id.startsWith('lance/') || (d < 57 && (id.startsWith('gate/') || id.startsWith('ward/'))))
       )
         who.alert = Math.max(who.alert, 2)
+      // Only the selected opponent's combat simulation advances this guard.
       if (target) this.targets.set(who, target)
-      else this.targets.delete(who)
-      who.update(dt, target?.p ?? { x: who.x + 5000, y: 0, z: who.z }, field.ground, field, false, exit)
+      else {
+        this.targets.delete(who)
+        who.alert = who.aiming = 0
+      }
+      // Water workers take up short blades only when a defector comes
+      // within reach. Never silently rearm someone disarmed by the Voice.
+      if (who.post.role === 'keeper' && target && d < 24 && !who.order && !who.dropped)
+        who.disarmed = false
+      const watch = target ?? visitor
+      who.update(
+        dt,
+        watch?.p ?? { x: who.x + 5000, y: 0, z: who.z },
+        field.ground,
+        field,
+        id === 'prefect',
+        exit,
+      )
       if (before.length || field.waves.length || who.footing.down)
         who.rideSand(dt, field.ground, before, field.waves)
     }
@@ -442,7 +532,7 @@ export class Room {
     let mark: Traveller | undefined,
       best = Infinity
     for (const t of this.party.values()) {
-      if (t.down) continue
+      if (t.trial || t.down || enlisted(t.j)) continue
       const d =
         Math.hypot(t.p.x + 173, t.p.z - 348) - (t === this.pilot ? 300 : t.battle.hot > 0 ? 200 : 0)
       if (d < best) {
@@ -460,7 +550,7 @@ export class Room {
       undefined,
       mark === this.pilot,
     )
-    for (const t of this.party.values()) t.battle.step(dt, t.p, !t.down && !t.p.mounted)
+    for (const t of this.party.values()) if (!t.trial) t.battle.step(dt, t.p, !t.down && !t.p.mounted)
   }
   tick(now: number) {
     this.expire(now)
@@ -474,9 +564,11 @@ export class Room {
     for (const t of this.party.values()) {
       t.syncTarget()
       t.foes.clear()
+      if (t.trial) continue
       this.campaign.opponents(t)
-      for (const [id, person] of this.people) if (!person.local) t.foes.set(id, person)
-      for (const q of this.party.values()) if (q !== t && !q.down) t.foes.set(q.identity.id, q.target)
+      for (const [id, person] of this.people) if (opposes(t.j, person)) t.foes.set(id, person)
+      for (const q of this.party.values())
+        if (q !== t && !q.trial && !q.down) t.foes.set(q.identity.id, q.target)
     }
     for (const t of this.party.values()) this.move(t, dt, now)
     const before = advanceWorms(this, dt, now)
@@ -486,7 +578,7 @@ export class Room {
     const sky = heavens(this.time, this.calendar)
     for (const t of this.party.values()) {
       const { p, j, life } = t
-      if (t.down) continue
+      if (t.trial || t.down) continue
       if (this.time >= t.nextLight) {
         t.nextLight = this.time + 0.24
         t.visibility = this.field.sunlight(p, sky.solar)
