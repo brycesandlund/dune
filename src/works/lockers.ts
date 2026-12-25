@@ -1,7 +1,10 @@
+import type { Drop } from '../drops.ts'
+import { hookHead } from './hooks.ts'
+import { supply } from '../provisions.ts'
 import { rackId } from '../online/protocol.ts'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Direction } from '../cycle.ts'
-import { has, type Journey } from '../journey.ts'
+import { has, type HandTool, type Journey } from '../journey.ts'
 import { buriedLoot, camp, chamber, type Find, type Supply } from '../landmarks.ts'
 import { type Weapon, weapons } from '../arms.ts'
 import type { Terrain } from '../terrain.ts'
@@ -152,11 +155,59 @@ export function stoneBurner() {
   m.post([1.93, 0.44, 0.095, 3], 0, 0.218, 0, 0.07, 0.011, 24)
   return m
 }
-function object(gear: Supply) {
+export function carriedTool(w: HandTool) {
+  const m = supplyModel(w)
+  // Fit the same field model to a carrying grip in front of the knuckles.
+  const scale = w === 'burner' ? 0.58 : 0.51
+  for (let i = 0; i < m.positions.length; i += 3) {
+    m.positions[i] *= scale
+    m.positions[i + 1] = m.positions[i + 1] * scale + 0.063
+    m.positions[i + 2] = m.positions[i + 2] * scale + 0.17
+  }
+  m.rail(rubber, [0, -0.1, 0], [0, 0.09, 0], 0.026, 14)
+  for (const y of [-0.093, 0.082]) m.rail(steel, [0, y, 0], [0, y + 0.034, 0.16], 0.017, 12)
+  return m
+}
+function supplyModel(gear: Supply | HandTool) {
   if (gear === 'stillsuit') return hangingSuit()
   if (Object.hasOwn(weapons, gear)) return weapon(gear as Weapon)
   const m = new Model()
   if (gear === 'burner') return stoneBurner()
+  if (gear === 'scope') {
+    m.box(steel, 0, 0, 0, 0.4, 0.125, 0.15, 0.051)
+    for (const side of sides) {
+      const x = side * 0.125
+      const ring = (paint: Paint, z: number, depth: number, radius: number) =>
+        m.rail(paint, [x, 0, z], [x, 0, z + depth], radius, 20)
+      ring(iron, -0.095, 0.29, 0.106)
+      ring(brass, 0.126, 0.018, 0.11)
+      ring(rubber, 0.153, 0.067, 0.115)
+      ring([0.042, 0.128, 0.148], 0.219, 0.004, 0.091)
+      for (let i = 0; i < 6; i++) ring(rubber, -0.073 + i * 0.025, 0.014, 0.11)
+      ring(steel, -0.174, 0.085, 0.075)
+      ring(rubber, -0.206, 0.052, 0.085)
+      ring([0.031, 0.091, 0.1], -0.209, 0.006, 0.062)
+      ring([0.075, 0.205, 0.226], -0.212, 0.005, 0.048)
+      m.oval([0.42, 0.68, 0.73], x - 0.02, 0.025, -0.215, 0.013, 0.006, 0.002)
+    }
+    m.post(rubber, 0, 0.04, 0, 0.05, 0.047, 16)
+    m.post(brass, 0, 0.087, 0, 0.043, 0.007)
+    m.box(mint, 0, 0.039, -0.079, 0.045, 0.008, 0.006)
+    return m
+  }
+  if (gear === 'thumper') {
+    m.post(steel, 0, -0.49, 0, 0.008, 0.265, 14, 0.048)
+    m.post(iron, 0, -0.225, 0, 0.071, 0.52, 18)
+    m.post(brass, 0, -0.194, 0, 0.078, 0.027, 18)
+    for (let k = 0; k < 7; k++) m.post(rubber, 0, -0.146 + k * 0.039, 0, 0.079, 0.019, 18)
+    m.post(steel, 0, 0.151, 0, 0.094, 0.054, 16)
+    m.post(rubber, 0, 0.207, 0, 0.086, 0.109, 16)
+    m.post(amber, 0, 0.305, 0, 0.09, 0.014, 16)
+    m.post(iron, 0, 0.319, 0, 0.098, 0.058, 16, 0.078)
+    m.post(brass, 0, 0.377, 0, 0.052, 0.012, 16)
+    for (const side of sides) m.rail(steel, [side * 0.063, -0.22, 0], [side * 0.127, -0.361, 0], 0.013)
+    return m
+  }
   if (gear === 'suspensor') {
     for (const s of sides) {
       const x = s * 0.157
@@ -200,6 +251,41 @@ function object(gear: Supply) {
   return m
 }
 
+// Fold each field model flat onto a lighted carrying case. Normalize its
+// bounds once per template, keeping the grip and barrel in proportion.
+function droppedKit(item: Drop['item']) {
+  const m = new Model()
+  const long = item === 'scope' || (Object.hasOwn(weapons, item) && !blade(item as Weapon))
+  m.place([0, 0, 0], [0, long ? Math.PI / 2 : 0, -Math.PI / 2], () => {
+    const kit = item === 'hooks' ? hookHead(1) : supplyModel(item)
+    m.positions = kit.positions
+    m.normals = kit.normals
+    m.colors = kit.colors
+    m.indices = kit.indices
+    m.uvs = kit.uvs
+  })
+  const lo = [Infinity, Infinity, Infinity],
+    hi = [-Infinity, -Infinity, -Infinity]
+  m.positions.forEach((v, i) => {
+    lo[i % 3] = Math.min(lo[i % 3], v)
+    hi[i % 3] = Math.max(hi[i % 3], v)
+  })
+  const scale = Math.min(0.62 / (hi[0] - lo[0]), 0.37 / (hi[2] - lo[2]), 0.22 / (hi[1] - lo[1]))
+  const center = [(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2]
+  for (let i = 0; i < m.positions.length; i++) {
+    m.positions[i] = (m.positions[i] - center[i % 3]) * scale + (i % 3 === 1 ? 0.186 : 0)
+  }
+  m.box(iron, 0, 0, 0, 0.71, 0.31, 0.47, 0.05)
+  m.box(steel, 0, 0.144, 0, 0.73, 0.05, 0.49, 0.037)
+  m.box(rubber, 0, 0.175, 0, 0.671, 0.023, 0.405, 0.035)
+  for (const s of sides) {
+    m.box(mint, 0, 0.146, s * 0.246, 0.245, 0.019, 0.005)
+    m.box(mint, 0, 0.172, s * 0.221, 0.245, 0.007, 0.017)
+    m.box(brass, s * 0.29, 0.096, 0, 0.045, 0.103, 0.491, 0.006)
+  }
+  return m
+}
+
 function lit(model: Model, slot: number) {
   for (let i = 3; i < model.colors.length; i += 4) model.colors[i] += 16 * slot
   return model
@@ -209,9 +295,39 @@ interface Locker extends Find {
   gear: Mesh
 }
 export class Lockers {
-  spent?: Set<string>
+  drops: Drop[] = []
+  private cases = new Map<string, Mesh>()
+  private updateDrops(eye: Direction) {
+    if (!this.drops.length && !this.cases.size) return
+    const seen = new Set<string>()
+    for (const d of this.drops) {
+      const { x, z, yaw, id } = d
+      if (Math.hypot(eye.x - x, eye.z - z) > 90) continue
+      seen.add(id)
+      let mesh = this.cases.get(id)
+      if (!mesh) {
+        mesh = this.works.instance('dropped ' + d.item, () => droppedKit(d.item))
+        this.cases.set(id, mesh)
+      }
+      const grade = (a: number) => {
+        const dx = 0.24 * Math.sin(a),
+          dz = 0.24 * Math.cos(a)
+        return Math.atan((this.works.floor(x + dx, z + dz) - this.works.floor(x - dx, z - dz)) / 0.48)
+      }
+      mesh.position.set(x, this.works.floor(x, z), z)
+      mesh.rotation.set(-grade(yaw), yaw, grade(yaw + Math.PI / 2))
+      this.works.casters.push(mesh)
+    }
+    for (const [id, mesh] of this.cases)
+      if (!seen.has(id)) {
+        mesh.dispose(false, false)
+        this.cases.delete(id)
+      }
+  }
+  provisions = 1
+  spent = new Set<string>()
   private available(l: Locker, j: Journey) {
-    return !this.spent?.has(rackId(l)) && !has(j, l.id)
+    return !has(j, l.id) && supply(this, rackId(l)).count > 0
   }
   private nearby = new Map<string, Locker>()
   private terrain: Terrain
@@ -223,6 +339,7 @@ export class Lockers {
     this.works = works
   }
   update(eye: Direction, j: Journey) {
+    this.updateDrops(eye)
     if (Math.hypot(this.lastX - eye.x, this.lastZ - eye.z) > 30) {
       this.lastX = eye.x
       this.lastZ = eye.z
@@ -237,7 +354,7 @@ export class Lockers {
         base.position.set(item.x, this.terrain.sample(item.x, item.z), item.z)
         if (chamber(item.x, item.z)?.turn === -1) base.rotation.y = Math.PI
         if (id === 'stillsuit') base.rotation.y -= 0.44
-        const gear = this.works.instance('supply ' + id, () => lit(object(id), 1))
+        const gear = this.works.instance('supply ' + id, () => lit(supplyModel(id), 1))
         gear.parent = base
         gear.position.set(0, id === 'stillsuit' ? 1.455 : 1.234, 0.02)
         if (Object.hasOwn(weapons, id)) {

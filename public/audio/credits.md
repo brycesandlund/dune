@@ -1,5 +1,7 @@
 # Field recordings
 
+The group battle cry in `charge.wav` was generated with Sound for Dune World.
+
 These mono sound effects are original mixes made from the following [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) recordings on Freesound.
 
 | Recording | Contributor | Used in |

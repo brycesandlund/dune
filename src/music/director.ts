@@ -95,8 +95,12 @@ export class MusicDirector {
         this.pending = wanted.scene
         this.pendingSince = now
       }
-      const settle = quiet.has(last.scene) ? 3 : 1.8
-      if (now - this.pendingSince < settle || (quiet.has(last.scene) && now - this.since < 8))
+      // Let the phrase resolve after the danger passes. A new threat
+      // still takes over immediately, as does relief from dehydration.
+      const quietBefore = quiet.has(last.scene)
+      const warning = last.scene === 'thirst' || last.scene === 'critical'
+      const settle = quietBefore ? 5 : warning ? 2.5 : 11
+      if (now - this.pendingSince < settle || (quietBefore && now - this.since < 28))
         return { scene: last.scene, event: last.event }
     }
     this.pending = undefined

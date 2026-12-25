@@ -1131,7 +1131,7 @@ body:not(.play) :is(.instrument, #paracompass) {
 }
 @media (max-width: 960px) {
   body:has(#paracompass:not([hidden]), #hydration:not([hidden])) #hint {
-    max-width: calc(100vw - 410px);
+    max-width: calc(100vw - clamp(410px, 52vh, 600px));
   }
 }
 @media (max-width: 680px), (max-height: 530px) {
@@ -1144,11 +1144,16 @@ body:not(.play) :is(.instrument, #paracompass) {
     font-size: 14px;
   }
   body:has(#paracompass:not([hidden]), #hydration:not([hidden])) #hint {
-    bottom: auto;
-    top: 22%;
+    /* Keep the top clear for the day and campaign objective. Fit hints
+       between the instruments, or just above them on narrow screens. */
+    bottom: calc(5vh + 192px);
     max-width: 86vw;
     font-size: 12px;
     padding: 8px 12px;
+    @media (min-width: 520px) {
+      bottom: 7%;
+      max-width: calc(100vw - 360px);
+    }
   }
   #collect {
     bottom: 43%;
@@ -1435,5 +1440,47 @@ body:has(#visitList[open]) #stats {
   }
   #visit {
     padding: 6px 10px;
+  }
+}
+
+#daybreak {
+  position: fixed;
+  top: clamp(96px, 18vh, 230px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 0.35em;
+  pointer-events: none;
+  font-size: clamp(19px, 2.15vw, 38px);
+  font-weight: 450;
+  letter-spacing: 0.35em;
+  text-transform: uppercase;
+  text-shadow:
+    0 2px 6px #240e01e0,
+    0 0 24px #240e01;
+  animation: daybreak 5.8s ease-in-out both;
+}
+#situation:not([hidden]) ~ #daybreak {
+  top: clamp(132px, 24vh, 230px);
+}
+#daybreak span {
+  margin-right: -0.35em;
+}
+#daybreak svg {
+  width: 5.9em;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  fill: none;
+  filter: drop-shadow(0 1px 3px #240e01);
+}
+@keyframes daybreak {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  22%,
+  66% {
+    opacity: 1;
   }
 }

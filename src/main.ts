@@ -6,7 +6,7 @@ import { Defence, fronts, type Front } from './defence.ts'
 import { markLine } from './works/beacons.ts'
 import { fieldVisits } from './visits.ts'
 import { atBasin, pickupVisit, extractionLead, thumperTarget, cuttingSignal } from './works/operation.ts'
-import { Riding } from './riding.ts'
+import { Riding, crosswind } from './riding.ts'
 import { Relay, ShockWave, StreetView } from './reserve.ts'
 import { shelter } from './landmarks.ts'
 import { resolve } from './works/space.ts'
@@ -16,10 +16,22 @@ import { field } from './field.ts'
 import { Ritual } from './ritual.ts'
 import { attend } from './works/keeper.ts'
 import { interaction } from './interaction.ts'
-import { has, newJourney, award, skills, draw, hooksDrawn } from './journey.ts'
+import { cycle, discard, ensureActive, itemName, pickUpDrop, switchable } from './loadout.ts'
+import { nearbyDrop, placeDrop } from './drops.ts'
+import {
+  has,
+  newJourney,
+  award,
+  skills,
+  draw,
+  hooksDrawn,
+  inHand,
+  ownsHandItem,
+  type HandItem,
+} from './journey.ts'
 import { supplies } from './landmarks.ts'
-import { blade, slots, weapons } from './arms.ts'
-import { coordinates, DAY, heavens, PEAK_AIR, Survival, timeLabel } from './cycle.ts'
+import { blade } from './arms.ts'
+import { coordinates, DAY, dayAtDawn, heavens, PEAK_AIR, Survival, timeLabel } from './cycle.ts'
 import { wormCamera } from './wormRenderer.ts'
 import {
   Worm,
@@ -34,6 +46,7 @@ import {
 import { replica } from './online/replica.ts'
 import { presence } from './online/view.ts'
 import { lobby } from './online/lobby.ts'
+import { supply } from './provisions.ts'
 import { equipment, labels, reserve, type Site } from './sites.ts'
 import { Exploration } from './exploration.ts'
 import { paracompass } from './paracompass.ts'
@@ -76,6 +89,7 @@ const pref = [
   ...hudFields,
   dimFlash,
   slider('music'),
+  slider('autoFullscreen'),
 ]
 let timer: number
 function message(text: string, ms = 3100) {
@@ -117,16 +131,31 @@ async function main() {
     scope: true,
     thumper: true,
   }
-  const visibleGear = () => (!account && preview.checked ? allGear : gear)
+  // A diagnostic preview also needs real, removable handheld instruments.
+  const visibleGear = () =>
+    !account && preview.checked ? { ...allGear, scope: gear.scope, thumper: gear.thumper } : gear
   const life = new Survival()
   const journey = savedRun?.journey ?? newJourney()
   if (!account && params.has('kit') && preview.checked) {
     for (const item of Object.keys(supplies)) award(journey, item)
     if (params.get('kit') === '1') {
       for (const k of Object.keys(skills)) award(journey, k)
-      draw(journey)
+      draw(journey, 'crysknife')
     }
   }
+  function previewTools() {
+    if (account) return
+    for (const id of ['scope', 'thumper'] as const) {
+      const key = id + ':preview'
+      if (preview.checked && !gear[id]) found.push(key)
+      else if (!preview.checked && found.includes(key)) found.splice(found.indexOf(key), 1)
+    }
+    Object.assign(gear, equipment(found))
+    if (hudDemo) gear.thermometer = true
+    ensureActive(journey, gear, false)
+  }
+  preview.onchange = previewTools
+  previewTools()
   life.stillsuit = has(journey, 'stillsuit')
   if (savedRun) {
     life.calendar = savedRun.calendar
@@ -286,23 +315,27 @@ async function main() {
   if (!account && region === 'ritual' && !params.has('untrained')) award(journey, 'voice')
   const collect = el('collect')
   const touch = matchMedia('(pointer:coarse)').matches
-  const tools = fieldTools(touch, visibleGear, (diameter) => {
-    if (!playing || dead() || !visibleGear().thumper) return
-    if (account) {
-      account.act({ kind: 'thumper', diameter })
+  const tools = fieldTools(
+    touch,
+    () => inHand(journey),
+    (diameter) => {
+      if (!playing || dead() || journey.tool !== 'thumper' || !gear.thumper) return
+      if (account) {
+        account.act({ kind: 'thumper', diameter })
+        tools.close()
+        return
+      }
+      const target =
+        diameter >= firstCrawlerSize ? thumperTarget(world.works.sounds, player, life.time) : undefined
+      const error = worm.plant(terrain, player, diameter, target?.at)
+      if (error) {
+        message(error, 2200)
+        return
+      }
       tools.close()
-      return
-    }
-    const target =
-      diameter >= firstCrawlerSize ? thumperTarget(world.works.sounds, player, life.time) : undefined
-    const error = worm.plant(terrain, player, diameter, target?.at)
-    if (error) {
-      message(error, 2200)
-      return
-    }
-    tools.close()
-    message('Thumper planted  ·  Move sideways to clear the path')
-  })
+      message('Thumper planted  ·  Move sideways to clear the path')
+    },
+  )
   addEventListener(
     'wheel',
     (event) => {
@@ -314,6 +347,7 @@ async function main() {
         relay.target ||
         event.ctrlKey ||
         event.metaKey ||
+        room?.typing() ||
         !event.deltaY
       )
         return
@@ -339,6 +373,7 @@ async function main() {
       sample: (x, z) => world.works.floor(x, z),
       trace: (p, v, d) => world.works.trace(p, v, d),
       people: world.company.people,
+      fieldLife: world.fieldLife,
       hulls: world.works.hulls,
       hit: world.works.hit,
     },
@@ -375,6 +410,58 @@ async function main() {
   }
   const zoom = () => (flight.active && aiming ? 2.5 : Math.max(tools.rifleZoom, tools.zoom))
   const relay = new Relay((f) => audio.weapon(f))
+  let localDropSerial = 0
+  function changeGrip() {
+    if (!playing || dead() || worm.caught || !switchable(player) || account?.latest.self.trial)
+      return false
+    release()
+    tools.close()
+    battle.cancelAttack()
+    return true
+  }
+  function nextItem() {
+    if (!changeGrip()) return
+    const next = cycle(journey, gear, !!account)
+    if (!next) return message('No items to switch   ·   I   Inventory', 1250)
+    account?.act({ kind: 'cycle' })
+    message(next.label + '   ·   ' + next.use, 1450)
+    audio.pickup('clasp')
+  }
+  function dropItem() {
+    const item = inHand(journey)
+    if (!item || !changeGrip()) return
+    if (player.airborne || player.floating) return message('Land before dropping equipment')
+    if (account) return account.act({ kind: 'drop', item })
+    const drops = world.lockers.drops
+    const at = placeDrop(player, drops, world.works, battle.world)
+    if (!at) return message('Clear some ground for the drop')
+    if (!discard(journey, found, item, false)) return
+    Object.assign(gear, equipment(found))
+    drops.push({ ...at, id: 'drop/' + ++localDropSerial, item })
+    message('Dropped ' + itemName(item))
+  }
+  const canCarry = (item: HandItem) => !ownsHandItem(journey, item, gear)
+  function recoverDrop() {
+    const drops = world.lockers.drops
+    const drop = nearbyDrop(player, drops, world.works, battle.world, canCarry)
+    if (!drop) return
+    return {
+      dropped: true,
+      label: 'Pick up ' + itemName(drop.item),
+      run() {
+        if (!changeGrip()) return
+        if (account) return account.act({ kind: 'take', id: drop.id })
+        const i = drops.indexOf(drop)
+        if (i < 0) return
+        if (!pickUpDrop(journey, found, drop.item))
+          return message('Already carrying ' + itemName(drop.item))
+        drops.splice(i, 1)
+        Object.assign(gear, equipment(found))
+        audio.pickup('clasp')
+        message('Picked up ' + itemName(drop.item))
+      },
+    }
+  }
   const journal = field(
     journey,
     world.company,
@@ -390,18 +477,36 @@ async function main() {
     },
     (target) => relay.start(target),
     visibleGear,
-    (tool) => {
-      battle.cancelAttack()
-      audio.pickup('clasp')
-      if (tool) tools.key(tool === 'scope' ? 'KeyQ' : 'KeyT')
-    },
+    nextItem,
+    dropItem,
     terrain,
     () => life.time,
     defence,
     account?.act,
     world.lockers,
     account,
+    () => world.sites.flags,
   )
+  el('touchPack').onclick = () => {
+    if (
+      playing &&
+      !dead() &&
+      !worm.caught &&
+      !ritual.active &&
+      !relay.target &&
+      !account?.latest.self.trial &&
+      !room?.typing()
+    )
+      journal.inspect(player)
+  }
+  el('touchNext').onclick = nextItem
+  el('touchUse').onclick = () => {
+    if (!playing || dead() || !switchable(player) || journal.visible() || room?.typing()) return
+    if (tools.settingThumper) tools.close()
+    else if (journey.tool) useTool()
+    else if (hooksDrawn(journey)) recover()
+    else if (journey.equipped) fire()
+  }
   const interactions = interaction(
     world,
     journey,
@@ -434,7 +539,7 @@ async function main() {
     const event = ritual.step(dt, account ? { ...journey, marks: journey.marks.slice() } : journey)
     if (event === 'stopper') audio.pickup('clasp')
     if (event === 'sip') audio.pickup('flask')
-    if (event === 'awaken') message('Ancestral memory  ·  Press Enter to listen', 5500)
+    if (event === 'awaken') message('Ancestral memory  ·  Shift + Enter to listen', 5500)
     if (!account && event === 'poison') pause()
     const active = ritual.active
     document.body.classList.toggle('inRite', active)
@@ -502,6 +607,8 @@ async function main() {
     if (account?.latest.self.trial) return account.act({ kind: 'signal' })
     if (ritual.active) return drink()
     if (player.footing.down) return account ? account.act({ kind: 'rise' }) : player.footing.rise()
+    // The advertised pickup must win over boarding a nearby aircraft.
+    if (action && 'dropped' in action && !player.mounted) return action.run()
     if (account) {
       const revive = room?.rescue()
       if (!player.mounted && revive) return revive.run()
@@ -548,21 +655,33 @@ async function main() {
       if (dead()) pause()
       return
     }
-    if (!playing || dead() || player.free || !site || found.includes(site.id)) return
+    if (!playing || dead() || player.free || !site) return
     const { id, item } = site
     const first = !gear.thermometer
-    found.push(id)
+    const { next } = supply(world.lockers, id, !item)
+    if (!next) return
+    if (!item && life.water >= 0.995) {
+      if (first) {
+        gear.thermometer = true
+        found.push(id)
+        audio.pickup('clasp')
+      }
+      return message(first ? 'Thermometer found  ·  Water full' : 'Water full')
+    }
+    world.lockers.spent.add(next)
+    if (!found.includes(id)) found.push(id)
     audio.pickup(item ? 'clasp' : 'flask')
     if (item) gear[item] = true
     else {
       gear.thermometer = true
       life.water = Math.min(1, life.water + reserve)
     }
+    ensureActive(journey, gear, false)
     site = undefined
     collect.hidden = true
     if (!item) message(first ? 'Water recovered  ·  Thermometer found' : 'Water recovered')
-    else if (item === 'scope' && !touch) message('Field scope  ·  Q to look  ·  Scroll to zoom')
-    else if (item === 'thumper' && !touch) message('Thumper  ·  T to set on deep sand')
+    else if (item === 'scope' && !touch) message('Field scope  ·  Q to cycle  ·  Click to look')
+    else if (item === 'thumper' && !touch) message('Thumper  ·  Q to cycle  ·  Click to tune')
     else message(labels[item] + ' recovered')
   }
   collect.onclick = recover
@@ -729,7 +848,7 @@ async function main() {
     pref.forEach((field, i) => {
       if (field.id === 'sun') return
       if (typeof saved[i] === 'string' && field.type !== 'checkbox') field.value = saved[i]
-      if (field.type === 'checkbox') slider(field.id).checked = saved[i] === true
+      if (field.type === 'checkbox' && typeof saved[i] === 'boolean') slider(field.id).checked = saved[i]
     })
   } catch {
     /* use defaults */
@@ -800,6 +919,7 @@ async function main() {
     pref.forEach((field, i) => (field.value = defaults[i]))
     gameSpeed.value = '1'
     slider('perf').checked = false
+    slider('autoFullscreen').checked = true
     refresh()
     selectSize()
     save()
@@ -902,16 +1022,28 @@ async function main() {
     if (range('volume')) audio.start()
     if (playing) message(range('volume') ? 'Sound on' : 'Sound off', 1300)
   }
-  if (!document.fullscreenEnabled) el('fullscreen').hidden = true
-  el('fullscreen').onclick = async () => {
-    if (document.fullscreenElement) await document.exitFullscreen()
-    else await document.documentElement.requestFullscreen()
+  const fullscreen = el('fullscreen')
+  const automatic = slider('autoFullscreen')
+  fullscreen.hidden = el('fullscreenSetting').hidden = !document.fullscreenEnabled
+  function enterFullscreen() {
+    if (!document.fullscreenEnabled || document.fullscreenElement) return
+    // A denied request (e.g. an embedded window) must never prevent play.
+    void document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {
+      if (playing) message('Fullscreen unavailable  ·  Esc for menu')
+    })
+  }
+  fullscreen.onclick = () => {
+    automatic.checked = !document.fullscreenElement
+    save(automatic)
+    if (automatic.checked) enterFullscreen()
+    else void document.exitFullscreen().catch(() => {})
   }
   document.onfullscreenchange = () => {
-    el('fullscreen').classList.toggle('alternate', !!document.fullscreenElement)
-    el('fullscreen').ariaLabel = el('fullscreen').title = document.fullscreenElement
-      ? 'Exit fullscreen'
-      : 'Fullscreen'
+    const full = !!document.fullscreenElement
+    fullscreen.classList.toggle('alternate', full)
+    fullscreen.ariaLabel = fullscreen.title = full ? 'Exit fullscreen' : 'Fullscreen'
+    if (!full) pause()
+    resize()
   }
   function pause() {
     if (!playing) return
@@ -954,7 +1086,9 @@ async function main() {
       location.href = next.href
       return
     }
+    // Both calls need the Play gesture. Fullscreen consumes user activation.
     if (!touch) lock()
+    if (automatic.checked) enterFullscreen()
     audio.start()
     playing = true
     menu.hidden = true
@@ -972,7 +1106,7 @@ async function main() {
         message('No route through deep sand')
     } else if (!started && region === 'shields') {
       battle.hot = 15
-      message('Hold right click to aim   ·   Scroll to zoom   ·   H   Shield   ·   6   Rockets', 4700)
+      message('Hold right click to aim   ·   Scroll to zoom   ·   H   Shield   ·   Q   Rockets', 4700)
     } else if (!started && region === 'hooks' && player.x > 3100) {
       award(journey, 'ride')
       worm.state.count++
@@ -1012,10 +1146,10 @@ async function main() {
       message(
         account && !touch
           ? (campaignHint(campaign) ??
-              'WASD   Move     ·     E   Interact     ·     Y   Speak nearby     ·     Tab   Field notes     ·     Esc   Menu')
+              'WASD   Move     ·     E   Interact     ·     Y   Speak nearby     ·     I   Inventory     ·     Tab   Field notes     ·     Esc   Menu')
           : touch
             ? 'Drag left to move  ·  Swipe right to look'
-            : 'WASD   Move     ·     Shift   Sprint     ·     E   Interact     ·     Tab   Field notes     ·     Esc   Pause',
+            : 'WASD   Move     ·     Shift   Sprint     ·     E   Interact     ·     I   Inventory     ·     Tab   Field notes     ·     Esc   Pause',
         5800,
       )
     started = true
@@ -1047,6 +1181,17 @@ async function main() {
   canvas.oncontextmenu = (e) => {
     if (playing) e.preventDefault()
   }
+  function useTool() {
+    if (journey.tool === 'burner') account?.act({ kind: 'burner' })
+    else if (journey.tool === 'extractor') {
+      const drawWater = interactions.siphon(player)
+      if (drawWater) drawWater.run()
+      else message(life.water >= 0.995 ? 'Water full' : 'Stand beside a fallen person or animal', 1400)
+    } else {
+      message('')
+      tools.use()
+    }
+  }
   canvas.onmousedown = (event) => {
     if (!playing || dead() || ritual.active || journal.visible() || relay.target || room?.typing())
       return
@@ -1068,6 +1213,10 @@ async function main() {
     ) {
       recover()
       return
+    }
+    if (switchable(player) && journey.tool) {
+      if (event.button === 0) useTool()
+      if (event.button === 2) tools.close()
     }
     if (!player.free && !player.footing.down && tools.handsFree && (flight.active || journey.equipped)) {
       if (event.button === 0) {
@@ -1207,9 +1356,10 @@ async function main() {
       return
     }
     if (worm.caught) return
-    if (e.code === 'Tab') {
+    if (e.code === 'Tab' || e.code === 'KeyI') {
       e.preventDefault()
-      journal.notes(player)
+      if (e.code === 'KeyI') journal.inspect(player)
+      else journal.notes(player)
       return
     }
     if (defence && e.code === 'KeyR' && !e.repeat) {
@@ -1227,7 +1377,6 @@ async function main() {
     }
     if (account && !player.mounted && !player.footing.down) {
       if (e.code === 'KeyV') return account.act({ kind: 'float' })
-      if (e.code === 'KeyB') return account.act({ kind: 'burner' })
       if (e.code === 'Space' && player.floating) {
         e.preventDefault()
         keys.add(e.code)
@@ -1238,30 +1387,32 @@ async function main() {
       if (e.code === 'Space') e.preventDefault()
       if (e.code === 'KeyE') return recover()
       if (e.code === 'KeyP') capture = true
-      if (e.code === 'Digit3' || e.code === 'Digit6') {
-        mountedGun = e.code === 'Digit6' ? 'launcher' : 'lasgun'
+      if (e.code === 'KeyQ') {
+        mountedGun = mountedGun === 'lasgun' ? 'launcher' : 'lasgun'
         return message(aircraftWeapon(), 1100)
       }
       keys.add(e.code)
       return
     }
-    if (player.footing.down && /^(Key[TQE]|Enter|NumpadEnter|Space)$/.test(e.code)) {
+    if (player.footing.down && /^(Key[QGE]|Enter|NumpadEnter|Space)$/.test(e.code)) {
       e.preventDefault()
       if (!e.repeat && (e.code === 'Space' || e.code === 'KeyE')) recover()
       return
     }
+    if (e.code === 'KeyQ') return nextItem()
+    if (e.code === 'KeyG' && (account || !e.shiftKey)) return dropItem()
     if (tools.key(e.code)) {
-      if (e.code === 'KeyQ' || e.code === 'KeyT') {
-        release()
-        message('')
-      }
       e.preventDefault()
       return
     }
     if (e.code === 'Enter') {
       e.preventDefault()
-      const person = interactions.nearest(player, has(journey, 'voice') ? 21 : 3.25)
-      if (person || has(journey, 'memory')) journal.talk(person)
+      const awakened = has(journey, 'memory')
+      const person =
+        awakened && e.shiftKey
+          ? undefined
+          : interactions.nearest(player, has(journey, 'voice') ? 21 : 3.25)
+      if (person || awakened) journal.talk(person)
       else message('Move closer to speak')
       return
     }
@@ -1272,24 +1423,6 @@ async function main() {
       message(journey.shield ? 'Shield on  ·  Worms can hear it' : 'Shield off')
       return
     }
-    if (/^Digit[0-6]$/.test(e.code)) {
-      const slot = Number(e.code.slice(-1))
-      const w = slots[slot - 1]
-      if (w && !has(journey, w)) return message(weapons[w].title + '  ·  Not found')
-      release()
-      battle.cancelAttack()
-      tools.close()
-      const item = w === journey.equipped ? undefined : w
-      if (account) {
-        account.act({ kind: 'equip', item })
-        return
-      }
-      draw(journey, item)
-      message(journey.equipped ? weapons[journey.equipped].title : 'Holstered', 1100)
-      return
-    }
-    if (e.code === 'KeyT') message('Find a thumper at a red flag with two stripes')
-    if (e.code === 'KeyQ') message('Find a field scope at a white flag with two stripes')
     if (e.code === 'Space') {
       e.preventDefault()
       if (account) account.act({ kind: 'jump' })
@@ -1301,7 +1434,7 @@ async function main() {
       e.preventDefault()
       return recover()
     }
-    if (!account && e.code === 'KeyG') {
+    if (!account && e.shiftKey && e.code === 'KeyG') {
       stormPreview = stormOrigin(player.z)
       message(`Sandstorm approaching from the west  ·  ${stormLead} seconds`)
     }
@@ -1338,13 +1471,14 @@ async function main() {
     player.jump()
   }
   function prompts() {
-    world.sites.refresh(player.x, player.z, found, gear, zoom() > 1, world.lockers.spent)
+    world.sites.refresh(player.x, player.z, found, gear, world.lockers, zoom() > 1)
     const busy = player.free || player.mounted || dead() || player.footing.down
     site = busy ? undefined : world.sites.nearby(player)
     const hooks = riding.prompt(worm, player)
     action = busy
       ? undefined
       : (room?.rescue() ??
+        recoverDrop() ??
         (account && journey.war
           ? campaignAction(journey.war, player, life.time, journey, account.act)
           : undefined) ??
@@ -1357,15 +1491,26 @@ async function main() {
     collect.hidden = !site && !action && !rise
     if (rise && playing) collect.textContent = touch ? 'Get up' : 'Space  ·  Get up'
     else if (action && playing) collect.textContent = (touch ? '' : 'E  ·  ') + action.label
-    else if (site && playing)
-      collect.textContent =
-        (touch ? '' : 'E  ·  ') +
-        'Recover ' +
-        (site.item
-          ? labels[site.item].toLowerCase()
+    else if (site && playing) {
+      const { item, id } = site
+      const { count } = supply(world.lockers, id, !item)
+      const label = item
+        ? 'Recover ' + labels[item].toLowerCase()
+        : life.water >= 0.995
+          ? gear.thermometer
+            ? 'Water full'
+            : 'Take thermometer'
           : gear.thermometer
-            ? 'water'
-            : 'water & thermometer')
+            ? 'Drink water'
+            : 'Drink & take thermometer'
+      const stock = item
+        ? count > 1
+          ? '  ·  ×' + count
+          : ''
+        : '  ·  ' + count + (count === 1 ? ' flask' : ' flasks')
+      collect.textContent =
+        (touch || (!item && gear.thermometer && life.water >= 0.995) ? '' : 'E  ·  ') + label + stock
+    }
   }
   function instruments(dt: number) {
     const visible = visibleGear()
@@ -1568,7 +1713,27 @@ async function main() {
       collect.hidden = true
     } else if (reaction === 'land') audio.tumble(player.footing.side)
   }
+  const dawn = el('daybreak')
   const passageScreen = el('passage')
+  let shownDay = 0
+  dawn.onanimationend = () => {
+    dawn.hidden = true
+  }
+  function announceDay() {
+    // The world clock runs in the lobby. Wait for a visible frame of play
+    // before counting the current day as announced.
+    if (!playing || dead() || document.hidden || !boot.hidden || blocked || !passageScreen.hidden) {
+      dawn.hidden = true
+      return
+    }
+    const day = Math.max(1, dayAtDawn(life.time))
+    if (day <= shownDay) return
+    shownDay = day
+    dawn.querySelector('span')!.textContent = 'Day ' + day
+    // A sunrise just after joining still gets its full time on screen.
+    if (!dawn.hidden) for (const animation of dawn.getAnimations()) animation.currentTime = 0
+    dawn.hidden = false
+  }
   let curtainUntil = 0
   let previousHemisphere = player.x < -24000
   let focusYaw = 0,
@@ -1691,6 +1856,7 @@ async function main() {
       }
       simulate((dt * rate) / steps, waiting, wind)
     }
+    announceDay()
     const weather = stormAt(terrain.seed, life.time, player.z, stormPreview, player.x)
     const local = stormExposure(weather, player.z, player.x)
     const localWind = mix(wind, 1.65, local.wind)
@@ -1716,7 +1882,8 @@ async function main() {
       local,
       shelter(player.x, player.y, player.z),
     )
-    tools.update(player.yaw, playing && !dead() && !player.footing.down && !room?.typing())
+    journal.refreshInventory()
+    tools.update(player.yaw, playing && !dead() && switchable(player) && !room?.typing())
     const camera = world.camera
     const breathing = ((0.008 + 0.009 * player.sprint) * Math.sin(clock * 1.43) * range('motion')) / 100
     camera.position.set(player.x, player.y + player.eye + player.bob + breathing, player.z)
@@ -1832,11 +1999,18 @@ async function main() {
     }
     const hooks = riding.active?.hooks
     if (hooks) {
+      const slip = hooks.roll + hooks.speed * 0.34
       const text = hooks.exit
         ? 'Releasing'
-        : !hooks.secured
-          ? 'A   ·   Balance   ·   D'
-          : 'A / D  Turn   ·   W  Breach   ·   S  Dive   ·   E  Release'
+        : Math.abs(slip) > 0.59
+          ? slip > 0
+            ? 'A   ·   Lean left'
+            : 'D   ·   Lean right'
+          : !hooks.secured
+            ? 'A   ·   Balance   ·   D'
+            : crosswind(riding.active!) > 0.25
+              ? 'Crosswind   ·   A / D  Balance   ·   S  Brace   ·   E  Release'
+              : 'A / D  Turn   ·   W  Breach   ·   S  Dive   ·   E  Release'
       if (el('mount').textContent !== text) el('mount').textContent = text
       el('tilt').style.setProperty('--lean', String(clamp(hooks.roll, -1, 1)))
       el('tilt').classList.toggle('slip', Math.abs(hooks.roll) > 0.64)

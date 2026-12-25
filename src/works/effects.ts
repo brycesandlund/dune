@@ -6,7 +6,9 @@ import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Works } from './scene.ts'
 import { steel, rubber, Model, brass, type Paint, type V } from './model.ts'
 import { ridingKit } from './hooks.ts'
-import { hooksDrawn } from '../journey.ts'
+import { isHandTool, hooksDrawn, type HandTool } from '../journey.ts'
+import { itemName } from '../loadout.ts'
+import { carriedTool } from './lockers.ts'
 import { weapon } from './arms.ts'
 import { barrel, blade, sightAngles, weapons, type Weapon } from '../arms.ts'
 import type { Battle, Flash, Missile } from '../combat.ts'
@@ -18,12 +20,13 @@ import { Burst } from './plume.ts'
 
 // Weapon, gloves and the section of sleeve in the field of view share
 // a grip transform. The muzzle follows the recoil and breath animation.
-export function wielded(w: Weapon, suited: boolean) {
+export function wielded(w: Weapon | HandTool, suited: boolean) {
   const jacket = suited ? carbon : canvas
-  const m = weapon(w)
-  const knife = blade(w)
+  const device = isHandTool(w)
+  const m = device ? carriedTool(w) : weapon(w)
+  const knife = !device && blade(w)
   const big = w === 'cutter' || w === 'launcher'
-  const pistol = w === 'maula'
+  const pistol = w === 'maula' || device
   const forearm = (a: V, b: V) => {
     m.rail(jacket, a, b, 0.066, 18, 0.051)
     for (let k = 0; k < 9; k++) {
@@ -112,7 +115,8 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
     draw = 0
   function render(p: Player, time: number, dt: number, show: boolean, scope: boolean) {
     const { j } = battle
-    const w = show && !scope ? j.equipped : undefined
+    const w = show && !scope ? (j.equipped ?? j.tool) : undefined
+    const device = isHandTool(w)
     const suited = j.marks.includes('stillsuit')
     const key = w ? (suited ? 'suited ' : 'held ') + w : ''
     if (equipped !== key) {
@@ -121,7 +125,13 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
       draw = 0
     }
     const label = [
-      show && j.equipped ? weapons[j.equipped].title : show && hooksDrawn(j) ? 'Maker hooks' : '',
+      show && j.equipped
+        ? weapons[j.equipped].title
+        : show && j.tool
+          ? itemName(j.tool)
+          : show && hooksDrawn(j)
+            ? 'Maker hooks'
+            : '',
       j.shield ? 'Shield on' : '',
     ]
       .filter(Boolean)
@@ -129,7 +139,7 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
     if (name.textContent !== label) name.textContent = label
     name.hidden = !label
     aim.hidden = !scope
-    dot.hidden = !w || blade(w)
+    dot.hidden = !w || device || blade(w)
     dot.classList.toggle('hit', battle.hitMarker > 0)
     vignette.hidden = battle.injury === 0
     if (!vignette.hidden) vignette.style.opacity = String(clamp(battle.injury * 1.12))
@@ -151,7 +161,7 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
         0.048 * p.sprint + 0.017 * Math.sin(p.phase * Math.PI) * clamp(Math.hypot(p.vx, p.vz) * 0.27)
       const lower =
         0.34 * (1 - smooth(draw)) + shift * 0.54 + p.bob * 0.24 + 0.004 * Math.sin(time * 1.43)
-      const cb = blade(w),
+      const cb = !device && blade(w),
         big = w === 'cutter' || w === 'launcher'
       const far = w === 'maula'
       const hand = big ? 0.259 : far ? 0.177 : 0.18
@@ -159,7 +169,10 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
       const reach = big ? 0.497 : far ? 0.476 : 0.436
       const scale = Math.min(1, Math.max(0.52, camera.getEngine().getAspectRatio(camera)))
       item.scaling.setAll(big ? 0.82 : 1)
-      if (cb) {
+      if (device) {
+        item.position.set(0.211 * scale + shift, -0.22 - lower, 0.407)
+        item.rotation.set(0.15, -0.26, -0.105 + shift)
+      } else if (cb) {
         const cut = bladePose(phase, battle.stab, w === 'sword')
         item.position.set(cut.x * scale + shift, cut.y - lower, cut.z)
         item.rotationQuaternion = Quaternion.RotationYawPitchRoll(

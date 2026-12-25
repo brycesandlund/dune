@@ -27,17 +27,17 @@ test('monitor uses real play time at current loss, including low water and suspe
   assert.equal(hydrationEstimate(rate * 123, rate), '≈2 min left')
 })
 
-test('the starting district always has five independent finds around the original water post', () => {
+test('the central survey ridge spreads five independent finds well beyond the old post', () => {
   for (const seed of [7109, 1, 123, 87139, 2147483646]) {
     const [water, ...items] = district(seed, 0, 0)
     assert.deepEqual(water, { id: '0,0', ...station(seed, 0, 0) })
     assert.deepEqual(items.map((s) => s.item).sort(), Object.keys(labels).sort())
     assert.deepEqual(district(seed, 0, 0), [water, ...items])
     for (const [index, site] of items.entries()) {
-      assert.ok(Math.hypot(site.x - water.x, site.z - water.z) < 90)
+      assert.ok(Math.hypot(site.x - water.x, site.z - water.z) > 150)
       assert.ok(Math.max(Math.abs(site.x), Math.abs(site.z)) < 220)
       for (const other of items.slice(index + 1))
-        assert.ok(Math.hypot(site.x - other.x, site.z - other.z) > 18)
+        assert.ok(Math.hypot(site.x - other.x, site.z - other.z) > 82)
     }
   }
   assert.deepEqual(equipment(['-2,5']), {

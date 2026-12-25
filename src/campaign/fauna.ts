@@ -1,10 +1,8 @@
 import { Model, shade, sides, tau, type Paint, type V } from '../works/model.ts'
-import { rand, cellSeed, smooth, clamp } from '../geography.ts'
-import { START, type Direction } from '../cycle.ts'
-import { urbanFoundation, chamber } from '../landmarks.ts'
-import type { Works } from '../works/scene.ts'
-import type { Company } from '../people/company.ts'
-import { type Pool } from './batches.ts'
+import { rand, smooth, clamp } from '../geography.ts'
+import type { Direction } from '../cycle.ts'
+import { bodyPose, type FieldLife } from './fieldLife.ts'
+import type { Pool } from './batches.ts'
 
 // The fractional material selects short, directional fur at high zoom.
 const dun: Paint = [0.548, 0.306, 0.153, 4.375],
@@ -239,180 +237,51 @@ function hawk() {
   return m
 }
 
-type Den = { x: number; z: number; phase: number; yaw: number; scale: number; fox: boolean }
-function dens(seed: number, cx: number, cz: number) {
-  const list: Den[] = []
-  for (let i = cx - 3; i <= cx + 3; i++)
-    for (let j = cz - 3; j <= cz + 3; j++) {
-      const pick = rand(cellSeed(seed + 19712, i, j))
-      const x = (i + pick()) * 51,
-        z = (j + pick()) * 51
-      if (urbanFoundation(x, z) || chamber(x, z)) continue
-      const fox = pick() < 0.182
-      const brood = fox ? 1 : 1 + Math.floor(pick() * 3)
-      for (let k = 0; k < brood; k++)
-        list.push({
-          x: x + pick() * 5,
-          z: z + pick() * 5,
-          phase: pick() * 41,
-          yaw: pick() * tau,
-          scale: 0.79 + 0.38 * pick(),
-          fox,
-        })
-    }
-  // The little colony below the first dune is easy to find on foot.
-  list.push(
-    { x: -4.03, z: 109.66, phase: 0, yaw: -2.41, scale: 1.14, fox: false },
-    { x: -3.32, z: 110.28, phase: 1.21, yaw: 3.14, scale: 0.9, fox: false },
-    { x: -5, z: 116, phase: 2.812, yaw: 0.16, scale: 1, fox: true },
-  )
-  return list
-}
-
-// Tracks use the common clock. Only a close startle depends on the
-// nearest traveller. No actors or wildlife positions need to be streamed.
-export function wildlife(make: Pool, seed: number, works: Works) {
-  const mice = make('kangaroo mice', mouse, 46)
-  const foxes = make('kit foxes', fox, 32)
-  const birds = make('desert hawks', hawk, 15)
-  let samples: Den[] = [],
-    lastX = Infinity,
-    lastZ = Infinity
-  const nearby: Direction[] = []
-  // Commit to an escape vector at the first rustle. Stepping over
-  // a burrow must never snap the animal to the other side of a foot.
-  const flights = new Map<number, { at: number; yaw: number; x: number; z: number }>()
-  return (p: Direction, time: number, company: Company, storm: number) => {
-    if (storm > 0.88) return
-    for (const [id, q] of flights) if (time - q.at > 15) flights.delete(id)
-    const cx = Math.floor(p.x / 51),
-      cz = Math.floor(p.z / 51)
-    if (cx !== lastX || cz !== lastZ) {
-      samples = dens(seed, cx, cz)
-      lastX = cx
-      lastZ = cz
-    }
-    nearby.length = 0
-    nearby.push(p)
-    for (const person of company.people.values()) if (person.traveller) nearby.push(person)
-    const elapsed = time - START
-    for (const d of samples) {
-      const fox = d.fox,
-        reach = fox ? 102 : 42
-      const r = (d.x - p.x) ** 2 + (d.z - p.z) ** 2
-      if (r > reach * reach || works.destroyed(d.x, d.z)) continue
-      const t = elapsed + d.phase,
-        pace = fox ? 11.95 : 6.3
-      const phase = (t / pace) % 1
-      const move = smooth(clamp((phase - 0.58) / 0.42))
-      const run = Math.sin(move * Math.PI)
-      const home = Math.floor(t / pace)
-      const arc = (home + move) * 2.431
-      const step = fox ? 6.4 : 1.517
-      let x = d.x + step * Math.sin(arc),
-        z = d.z + step * (Math.cos(arc) - 1)
-      const y = works.floor(x, z)
-      let yaw = d.yaw + arc + 0.117 * Math.sin(t * 1.7)
-      const along = 1 - smooth(clamp((phase - 0.89) / 0.11))
-      yaw +=
-        Math.atan2(Math.sin(Math.PI / 2 - d.yaw), Math.cos(Math.PI / 2 - d.yaw)) *
-        smooth(clamp((phase - 0.54) / 0.09)) *
-        along
-      let distance = Infinity
-      let from = p
-      for (const q of nearby) {
-        const k = (x - q.x) ** 2 + (z - q.z) ** 2 + (y - q.y + 1.5) ** 2
-        if (k < distance) {
-          distance = k
-          from = q
-        }
-      }
-      const id = d.x * 169.14 + d.z
-      let flee = flights.get(id)
-      if (!flee && distance < (fox ? 7.6 : 2.07) ** 2) {
-        flee = { at: time, yaw: Math.atan2(x - from.x, z - from.z), x, z }
-        flights.set(id, flee)
-      }
-      let speed = run
-      if (flee) {
-        const dt = time - flee.at
-        const burst = smooth(clamp(dt / (fox ? 2.26 : 1.49)))
-        const length = burst * (fox ? 12.6 : 4.61)
-        const a = flee.yaw + 0.262 * Math.sin(7.6 * burst)
-        const goalX = flee.x + Math.sin(a) * length
-        const goalZ = flee.z + Math.cos(a) * length
-        const back = smooth(clamp((dt - 7) / (fox ? 6 : 4)))
-        yaw += Math.atan2(Math.sin(a - yaw), Math.cos(a - yaw)) * smooth(clamp(dt / 0.16)) * (1 - back)
-        const homeAngle = Math.atan2(x - goalX, z - goalZ) - yaw
-        yaw +=
-          Math.atan2(Math.sin(homeAngle), Math.cos(homeAngle)) *
-          smooth(clamp(13 * back)) *
-          smooth(clamp(12 * (1 - back)))
-        x = goalX + (x - goalX) * back
-        z = goalZ + (z - goalZ) * back
-        speed = Math.max(Math.sin(Math.PI * burst), Math.sin(Math.PI * back), back * run)
-      }
-      const foot = speed * Math.sin(t * (fox ? 18 : 15))
-      const jump = fox ? 0.044 * foot * foot : 0.133 * speed * Math.abs(Math.sin(t * 10.5))
-      const sn = Math.sin(yaw),
-        cs = Math.cos(yaw),
-        l = fox ? 0.29 : 0.076
-      const forward = works.floor(x + sn * l, z + cs * l) - works.floor(x - sn * l, z - cs * l)
-      const across = works.floor(x + cs * l, z - sn * l) - works.floor(x - cs * l, z + sn * l)
-      const grade = Math.hypot(forward, across)
-      if (grade > l * 2.44) continue
-      const pose = fox ? foxes : mice
-      const pitch = -Math.atan2(forward, 2 * l)
-      const bank = Math.atan2(across * Math.cos(pitch), 2 * l)
-      const scale =
-        d.scale *
-        smooth(clamp((l * 2.44 - Math.abs(grade)) / (l * 0.67))) *
-        smooth(clamp((reach - Math.sqrt(r)) / (reach * 0.189))) *
-        smooth(clamp((0.88 - storm) * 4))
-      pose.put(
-        x,
-        (flee ? works.floor(x, z) : y) + jump + (fox ? 0.008 : 0.002),
-        z,
-        yaw,
-        scale,
-        pitch + speed * (fox ? 0.061 * foot : 0.35),
-        bank,
-        0.079 + 0.07 * Math.sin(t * 3.8),
-        0.219 * Math.sin(t * 4.2),
-        foot,
-        0.95,
-      )
-    }
-    // Broad thermals. The shadow passes over the sand before the bird.
-    const u = Math.floor(p.x / 352),
-      v = Math.floor(p.z / 352)
-    for (let i = u - 1; i <= u + 1; i++)
-      for (let j = v - 1; j <= v + 1; j++) {
-        const n = cellSeed(seed + 717, i, j)
-        if (n % 3 === 1) continue
-        const a = elapsed * 0.143 + (n % 70)
-        const x = 352 * i + 65 * Math.sin(a),
-          z = 352 * j + 45 + 93 * Math.cos(a)
-        const r2 = (x - p.x) ** 2 + (z - p.z) ** 2
-        if (r2 > 367 ** 2) continue
-        const h = 68 + Math.sin(a * 0.483) * 21
-        const ground = works.floor(x, z)
-        const y = h + Math.max(ground * 0.83, works.floor(352 * i, 352 * j + 45), ground - 35)
-        const flap =
-          0.063 +
-          0.49 *
-            Math.sin(19.32 * elapsed + (n % 4)) *
-            smooth(clamp(4 * Math.sin(elapsed * 0.83 + (n % 14)) - 2.8))
-        birds.put(
-          x,
-          y,
-          z,
-          Math.atan2(65 * Math.cos(a), -93 * Math.sin(a)),
-          1.17 * smooth(clamp((0.88 - storm) * 3)),
-          0,
-          -0.238,
-          flap,
+export function wildlife(make: Pool, life: FieldLife) {
+  const models = {
+    mouse: make('kangaroo mice', mouse, 46),
+    fox: make('kit foxes', fox, 32),
+    hawk: make('desert hawks', hawk, 15),
+  }
+  return (eye: Direction, time: number, storm: number) => {
+    const haze = smooth(clamp((0.88 - storm) * 4))
+    if (haze > 0)
+      for (const a of life.wildlife.visible.values()) {
+        const fade = a.kind === 'hawk' ? 1 : smooth(clamp((1 - a.range) / 0.189))
+        models[a.kind].put(
+          a.x,
+          a.y,
+          a.z,
+          a.yaw,
+          a.scale * fade * haze,
+          a.pitch,
+          a.bank,
+          a.twitch,
+          a.turn,
+          a.foot,
+          0.95,
         )
       }
+    for (const a of Object.values(life.state.bodies)) {
+      if (a.kind === 'human' || (a.x - eye.x) ** 2 + (a.z - eye.z) ** 2 > 370 ** 2) continue
+      const { fall, y } = bodyPose(a, time)
+      // Settle on one side with the legs and ears clear of the sand.
+      const lift = a.kind === 'hawk' ? 0.068 : a.kind === 'fox' ? 0.102 : 0.042
+      const bank = a.bank ?? 0
+      const roll = a.kind === 'hawk' ? Math.PI : bank < 0 ? -1.53 : 1.53
+      models[a.kind].put(
+        a.x,
+        y + lift * a.scale * fall,
+        a.z,
+        a.yaw,
+        a.scale,
+        (a.pitch ?? 0) * fall + 0.19 * Math.sin(fall * Math.PI),
+        bank * fall + roll * fall,
+        a.kind === 'hawk' ? -0.67 * fall : 0,
+        0,
+        0,
+        a.drained ? 0.48 : 0.84,
+      )
+    }
   }
 }

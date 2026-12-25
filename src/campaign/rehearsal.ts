@@ -3,28 +3,41 @@
 import { trial } from '../trial/duel.ts'
 import { prefect, iron, remnant } from './house.ts'
 import { groups } from './resistance.ts'
+import type { Dialogue } from '../../server/parley.ts'
 import { Room } from '../../server/room.ts'
 import { Snapshot } from '../../server/snapshot.ts'
-import { STEP_SECONDS, type Input } from '../online/protocol.ts'
+import { MAX_SEED, STEP_SECONDS, type Input } from '../online/protocol.ts'
 import { city, burrows, supplies } from '../landmarks.ts'
 import { award, draw, skills, recordFall } from '../journey.ts'
+import { equipment } from '../sites.ts'
 import { START, DAY } from '../cycle.ts'
-import { council, crossing, latitude, passage, trail } from './atlas.ts'
+import { council, sura, crossing, latitude, passage, trail } from './atlas.ts'
 import { rally } from './state.ts'
 import { clamp } from '../geography.ts'
 
-export function rehearsal(name: string, params: URLSearchParams) {
-  const room = new Room(7109)
+export function rehearsal(name: string, params: URLSearchParams, voices?: Dialogue) {
+  const seed = Number(params.get('seed') ?? 7109)
+  const arrival = name === 'arrival'
+  const room = new Room(arrival && Number.isInteger(seed) && seed >= 0 && seed <= MAX_SEED ? seed : 7109)
+  room.voices = voices
+  room.war.petition = true
   const socket = new Snapshot()
   const t = room.join('visit', 'woman', 0)!
   const { p, j } = t,
     { war: w, field } = room
-  for (const key of [...Object.keys(supplies), ...Object.keys(skills)]) award(j, key)
-  draw(j)
-  for (const tool of ['thumper', 'scope', 'paracompass', 'chronometer', 'hydration'])
-    t.found.push(tool + ':practice')
-  t.life.stillsuit = true
-  t.life.water = 1
+  if (!arrival) {
+    for (const key of [...Object.keys(supplies), ...Object.keys(skills)]) award(j, key)
+    for (const tool of ['thumper', 'scope', 'paracompass', 'chronometer', 'hydration'])
+      t.found.push(tool + ':practice')
+    // The visitor starts with the tool featured in the scene.
+    if (['valley', 'skyline', 'raid', 'wildlife'].includes(name)) draw(j, 'scope', equipment(t.found))
+    else if (name === 'burner') draw(j, 'burner')
+    else if (name === 'patrol') draw(j, 'lasgun')
+    else if (name === 'invasion' || name === 'defence') draw(j, 'launcher')
+    else draw(j, 'crysknife')
+    t.life.stillsuit = true
+    t.life.water = 1
+  }
   const scene = (x: number, z: number, yaw: number, pitch = 0, y?: number) => {
     Object.assign(p, {
       x,
@@ -131,7 +144,7 @@ export function rehearsal(name: string, params: URLSearchParams) {
       const from = rally[w.orders.length - 1]?.x ?? city.x + 603
       const x = won ? post.x : from + (post.x - from) * u
       scene(x + 8, city.z - 1.2, -1.556, won ? -0.119 : -0.026)
-    } else if (name === 'oath') scene(council.x + 8, council.z, -Math.PI / 2, 0.064)
+    } else if (name === 'oath') scene(sura.x, sura.z - 2.34, 0, 0.064)
     else scene(council.x + 122, council.z - 64, -1.061, 0.31, 49)
   } else if (name === 'crossing' || name === 'riding') {
     time = START + 3 * DAY - 308
@@ -174,7 +187,10 @@ export function rehearsal(name: string, params: URLSearchParams) {
   } else if (name === 'skyline') scene(city.x + 575, city.z - 381, -1.209, 0.351, 316)
   else if (name === 'market') scene(city.x + 332, city.z - 19, -1.39, 0.036)
   else if (name === 'wildlife') scene(-4, 107.16, -0.012, 0.703)
-  else scene(0, 96, 0, 0.18)
+  else if (name === 'fountain') {
+    scene(burrows[0].x, burrows[0].z - 43, -0.56, 0.14)
+    t.life.water = 0.33
+  } else if (!arrival) scene(0, 96, 0, 0.18)
   room.time = time - STEP_SECONDS
   let ms = 0,
     owed = 0

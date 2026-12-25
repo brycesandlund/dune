@@ -63,9 +63,10 @@ test('wheel and Page keys use only the raised optic, including at the zoom limit
     else globalThis.document = original
   })
   globalThis.document = { getElementById }
+  let held = 'scope'
   const tools = fieldTools(
     false,
-    () => ({ scope: true, thumper: true }),
+    () => held,
     () => {},
   )
   assert.equal(tools.scroll(-80, 0), false)
@@ -86,15 +87,16 @@ test('wheel and Page keys use only the raised optic, including at the zoom limit
   tools.aim(false)
   assert.equal(tools.rifleZoom, 1)
   assert.equal(tools.scroll(-80, 0), false)
-  tools.key('KeyQ')
+  tools.use()
   assert.equal(tools.zoom, 2)
   tools.scroll(-3, 1)
   tools.aim(false)
   assert.equal(tools.zoom, 4)
-  tools.key('KeyQ')
+  tools.use()
   tools.aim(true)
   assert.equal(tools.rifleZoom, 8)
-  tools.key('KeyT')
+  held = 'thumper'
+  tools.use()
   assert.equal(tools.rifleZoom, 1)
   assert.equal(tools.handsFree, false)
   tools.close()

@@ -239,7 +239,8 @@ test('water warnings and combat have release thresholds, not rapid retriggers', 
   assert.equal(d.select(s, 18).scene, 'desert')
   s.night = 1
   assert.equal(d.select(s, 19).scene, 'desert')
-  assert.equal(d.select(s, 29).scene, 'night')
+  assert.equal(d.select(s, 29).scene, 'desert')
+  assert.equal(d.select(s, 47).scene, 'night')
   s.flight.active = true
   s.flight.threat = 0.7
   assert.equal(d.select(s, 30).scene, 'dogfight')
@@ -423,6 +424,20 @@ test('an interrupted fade keeps the louder deck, and missing or broken tracks ca
   assert.equal(music.previous.cue, undefined)
   assert.equal(music.label, '3 tracks')
   assert.equal(at(9, 'combat').cue.id, 221)
+})
+
+test('waiting for revival keeps the opening lament beyond 18 seconds and continues into a second selection', async (t) => {
+  const { at, music } = await player(t, { 314: 'Lament', 313: 'Children', 102: 'Desert' })
+  const loss = at(0, 'loss')
+  assert.equal(loss.cue.id, 314)
+  loss.media.currentTime = 28
+  assert.equal(at(28, 'loss').cue.id, 314)
+  assert.equal(loss.media.paused, false)
+  loss.media.currentTime = loss.cue.end - loss.offset - 1.25
+  assert.equal(at(45, 'loss').cue.id, 313)
+  assert.equal(music.previous.cue.id, 314)
+  music.pause(true)
+  assert.ok(cues.desert.includes(at(45.1, 'desert').cue))
 })
 
 test('the closing passage releases both streams so revival starts a new phrase', async (t) => {

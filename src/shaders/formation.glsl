@@ -53,8 +53,11 @@ vec3 formation(vec3 p,float joint){
     // Keep the mouse upright on a dune, and turn the fox's head
     // around the neck instead of orbiting the centre of the body.
     if(p.y<.27){
+      // Ease out the planted-feet correction as the body rolls onto
+      // its side. Dividing by the sideways up-axis stretches the mesh.
+      float upright=world1.y/max(.001,length(world1.xyz));
       vec2 lean=vec2(world0.y,world2.y)/max(.15,world1.y);
-      p.xz+=lean*max(.0,p.y-.059)*.63;
+      p.xz+=smoothstep(.34,.8,upright)*lean*max(.0,p.y-.059)*.63;
       p.xz=hinge(.64*attack)*p.xz;
     }else{
       vec2 neck=vec2(.0,.189);

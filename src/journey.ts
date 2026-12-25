@@ -11,6 +11,7 @@ import {
   supplies,
   type Supply,
 } from './landmarks.ts'
+import type { Equipment } from './sites.ts'
 import { type Weapon, weapons } from './arms.ts'
 import { guardPost, type Point } from './people/patrol.ts'
 
@@ -24,8 +25,13 @@ export const skills = {
 }
 export type Skill = keyof typeof skills
 export type Reward = Skill | Supply
-export const recovered = 0.183
+export const recovered = 0.3
 export type Defeat = 'combat' | 'water of life' | 'fall' | 'blast'
+export type HandTool = 'extractor' | 'burner' | 'scope' | 'thumper'
+export function isHandTool(item: unknown): item is HandTool {
+  return item === 'extractor' || item === 'burner' || item === 'scope' || item === 'thumper'
+}
+export type HandItem = Weapon | 'hooks' | HandTool
 export interface Journey {
   // Public calendar on the replica. Private character saves contain no world state.
   war?: import('./campaign/state.ts').War
@@ -36,7 +42,9 @@ export interface Journey {
   damage?: Record<string, number>
   releasedAt?: number
   equipped?: Weapon
+  tool?: HandTool
   // A rider from an older checkpoint already owns the pair from the lesson.
+  hookPair?: boolean
   hooks?: boolean
   shield: boolean
   defeat?: Defeat
@@ -47,13 +55,24 @@ export function newJourney(): Journey {
 export function has(j: Journey, what: Reward) {
   return j.marks.includes(what) || (what === 'step' && j.marks.includes('handbook'))
 }
-export function hooksDrawn(j: Journey) {
-  return !j.equipped && j.hooks !== false && has(j, 'ride')
+export function ownsHooks(j: Journey) {
+  return j.hookPair ?? has(j, 'ride')
 }
-export function draw(j: Journey, item?: Weapon | 'hooks') {
-  if (item && !has(j, item === 'hooks' ? 'ride' : item)) return false
-  j.equipped = item === 'hooks' ? undefined : item
-  if (has(j, 'ride')) j.hooks = item === 'hooks'
+export function hooksDrawn(j: Journey) {
+  return !j.equipped && !j.tool && j.hooks !== false && ownsHooks(j)
+}
+export function inHand(j: Journey): HandItem | undefined {
+  return j.equipped ?? j.tool ?? (hooksDrawn(j) ? 'hooks' : undefined)
+}
+export function ownsHandItem(j: Journey, item: HandItem, kit?: Equipment) {
+  if (item === 'scope' || item === 'thumper') return !!kit?.[item]
+  return item === 'hooks' ? ownsHooks(j) : has(j, item)
+}
+export function draw(j: Journey, item?: HandItem, kit?: Equipment) {
+  if (item && !ownsHandItem(j, item, kit)) return false
+  j.tool = isHandTool(item) ? item : undefined
+  j.equipped = item === 'hooks' || isHandTool(item) ? undefined : item
+  if (ownsHooks(j) || j.hooks !== undefined) j.hooks = item === 'hooks'
   return true
 }
 export function award(j: Journey, what: string) {
@@ -119,14 +138,27 @@ export function verifyJourney(previous: Journey, j: Journey, seed: number, p: Po
       (typeof j.hooks !== 'boolean' ||
         !j.marks.includes('ride') ||
         (j.hooks && j.equipped !== undefined))) ||
+    (j.tool !== undefined &&
+      ((j.tool !== 'burner' && j.tool !== 'extractor') ||
+        !has(j, j.tool) ||
+        j.equipped !== undefined ||
+        j.hooks)) ||
     (j.equipped !== undefined &&
       (!Object.hasOwn(weapons, j.equipped) || !j.marks.includes(j.equipped))) ||
     (j.defeat !== undefined && !['combat', 'water of life', 'fall', 'blast'].includes(j.defeat)) ||
     Object.keys(j).some(
       (k) =>
-        !['marks', 'shield', 'equipped', 'hooks', 'defeat', 'flight', 'damage', 'releasedAt'].includes(
-          k,
-        ),
+        ![
+          'marks',
+          'shield',
+          'equipped',
+          'tool',
+          'hooks',
+          'defeat',
+          'flight',
+          'damage',
+          'releasedAt',
+        ].includes(k),
     )
   )
     return null

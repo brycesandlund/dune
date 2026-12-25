@@ -1,3 +1,5 @@
+import { hallWaterKey } from '../src/provisions.ts'
+import { raiderId } from '../src/campaign/population.ts'
 import { Resistance } from './resistance.ts'
 import { trial } from '../src/trial/duel.ts'
 import {
@@ -54,7 +56,7 @@ import {
   siegeShot,
   type Clock,
 } from '../src/campaign/battle.ts'
-import { Person, type Posting } from '../src/people/patrol.ts'
+import type { Posting } from '../src/people/patrol.ts'
 import { distance, type Hull } from '../src/combat.ts'
 import { precinct } from '../src/works/caverns.ts'
 import { losses } from '../src/works/machinery.ts'
@@ -111,7 +113,8 @@ export function signal(room: Room, t: Traveller) {
       distance(p, sponsor) <= 3.25 &&
       time >= t.provokedUntil
     ) {
-      if (!disarmed(t.j)) return t.note('Holster your weapon and lower your shield')
+      if (!disarmed(t.j))
+        return t.note('Cycle to a harmless tool or drop your weapon, then lower your shield')
       t.silence()
       t.battle.cancelAttack()
       t.keys.clear()
@@ -178,10 +181,17 @@ export function signal(room: Room, t: Traveller) {
     return t.note('Learn to ride from Hadir in Sietch Tabr')
   if (rangeTo(p, trail) < 12) {
     if (lastHooks(w) || enlisted(t.j)) award(t.j, 'ride')
-    draw(t.j, 'hooks')
-    if (!t.found.some((key) => key.startsWith('thumper:'))) t.found.push('thumper:pass')
+    const hooks = draw(t.j, 'hooks')
+    const hasThumper = t.found.some((key) => key.startsWith('thumper:'))
+    if (!hasThumper && award(t.j, 'pass-thumper')) t.found.push('thumper:pass')
     t.life.water = 1
-    t.note('Maker hooks ready   ·   Face the storm and place a thumper')
+    t.note(
+      !hooks
+        ? 'Retrieve your maker hooks before riding'
+        : hasThumper || t.found.includes('thumper:pass')
+          ? 'Maker hooks ready   ·   Q for thumper   ·   Click to tune'
+          : 'Retrieve your thumper or find one at a red flag',
+    )
     room.dirty = true
   }
 }
@@ -214,6 +224,7 @@ function ruin(room: Room, index: number, now: number) {
   room.war.lost.push(index)
   const damage = (room.history.damage ??= {})
   damage['g' + index + '.0'] = 100
+  damage[hallWaterKey(b)] = 100
   for (const box of precinct(b)) damage['g' + index + '.' + (box.part ?? 0)] = 100
   for (const [id, r] of room.field.racks) if (chamber(r.x, r.z) === b) damage[id + '.0'] = 100
   for (const r of [under(b, -7.8, -16), under(b, 10, -14)])
@@ -253,10 +264,9 @@ function hull(
 
 export class Campaign {
   private resistance = new Resistance()
-  private wrecks = new Map<string, number>()
+  readonly wrecks = new Map<string, number>()
   private checked = 0
   private lastStage = ''
-  private guards = new Map<string, Person>()
   private nextStrike = new WeakMap<Traveller, number>()
   private ambient = 0
   private lastAttack = 0
@@ -389,6 +399,7 @@ export class Campaign {
       for (let k = 0; k < p.count; k++) {
         if (!trooper(p, k, Math.min(time, lost)).landed) continue
         const id = 'lance/' + p.id.slice(5) + '/' + k
+        if (room.fieldLife.state.bodies[id]) continue
         const post = dropPost(w, id)!
         if (Array.from(room.party.values()).some((t) => rangeTo(t.p, post) < 1080))
           field.posts.set(id, post)
@@ -415,7 +426,11 @@ export class Campaign {
     }
     if (w.ambush) {
       const raid = w.ambush
-      if (time >= raid.at + 16 && losses(room.history, raid.id).lost > time) {
+      if (
+        time >= raid.at + 16 &&
+        losses(room.history, raid.id).lost > time &&
+        [-1, 1].some((side) => !room.fieldLife.state.bodies[raiderId(raid.at, side, 0)])
+      ) {
         award(room.history, 'wreck/' + raid.id + '@' + time.toFixed(3))
         room.dirty = true
       }
@@ -447,14 +462,10 @@ export class Campaign {
   }
   private forces(room: Room, c: Clock) {
     const { field, time, war: w } = room
-    if (w.victory !== undefined) {
-      this.guards.clear()
-      return
-    }
+    if (w.victory !== undefined) return
     const party = Array.from(room.party.values()).filter(
       (t) => !t.trial && !t.down && rangeTo(t.p, city) < 2800,
     )
-    const live = new Set<string>()
     if (party.length)
       for (let i = 0; i < aircraftCount; i++) {
         const f = flightLine(c, i)
@@ -488,30 +499,18 @@ export class Campaign {
           }
         }
         if (!target || nearest > 130) continue
-        live.add(f.id)
-        let enemy = this.guards.get(f.id)
-        if (!enemy) {
-          enemy = new Person({ ...f, role: 'guard', route: [], weapon: 'sword', variant: 0 })
-          enemy.duty = { pace: 0 }
-          this.guards.set(f.id, enemy)
-        }
-        Object.assign(enemy, { x: f.x, y: f.y, z: f.z, yaw: f.yaw })
         const ahead = (target.p.x - f.x) * Math.sin(f.yaw) + (target.p.z - f.z) * Math.cos(f.yaw)
         if (
           nearest < 1.91 &&
           f.swing > 0.67 &&
           ahead > nearest * 0.32 &&
           f.y <= target.p.y + 1.5 &&
-          time >= (this.nextStrike.get(target) ?? 0) &&
-          enemy.stunned <= 0 &&
-          !enemy.disarmed
+          time >= (this.nextStrike.get(target) ?? 0)
         ) {
           target.battle.wound(0.22, target.p, true, false, f)
           this.nextStrike.set(target, time + 1.37)
         }
-        enemy.stunned = Math.max(0, enemy.stunned - 0.04)
       }
-    for (const id of this.guards.keys()) if (!live.has(id)) this.guards.delete(id)
     // Use shared elapsed time for missile launches and impacts. A column
     // waiting for an order must never inflict the same explosion twice.
     const before = this.lastAttack
@@ -536,19 +535,6 @@ export class Campaign {
         this.shock(room, shot.to, 14)
       }
     this.lastAttack = c.now
-  }
-  opponents(t: Traveller) {
-    if (enlisted(t.j)) return
-    for (const [id, who] of this.guards) if (distance(t.p, who) < 130) t.foes.set(id, who)
-  }
-  hit(room: Room, p: Person, amount: number) {
-    if (this.guards.get(p.post.id) !== p) return false
-    p.hp -= amount
-    if (p.hp <= 0) {
-      room.war.casualties[p.post.id] = room.time
-      room.dirty = true
-    }
-    return true
   }
   post(room: Room, p: Posting) {
     const { war: w, time } = room
@@ -613,7 +599,6 @@ export class Campaign {
     if (c.active) this.forces(room, c)
     else {
       delete w.dazzled
-      this.guards.clear()
     }
     for (const [id, p] of field.posts) if (!this.post(room, p)) field.posts.delete(id)
   }

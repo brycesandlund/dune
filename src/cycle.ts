@@ -26,6 +26,10 @@ function orbit(angle: number, declination = 0): Direction {
 const sunrise = DAY / 4,
   sunset = (3 * DAY) / 4
 
+// The first afternoon belongs to Day 1. The count changes with the
+// sun crossing the horizon, not at midnight or on a client reconnect.
+export const dayAtDawn = (seconds: number) => 1 + Math.floor((seconds - sunrise) / DAY)
+
 export function daylightAt(seconds: number) {
   const local = seconds % DAY
   return local >= sunrise && local < sunset
@@ -87,8 +91,6 @@ export function airTemperature(seconds: number, calendar = 0) {
   return mix(LOW_AIR, high, warmth)
 }
 
-const DRAIN_SCALE = 1.12
-
 export function waterRate(temperature: number, sunlight: number, speed: number, stillsuit = false) {
   const degreesAbove15 = clamp(temperature - 15, 0, PEAK_AIR - 15)
   const walking = clamp(speed / 3.05)
@@ -100,7 +102,7 @@ export function waterRate(temperature: number, sunlight: number, speed: number, 
   // Running costs more per metre than walking. A fitted suit returns the
   // extra sweat and breath, but cannot eliminate the baseline loss.
   const exposure = stillsuit ? demand : (2.22 * demand + 0.23) * (1 + 0.32 * sprinting)
-  return (DRAIN_SCALE * exposure * work) / 1800
+  return (exposure * work) / 1800
 }
 
 // Estimate at current conditions in minutes of play, independent of the
@@ -169,9 +171,6 @@ export class Survival {
   advance(dt: number, jumps = 0) {
     if (this.dead) return
     this.time += dt
-    this.water = Math.max(
-      0,
-      this.water - dt * this.rate - jumps * (this.stillsuit ? 0.00065 : 0.002) * DRAIN_SCALE,
-    )
+    this.water = Math.max(0, this.water - dt * this.rate - jumps * (this.stillsuit ? 0.00065 : 0.002))
   }
 }

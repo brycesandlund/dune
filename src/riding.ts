@@ -1,3 +1,4 @@
+import { latitude, belt, inSouth, type Place } from './campaign/atlas.ts'
 import { clamp, mix, smooth } from './geography.ts'
 import { riderPitch, wormView, type Charge, type Hooks, type Worm } from './worm.ts'
 import { hookPoint } from './leviathan.ts'
@@ -47,19 +48,29 @@ export function fallRisk(radius: number, riding: boolean) {
 
 // An unstable balance with damping and changing load. A sustained pull
 // in either direction is as dangerous as failing to correct a slip.
-export function lean(h: Hooks, dt: number, correction: number, seed: number) {
+// The storm on the way south increases the crosswind from zero to full
+// strength. Once riders pass through, they dismount at the southern camp.
+export function crosswind(w: Place) {
+  return inSouth(w) ? 0 : smooth(clamp((latitude(w.x, w.z) - belt + 175) / 260))
+}
+export function lean(h: Hooks, dt: number, correction: number, seed: number, wind = 0) {
   const t = h.time
   const buck =
     0.82 * Math.sin(t * 3.139 + seed) + 0.55 * Math.sin(t * 1.58) + 0.46 * Math.sin(t * 5.12 - seed)
-  // Once both lines have been tensioned, the anchored hooks return
-  // the saddle to centre. Keep the original, risky scramble to mount.
+  // The hooks tame the initial scramble, but don't hold the rider
+  // upright. Longer swells give time to feel a slip and countersteer.
+  // Use worm time and position, never local weather or camera state.
   if (h.secured) {
-    h.speed += ((correction * 0.65 - h.roll) * 12 + 0.42 * buck - 5.3 * h.speed) * dt
-    h.roll = clamp(h.roll + dt * h.speed, -0.91, 0.91)
-    return false
+    const swell = Math.sin(t * 0.93 + seed) + 0.38 * Math.sin(t * 1.47 - seed)
+    const gust = 1.22 * Math.sin(t * 2.28 + seed) + 0.59 * Math.sin(t * 3.73)
+    const load = 0.29 * buck + 0.4 * swell + 0.117 * h.side + wind * gust
+    const brace = clamp(-(h.heave ?? 0) * 1.72)
+    const force = (0.415 + 0.78 * wind) * h.roll + load * (1 - 0.24 * brace) + correction * 3.58
+    h.speed += (force - (2.43 - 0.48 * wind + 0.32 * brace) * h.speed) * dt
+  } else {
+    const force = h.roll * 2.6 + buck + 0.176 * h.side + correction * 3.25
+    h.speed += (force - 1.67 * h.speed) * dt
   }
-  const force = h.roll * 2.6 + buck + 0.176 * h.side + correction * 3.25
-  h.speed += (force - 1.67 * h.speed) * dt
   h.roll += dt * h.speed
   return Math.abs(h.roll) >= 1
 }
@@ -113,6 +124,7 @@ export class Riding {
   // underfoot are just as hazardous as they are with empty hands.
   bracing(worm: Worm, p: Player) {
     if (
+      !has(this.j, 'ride') ||
       !hooksDrawn(this.j) ||
       p.mounted ||
       p.airborne ||
@@ -152,7 +164,7 @@ export class Riding {
       if (!hooks.exit) hooks.exit = 0.001
       return true
     }
-    if (!p.airborne || p.mounted || p.free || !hooksDrawn(this.j)) return false
+    if (!p.airborne || p.mounted || p.free || !has(this.j, 'ride') || !hooksDrawn(this.j)) return false
     for (const w of worm.state.charges) {
       const side = flank(w, p)
       if (!side) continue
@@ -228,7 +240,7 @@ export class Riding {
     p.pitch = clamp(p.pitch + draw * h.tilt, -1.54, 1.54)
     h.time += dt
     const steer = Number(keys.has('KeyD')) - Number(keys.has('KeyA'))
-    if (!h.exit && h.time > 0.63 && lean(h, dt, steer, w.radius)) {
+    if (!h.exit && h.time > 0.63 && lean(h, dt, steer, w.radius, crosswind(w))) {
       if (this.fate() < fallRisk(w.radius, true)) {
         this.j.defeat = 'fall'
         delete w.hooks

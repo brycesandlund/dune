@@ -1,14 +1,14 @@
 import { ridgeHeight } from './terrain.ts'
 import { cellSeed, rand } from './geography.ts'
 
-// One weather station per district. An approachable first station sits
-// on the starting ridge. Use the same positions to verify finds on save.
+// One full survey post per district. The old central ridge is now a
+// destination, with its original post and five separately recoverable tools.
 export function station(seed: number, i: number, j: number) {
   const rng = rand(cellSeed(seed ^ 5892, i, j))
   if (i === 0 && j === 0) return { x: 8 + Math.round(6 * rng()), z: 122 + Math.round(8 * rng()) }
   return { x: i * 440 + Math.round(rng() * 260 - 130), z: j * 440 + Math.round(rng() * 260 - 130) }
 }
-export const reserve = 0.24
+export const reserve = 0.28
 
 export const labels = {
   chronometer: 'Chronometer',
@@ -40,23 +40,22 @@ export interface Site {
   item?: Instrument
 }
 
-// The first three flags occupy different sectors beyond the survey post.
-// Favor a clear sightline from that post without requiring an exact path.
+// Spread the ridge instruments along a broad fan inside the survey grid.
 function ridgeCaches(seed: number, post: Site, rng: () => number) {
   const height = ridgeHeight(seed)
   const eye = height(post.x, post.z) + 1.7
   // Draw from the original pool first so existing runs keep their three
   // ridge finds, then place the two active tools on the return slopes.
   const order: Instrument[] = ['chronometer', 'paracompass', 'hydration']
-  return [-1.18, 0, 1.18, -2.4, 2.4].map((sector) => {
+  return [-1.4, Math.PI, 1.4, -2.25, 2.25].map((sector) => {
     if (!order.length) order.push('thumper', 'scope')
     const item = order.splice(Math.floor(rng() * order.length), 1)[0]
     let best = -Infinity
     let x = 0,
       z = 0
     for (let n = 0; n < 18; n++) {
-      const angle = sector + (rng() - 0.5) * 0.78
-      const range = 55 + 31 * rng()
+      const angle = sector + (rng() - 0.5) * 0.26
+      const range = 152 + 45 * rng()
       const dx = Math.round(range * Math.sin(angle))
       const dz = Math.round(range * Math.cos(angle))
       const flag = height(post.x + dx, post.z + dz) + 2.2
@@ -87,5 +86,21 @@ export function district(seed: number, i: number, j: number): Site[] {
   const item = instruments[Math.floor(rng() * instruments.length)]
   const x = 440 * i + (rng() < 0.5 ? -1 : 1) * Math.round(165 + 30 * rng())
   const z = 440 * j + Math.round(340 * rng() - 170)
-  return [post, { id: item + ':' + post.id, item, x, z }]
+  const sites: Site[] = [post, { id: item + ':' + post.id, item, x, z }]
+  // Some districts have a second water survey. Pick the emptiest
+  // quadrant, keeping a margin from the next district and its supplies.
+  if (rng() < 0.7) {
+    let best = 0
+    for (const s of [-1, 1])
+      for (const d of [-1, 1]) {
+        const a = i * 440 + s * Math.round(111 + 48 * rng())
+        const b = j * 440 + d * Math.round(111 + 48 * rng())
+        const gap = Math.min(Math.hypot(a - post.x, b - post.z), Math.hypot(a - x, b - z))
+        if (gap > best) {
+          best = gap
+          sites[2] = { id: post.id + ',water', x: a, z: b }
+        }
+      }
+  }
+  return sites
 }

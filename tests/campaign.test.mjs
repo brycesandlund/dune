@@ -232,6 +232,9 @@ test('a host countdown is spent once, seen by both players, and persists across 
   assert.equal(w.burners.length, 0)
   award(a.j, 'burner')
   act(room, a, { kind: 'burner' })
+  assert.equal(w.burners.length, 0)
+  act(room, a, { kind: 'cycle' })
+  act(room, a, { kind: 'burner' })
   assert.equal(w.burners.length, 1)
   assert.equal(w.burners[0].at, room.time + fuse)
   assert.equal(has(a.j, 'burner'), false)
@@ -505,6 +508,11 @@ test('a full trip from the pass carries a rider across streamed tiles after the 
   let throughWind = false
   for (let step = 0; step < 4000 && a.riding.active; step++) {
     a.inputAt = STEP_SECONDS * 1000 * step
+    a.keys.clear()
+    const h = worm.hooks
+    const heading = Math.atan2(crossing.x - worm.x, crossing.z - worm.z) - Math.atan2(worm.dx, worm.dz)
+    const lean = Math.max(-0.38, Math.min(0.38, 1.8 * heading)) - h.roll - 0.46 * h.speed
+    if (Math.abs(lean) > 0.04) a.keys.add(lean < 0 ? 'KeyA' : 'KeyD')
     room.tick(a.inputAt)
     const { x, z } = a.p
     if (!inSouth(a.p) && latitude(x, z) > belt + 101) {
@@ -529,7 +537,10 @@ test('South Pass is traversable from the cache with ordinary controls and a 60 m
   award(a.j, 'ride')
   act(r, a, { kind: 'signal' }, 0)
   assert(a.j.hooks)
+  act(r, a, { kind: 'cycle' })
+  assert.equal(a.j.tool, 'thumper')
   act(r, a, { kind: 'thumper', diameter: 60 }, 0)
+  assert(a.j.hooks)
   const [w] = r.worm.state.charges
   assert(w?.thumper && !w.below)
   const hint = () => castGuide([w], p)

@@ -1,7 +1,9 @@
 import { groups } from './campaign/resistance.ts'
-import { occupied, enlisted, speaker, prefect, writ, needsOath } from './campaign/house.ts'
+import { occupied, enlisted, speaker, prefect, writ } from './campaign/house.ts'
+import type { Thread } from '../server/parley.ts'
+import { practiceProvider, practiceVoice } from './online/practice.ts'
 import type { Channel } from './online/channel.ts'
-import { welcome } from './campaign/talk.ts'
+import { welcome, councilGuide } from './campaign/talk.ts'
 import {
   lastHooks,
   chapter,
@@ -12,6 +14,7 @@ import {
   councilLost,
 } from './campaign/state.ts'
 import { trail, inSouth } from './campaign/atlas.ts'
+import { supply, type Stock } from './provisions.ts'
 import { rackId, type Action } from './online/protocol.ts'
 import type { Defence } from './defence.ts'
 import {
@@ -26,7 +29,9 @@ import {
 import type { Terrain } from './terrain.ts'
 import { survey } from './survey.ts'
 import './field.css'
-import { slots, weapons, type Weapon } from './arms.ts'
+import { weapons } from './arms.ts'
+import { switchable } from './loadout.ts'
+import { inventory } from './inventory.ts'
 import { bearingLabel } from './fieldTools.ts'
 import type { Equipment } from './sites.ts'
 import {
@@ -36,12 +41,11 @@ import {
   releaseReserve,
   award,
   draw,
-  hooksDrawn,
   skills,
   type Journey,
   type Skill,
 } from './journey.ts'
-import { camp, supplies, burrows, city, under, pad, type Supply } from './landmarks.ts'
+import { camp, supplies, burrows, city, under, chamber, pad, type Supply } from './landmarks.ts'
 import { respond, compel, greeting, type Partner, type Lesson } from './people/lessons.ts'
 import type { Person, Point } from './people/patrol.ts'
 import type { Player } from './player.ts'
@@ -65,19 +69,23 @@ export function field(
   quiet: () => void,
   ignite: (k: Target) => void,
   equipment: () => Equipment,
-  chosen: (tool?: 'scope' | 'thumper') => void,
+  nextItem: () => void,
+  dropItem: () => void,
   terrain: Terrain,
   now: () => number,
   defence?: Defence,
   send?: (a: Action) => void,
-  lockers?: { spent?: ReadonlySet<string> },
+  lockers?: Stock,
   account?: Channel,
+  flags?: () => import('./sites.ts').Site[],
 ) {
   const form = $('talk') as HTMLFormElement
   const words = $('words') as HTMLInputElement
   const log = $('exchange')
   const status = $('replyStatus')
   const sheet = $('field')
+  const pack = $('inventory')
+  let readerPosition: Player
   const threads = new Map<string, HTMLElement[]>()
   let partner: Partner = 'memory'
   let key = ''
@@ -87,6 +95,8 @@ export function field(
   function cancelReply() {
     status.hidden = true
     form.removeAttribute('aria-busy')
+    previewRequest?.abort()
+    previewRequest = undefined
     if (pending) clearTimeout(pending.timer)
     pending = undefined
   }
@@ -97,7 +107,10 @@ export function field(
     deliver(response)
   }
   let waiting: { node: HTMLElement; fallback: string } | undefined
-  let checked = false
+  let reader: Promise<void> | undefined
+  let previewProvider: string | undefined
+  let previewRequest: AbortController | undefined
+  const previewThread: Thread = { turns: [], memory: '' }
   let local = false
   function finish(text?: string) {
     if (!waiting) return
@@ -114,7 +127,7 @@ export function field(
     log.scrollTop = log.scrollHeight
     if (!cls) prior = text
   }
-  const visible = () => !sheet.hidden || !form.hidden || !bay.hidden
+  const visible = () => !sheet.hidden || !form.hidden || !bay.hidden || !pack.hidden
   function close(relock = true) {
     if (!visible()) return
     generation++
@@ -127,7 +140,7 @@ export function field(
     finish()
     words.blur()
     company.focus = undefined
-    sheet.hidden = form.hidden = bay.hidden = true
+    sheet.hidden = form.hidden = bay.hidden = pack.hidden = true
     if (relock) resume()
   }
   const bay = $('reserve')
@@ -181,8 +194,26 @@ export function field(
     close()
     ignite(armed)
   }
+  function refreshInventory() {
+    if (!pack.hidden) inventory(j, equipment(), readerPosition, !!send)
+  }
+  function inspect(p: Player) {
+    if (visible()) close(false)
+    readerPosition = p
+    pack.hidden = false
+    quiet()
+    delete $('packList').dataset.state
+    refreshInventory()
+    $('packClose').focus({ preventScroll: true })
+  }
+  $('packNext').onclick = nextItem
+  $('packDrop').onclick = dropItem
+  $('packClose').onclick = () => close()
+  $('openPack').onclick = () => inspect(readerPosition)
+  $('packNotes').onclick = () => notes(readerPosition)
   function notes(p: Player) {
-    if (visible()) return close()
+    if (visible()) close(false)
+    readerPosition = p
     sheet.hidden = false
     quiet()
     const out = $('notes')
@@ -211,53 +242,26 @@ export function field(
       add(row, 'small', Math.round(Math.hypot(a, b)) + ' m  ·  ' + bearingLabel(heading))
     }
     sheet.scrollTop = 0
-    const kit = equipment()
-    const canDraw = !p.mounted && !p.free && !p.footing.down
-    if (canDraw && (has(j, 'ride') || kit.scope || kit.thumper || slots.some((w) => has(j, w)))) {
-      title('In hand')
-      const grid = add(out, 'div', '', 'loadout')
-      const held = hooksDrawn(j) ? 'hooks' : j.equipped
-      function choice(
-        item: Weapon | 'hooks' | 'scope' | 'thumper' | undefined,
-        name: string,
-        use: string,
-      ) {
-        const b = add(grid, 'button', '')
-        add(b, 'span', name)
-        add(b, 'small', use)
-        b.setAttribute('aria-pressed', String(held === item))
-        b.onclick = () => {
-          const tool = item === 'scope' || item === 'thumper' ? item : undefined
-          if (item !== 'scope' && item !== 'thumper') {
-            if (send) send({ kind: 'equip', item })
-            else draw(j, item)
-          }
-          close()
-          chosen(tool)
-          save()
-        }
-      }
-      choice(undefined, 'Empty hands', 'Holster')
-      if (has(j, 'ride')) choice('hooks', 'Maker hooks', 'Leap + throw')
-      if (kit.thumper) choice('thumper', 'Thumper', 'Set bearing')
-      if (kit.scope) choice('scope', 'Field scope', '2 / 4 / 8×')
-      for (const w of slots) if (has(j, w)) choice(w, weapons[w].title, weapons[w].range + ' m')
+    // Don't direct a thirsty traveller into a cliff or spoil the hidden vault.
+    const inside = chamber(p.x, p.z)
+    const water = flags?.()
+      .filter((q) => !q.item)
+      .flatMap((site) => {
+        const hall = chamber(site.x, site.z)
+        if (hall?.vault && hall !== inside && !has(j, 'vault')) return []
+        const gate = hall && hall !== inside ? under(hall, 0, -148) : site
+        const distance =
+          Math.hypot(p.x - gate.x, p.z - gate.z) + Math.hypot(site.x - gate.x, site.z - gate.z)
+        return [{ gate, distance, site, hall }]
+      })
+      .sort((a, b) => a.distance - b.distance)[0]
+    if (water && lockers) {
+      const { count } = supply(lockers, water.site.id, true)
+      title('Water')
+      const label = water.gate === water.site ? 'Orange flag' : water.hall?.name + ' entrance'
+      route(label + '  ·  ' + count + (count === 1 ? ' flask' : ' flasks'), water.gate)
     }
-    if (j.war && send && canDraw && (has(j, 'burner') || has(j, 'suspensor'))) {
-      title('Field devices')
-      const row = add(out, 'div', '', 'loadout')
-      const button = (kind: 'burner' | 'float', label: string, tip: string) => {
-        const b = add(row, 'button', '')
-        add(b, 'span', label)
-        add(b, 'small', tip)
-        b.onclick = () => {
-          send({ kind })
-          close()
-        }
-      }
-      if (has(j, 'suspensor')) button('float', p.floating ? 'Land' : 'Suspensors', 'V  ·  Space / C')
-      if (has(j, 'burner')) button('burner', 'Plant burner', 'B  ·  12 s fuse')
-    }
+    const canDraw = switchable(p)
     if (j.war) {
       const w = j.war,
         t = now()
@@ -328,16 +332,7 @@ export function field(
             'Advance with your troops. Press E at each desert standard to give the next order.',
           free: 'The tribes hold Arrakeen and the northern spice fields.',
         }
-        const counsel = councilLost(w)
-          ? 'The southern council has fallen. Press E at the cistern to return to South Pass.'
-          : t < w.occupied
-            ? 'The tribes will rally if Arrakeen falls. Press E at the cistern to return to South Pass.'
-            : w.rallyAt
-              ? 'Press E at the cistern to rejoin the north.'
-              : needsOath(w, j)
-                ? 'Speak with Sura on the far side of the cistern. Win her pledge to bring the tribes north.'
-                : 'Press E at the cistern to call the tribes. Everyone here will march north with you.'
-        add(out, 'p', inSouth(p) ? counsel : goal.task + '   ·   ' + description[state])
+        add(out, 'p', inSouth(p) ? councilGuide(w, t, j) : goal.task + '   ·   ' + description[state])
         if (occupied(w, t) && !w.prefectLost && !inSouth(p)) {
           route('Prefect Ordan   /   The Trial', prefect)
           add(
@@ -345,7 +340,7 @@ export function field(
             'p',
             j.marks.includes(writ)
               ? 'Ordan has offered you a place. Return to him and press E to enter. Defeat ends this life.'
-              : 'Approach the prefect beyond the eastern gate with empty hands and shield down. Persuade him to sponsor you on Giedi Prime.',
+              : 'Approach the prefect beyond the eastern gate without a weapon in hand and with your shield down. Persuade him to sponsor you on Giedi Prime.',
           )
         }
         if (state !== 'peace')
@@ -370,7 +365,7 @@ export function field(
           add(
             out,
             'p',
-            'At South Pass, press E by the cache to draw your hooks. Face the arrow, press T, tune to 60 m and plant with Enter. Move to the flank, jump as the head passes, then press E to cast. Balance with A and D. W breaches and S dives.',
+            'At South Pass, press E by the cache to draw your hooks. Press Q for the thumper. Face the arrow, click to tune to 60 m and plant with Enter. Your hooks return to hand. Move to the flank, jump as the head passes, then press E to cast. Balance with A and D. W breaches and S dives.',
           )
         }
       }
@@ -386,11 +381,11 @@ export function field(
           .flatMap(camp)
           .filter(
             (q) =>
-              !lockers?.spent?.has(rackId(q)) &&
+              (!lockers || supply(lockers, rackId(q)).count > 0) &&
               (j.damage?.[rackId(q) + '.0'] ?? 0) < 100 &&
               !struck(released(j), q.x, q.z, scarOf(j)),
           )
-        for (const id of ['burner', 'suspensor'] as const) {
+        for (const id of ['extractor', 'burner', 'suspensor'] as const) {
           if (has(j, id)) continue
           const store = stores.filter((q) => q.id === id).sort((a, b) => range(a) - range(b))[0]
           if (store) route(supplies[id], store)
@@ -428,21 +423,54 @@ export function field(
       add(out, 'p', training.map((k) => skills[k]).join('  ·  '))
     }
     title('In the field')
-    add(out, 'p', 'Travel by night. Orange flags hold water. Use E to talk or collect supplies.')
+    add(
+      out,
+      'p',
+      'Travel by night. Orange flags hold water. Refill under the blue lamp on your left as you enter a sietch. Use E to talk or collect supplies.',
+    )
     if (has(j, 'step'))
       add(out, 'p', 'Hold X to break your rhythm. Jumping and shields still draw worms.')
     if (has(j, 'shield')) add(out, 'p', 'H switches the shield. Keep it off on deep sand.')
-    if (has(j, 'memory')) add(out, 'p', 'Enter calls ancestral memory when nobody is within earshot.')
+    if (has(j, 'memory') && canDraw) {
+      const row = add(out, 'div', '', 'loadout')
+      const ask = add(row, 'button', '')
+      add(ask, 'span', 'Ancestral memory')
+      add(ask, 'small', 'Ask  ·  Shift + Enter')
+      ask.onclick = () => {
+        close(false)
+        talk()
+      }
+    }
+  }
+  function notice(provider?: string) {
+    $('voiceNotice').hidden = !provider
+    if (provider)
+      $('voiceNotice').textContent =
+        'Sent to ' +
+        provider +
+        (partner === 'memory' ? '  ·  Read-only game source' : '') +
+        (!account || account.visit || account.practice
+          ? '  ·  Unsaved visit'
+          : '  ·  Saved with this traveller')
   }
   function talk(person?: Person) {
     if (visible()) return
-    // The optional local reader is for ancestral memory. Named NPCs
-    // use the room's private conversation instead.
-    if (!person && !checked) {
-      checked = true
-      void fetch('/api/dialogue', { method: 'HEAD', cache: 'no-store' })
-        .then((r) => {
-          local = r.ok && r.headers.get('X-Dialogue') === 'local'
+    // Standalone field diagnostics have no Room. Prefer the same
+    // hosted memory on the host, with the optional local reader offline.
+    if (!account && !person && !reader) {
+      reader = practiceProvider()
+        .then(async (provider) => {
+          previewProvider = provider
+          if (provider) {
+            if (visible() && partner === 'memory') notice(provider)
+          } else {
+            const r = await fetch('/api/dialogue', {
+              method: 'HEAD',
+              cache: 'no-store',
+              signal: AbortSignal.timeout(2500),
+            })
+            local = r.ok && r.headers.get('X-Dialogue') === 'local'
+          }
         })
         .catch(() => {})
     }
@@ -454,15 +482,15 @@ export function field(
     quiet()
     $('speaker').textContent = person?.label ?? 'Ancestral memory'
     words.value = ''
-    const named = person && speaker(person.post)
+    const named = person ? speaker(person.post) : 'memory'
     form.classList.toggle('in-person', !!person)
-    const connected = named && account?.dialogue
-    $('voiceNotice').hidden = !connected
-    if (connected)
-      $('voiceNotice').textContent =
-        'Sent to ' +
-        (account.provider ?? 'hosted AI') +
-        (account.visit ? '  ·  Unsaved visit' : '  ·  Saved with this traveller')
+    notice(
+      named && account?.dialogue
+        ? (account.provider ?? 'hosted AI')
+        : !person
+          ? previewProvider
+          : undefined,
+    )
     words.placeholder = named
       ? 'Speak freely…'
       : partner === 'guard' && !person?.allied
@@ -490,9 +518,14 @@ export function field(
     }
     words.focus({ preventScroll: true })
   }
-  form.onsubmit = (e) => {
+  form.onsubmit = async (e) => {
     e.preventDefault()
     if (pending) return
+    if (reader && partner === 'memory') {
+      const open = generation
+      await reader
+      if (open !== generation || pending) return
+    }
     const raw = words.value.trim()
     if (!raw) {
       close()
@@ -529,6 +562,8 @@ export function field(
       }
       if (person) company.acknowledge(!!(response.seal || response.teach))
       line(response.words)
+      if (response.sources?.length)
+        line('Consulted  ·  ' + response.sources.map((x) => x.split('/').at(-1)).join('  ·  '), 'lesson')
       if (response.seal === 'trial') {
         line(
           'Three captives. Any defeat ends this life. Keep your shield and win to return free. Drop it and win to join House Harkonnen.',
@@ -554,7 +589,7 @@ export function field(
         if (!send) award(j, learn)
         if (learn === 'ride') {
           if (!send) draw(j, 'hooks')
-          line('Maker hooks drawn  ·  Tab to change gear', 'lesson')
+          line('Maker hooks drawn  ·  Q for next item', 'lesson')
         } else line(skills[learn] + ' learned', 'lesson')
         save()
       }
@@ -575,18 +610,43 @@ export function field(
           if (generation === token) finish(data?.words)
         })
     }
-    if (send && person) {
-      if (speaker(person.post) && account?.dialogue && !/^v\s*:/i.test(raw)) {
-        status.textContent = person.label + ' is listening'
+    if (send || (!person && previewProvider)) {
+      if (
+        (!person && (account?.dialogue || previewProvider)) ||
+        (person && speaker(person.post) && account?.dialogue && !/^v\s*:/i.test(raw))
+      ) {
+        status.textContent = person ? person.label + ' is listening' : 'Searching ancestral memory…'
         status.hidden = false
         form.setAttribute('aria-busy', 'true')
       }
       const timer = window.setTimeout(
         () => reply(token, { words: 'No answer. Try speaking again.' }),
-        14500,
+        person ? 14500 : 32500,
       )
       pending = { turn: token, deliver, timer }
-      send({ kind: 'talk', id: person.post.id, line: raw, turn: token })
+      if (send) return send({ kind: 'talk', id: person?.post.id ?? 'memory', line: raw, turn: token })
+      const abort = (previewRequest = new AbortController())
+      void practiceVoice(
+        {
+          ...previewThread,
+          first: greeting('memory', j),
+          speaker: 'memory',
+          situation: 'Unsaved field visit. The traveller has awakened ancestral memory.',
+          line: raw,
+          choices: ['answer'],
+        },
+        abort.signal,
+        'visit',
+      )
+        .catch(() => undefined)
+        .then((answer) => {
+          if (abort.signal.aborted || generation !== token) return
+          if (!answer) return reply(token, { ...respond('memory', raw, j, prior), fallback: true })
+          previewThread.turns.push([raw, answer.words])
+          if (previewThread.turns.length > 10) previewThread.turns.shift()
+          previewThread.memory = answer.memory
+          reply(token, { words: answer.words, sources: answer.sources })
+        })
     } else deliver(respond(partner, raw, j, prior))
   }
   $('endTalk').onclick = sheet.querySelector('button')!.onclick = () => close()
@@ -594,22 +654,26 @@ export function field(
     visible,
     close,
     notes,
+    inspect,
+    refreshInventory,
     talk,
     reply,
     reserve,
     key: (e: KeyboardEvent) => {
       if (!visible()) return false
-      if (
-        !sheet.hidden &&
-        sheet.querySelector('.loadout') &&
-        /^Arrow(Left|Right|Up|Down)$/.test(e.code)
-      ) {
+      if (!pack.hidden) {
         e.preventDefault()
-        const choices = Array.from(sheet.querySelectorAll<HTMLButtonElement>('.loadout button'))
-        const pos = choices.findIndex((b) => b === document.activeElement)
-        const delta =
-          e.code === 'ArrowLeft' ? -1 : e.code === 'ArrowRight' ? 1 : e.code === 'ArrowUp' ? -2 : 2
-        choices[pos < 0 ? 0 : (pos + delta + choices.length) % choices.length].focus()
+        if (!e.repeat && (e.code === 'Escape' || e.code === 'KeyI')) close()
+        else if (!e.repeat && e.code === 'Tab') notes(readerPosition)
+        else if (!e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          if (e.code === 'KeyQ') nextItem()
+          if (e.code === 'KeyG') dropItem()
+        }
+        return true
+      }
+      if (!sheet.hidden && e.code === 'KeyI') {
+        e.preventDefault()
+        if (!e.repeat) inspect(readerPosition)
         return true
       }
       if (!bay.hidden) {

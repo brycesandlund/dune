@@ -4,7 +4,14 @@ import { dialogue } from './voices.mjs'
 import { Room } from './room.ts'
 import { Snapshot } from './snapshot.ts'
 import { openStore, WorldBusy } from './store.mjs'
-import { meetings, CAPACITY, FRAME_TICKS, MAX_SEED, STEP_SECONDS } from '../src/online/protocol.ts'
+import {
+  PROTOCOL,
+  meetings,
+  CAPACITY,
+  FRAME_TICKS,
+  MAX_SEED,
+  STEP_SECONDS,
+} from '../src/online/protocol.ts'
 
 const path = '/api/world'
 const send = (ws, packet) => {
@@ -31,8 +38,64 @@ function sameSite(req) {
   }
 }
 
-function accounts(store, worlds) {
+const loopback = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
+// Practice scenes simulate a disposable Room in the host browser. Only
+// loopback may ask for their dialogue. This route has no live world state
+// or authority to award anything, and shares the host's inference limits.
+async function rehearsal(req, res, voices) {
+  const end = (code, result = {}) => {
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Content-Type', 'application/json')
+    res.statusCode = code
+    res.end(JSON.stringify(result))
+  }
+  if (
+    !loopback(req) ||
+    !sameSite(req) ||
+    !/^((localhost|127\.0\.0\.1)|\[::1\])(:\d+)?$/.test(req.headers.host)
+  )
+    return end(403)
+  if (!voices) return end(204)
+  if (req.method === 'GET') return end(200, { provider: voices.provider })
+  if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json') return end(403)
+  const abort = new AbortController()
+  res.on('close', () => abort.abort())
+  try {
+    let body = ''
+    req.setEncoding('utf8')
+    for await (const chunk of req) {
+      body += chunk
+      if (body.length > 13500) return end(413)
+    }
+    const turn = JSON.parse(body)
+    const short = (v, n) => typeof v === 'string' && v.length <= n
+    const pair = (v) => Array.isArray(v) && v.length === 2 && short(v[0], 320) && short(v[1], 500)
+    if (
+      !short(turn.speaker, 14) ||
+      !short(turn.first, 500) ||
+      !short(turn.line, 320) ||
+      !turn.line.trim() ||
+      !short(turn.memory, 260) ||
+      !short(turn.situation, 1000) ||
+      !Array.isArray(turn.turns) ||
+      turn.turns.length > 10 ||
+      !turn.turns.every(pair) ||
+      !Array.isArray(turn.choices) ||
+      !turn.choices.length ||
+      turn.choices.length > 5 ||
+      !turn.choices.every((s) => short(s, 20) && /^[a-z_]+$/.test(s))
+    )
+      return end(400)
+    const result = await voices(turn, abort.signal, 'local-practice')
+    if (!abort.signal.aborted) end(result ? 200 : 204, result)
+  } catch {
+    if (!abort.signal.aborted) end(400)
+  }
+}
+
+function accounts(store, worlds, voices) {
   return async (req, res, next) => {
+    if (req.url === '/api/rehearsal') return rehearsal(req, res, voices)
     if (!['/api/traveller', '/api/traveller/key', '/api/traveller/recover'].includes(req.url))
       return next()
     res.setHeader('Cache-Control', 'no-store')
@@ -218,6 +281,8 @@ export function multiplayer(
         !['man', 'woman'].includes(sex)
       )
         return reject(ws, 'Choose a valid world seed and traveller.')
+      if (packet.protocol !== PROTOCOL)
+        return reject(ws, 'Dune World has been updated. Refresh this tab to play the latest version.')
       try {
         if (
           packet.visit !== undefined &&
@@ -308,7 +373,7 @@ export function multiplayer(
     }
     sockets.handleUpgrade(req, socket, head, (ws) => {
       devices.set(ws, cookie(req))
-      connect(ws, owner, ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress))
+      connect(ws, owner, loopback(req))
     })
   }
   server.on('upgrade', upgrade)
@@ -343,5 +408,5 @@ export function multiplayer(
     }
   }
   server.once('close', close)
-  return { accounts: accounts(store, worlds), connected, close, worlds, tick }
+  return { accounts: accounts(store, worlds, voices), connected, close, worlds, tick }
 }

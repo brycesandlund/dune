@@ -1,6 +1,8 @@
+import { practiceProvider, practiceVoice } from './practice.ts'
 import type { Journey } from '../journey.ts'
 import {
   decodeFrame,
+  PROTOCOL,
   meetings,
   type Meeting,
   type WireFrame,
@@ -66,13 +68,16 @@ export class Channel {
       return c
     }
     const { rehearsal } = await import('../campaign/rehearsal.ts')
-    const trip = rehearsal(name, params)
+    const provider = await practiceProvider()
+    const trip = rehearsal(name, params, provider ? practiceVoice : undefined)
     const c = new Channel(trip.seed, 'woman')
     c.practice = trip
     c.accept({
       type: 'joined',
       seed: trip.seed,
       identity: trip.identity,
+      provider,
+      dialogue: !!provider,
       calendar: trip.calendar,
       frame: trip.start,
     })
@@ -103,6 +108,8 @@ export class Channel {
     const { x, z, yaw, pitch, water, equipped, shield, hooks } = self
     const journey: Journey = {
       equipped,
+      tool: self.tool,
+      hookPair: this.inventory.hookPair,
       shield,
       hooks,
       war: this.ledger.war,
@@ -161,6 +168,7 @@ export class Channel {
     ws.onopen = () => {
       const join: Join = {
         type: 'join',
+        protocol: PROTOCOL,
         visit: this.visit,
         seed: this.seed,
         sex: this.sex,

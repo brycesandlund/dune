@@ -14,7 +14,7 @@ import {
 } from './model.ts'
 import { clamp, rand, noiseSeed, smooth } from '../geography.ts'
 import type { Terrain } from '../terrain.ts'
-import { slopeFloor, under, type Burrow, vaultHeight, canyonWidth } from '../landmarks.ts'
+import { fountain, slopeFloor, under, type Burrow, vaultHeight, canyonWidth } from '../landmarks.ts'
 import { foundation } from './space.ts'
 import { provisions } from './cargo.ts'
 
@@ -266,6 +266,10 @@ export function precinct(b: Burrow) {
     for (const s of sides) solid(s * 5.2, z, 2.3, 1.85, y + 8, y - 0.8, y)
     solid(0, z, 9, 1.4, y + 8.4, y + 7, y)
   }
+  if (!b.vault) {
+    section(null, fountain.section)
+    solid(fountain.x, fountain.z, 1.51, 1.65, 1.12)
+  }
   section(null, dais)
   if (b.vault) solid(0, 11, 4.61, 1.48, 1.24)
   else {
@@ -458,6 +462,21 @@ export function gallery(b: Burrow) {
       m.post(steel, x, top, z, 0.038, 25 - top)
       lantern(m, x, top - 1.56, z, glow, 1.65)
     }
+  }
+  if (!metal) {
+    m.section(fountain.section)
+    m.place([fountain.x, 0, fountain.z], [0, 0, 0], () => {
+      m.post(earth, 0, -0.23, 0, 0.86, 0.57, 12, 0.65)
+      m.post(brass, 0, 0.34, 0, 0.68, 0.46, 16, 0.81)
+      m.post(inkpot, 0, 0.8, 0, 0.77, 0.047, 24)
+      m.post(water, 0, 0.847, 0, 0.703, 0.018, 24)
+      m.rail(brass, [-0.64, 0.1, 0], [-0.64, 1.58, 0], 0.14)
+      m.rail(brass, [-0.64, 1.58, 0], [-0.05, 1.58, 0], 0.116)
+      m.rail(cold, [-0.05, 1.57, 0], [-0.05, 0.86, 0], 0.024)
+      m.post(iron, -0.64, 1.59, 0, 0.06, 1.62)
+      lantern(m, -0.64, 2.69, 0, cold, 1.16)
+      for (const s of sides) vessel(m, -0.99, 0, s * 0.59, 0.29, slip)
+    })
   }
   m.section(dais)
   if (metal) {

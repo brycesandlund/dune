@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#211a17" />
     <title>Dune World · The Great Erg</title>
-    <link rel="icon" href="/sigil.svg" />
+    <link rel="icon" type="image/svg+xml" href="/dune.svg" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -16,6 +16,12 @@
     <div id="blackout"></div>
     <div id="veil"></div>
     <div id="fatigue"></div>
+    <div id="daybreak" role="status" aria-live="polite" hidden>
+      <svg viewBox="0 0 144 20" aria-hidden="true">
+        <path d="M1 15h142M61 15a11 11 0 0 1 22 0M50 19h44M72 0v2M58 5l2 2m26-2-2 2" />
+      </svg>
+      <span></span>
+    </div>
     <div id="vitals">
       <div id="chronometer" class="instrument" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -93,11 +99,33 @@
       </svg>
     </div>
     <button id="collect" hidden></button>
+    <section id="inventory" role="dialog" aria-modal="true" aria-labelledby="packTitle" hidden>
+      <header>
+        <h2 id="packTitle">Inventory</h2>
+        <button id="packNotes">Field notes <kbd>Tab</kbd></button>
+        <button id="packClose" aria-label="Close inventory">×</button>
+      </header>
+      <div class="packScroll">
+        <h3>Equipment</h3>
+        <ol id="packList" aria-live="polite"></ol>
+        <p id="packHint"></p>
+        <section id="packWorn">
+          <h3>Worn &amp; automatic</h3>
+          <p id="packGear"></p>
+        </section>
+      </div>
+      <footer>
+        <button id="packNext"><kbd>Q</kbd> Next item</button>
+        <button id="packDrop"><kbd>G</kbd> Drop active item</button>
+        <span><kbd>I</kbd> Close</span>
+      </footer>
+    </section>
     <aside id="field" hidden aria-label="Field notes">
       <header>
         <svg viewBox="0 0 32 32"><path d="M4 23 16 4l12 19-12 6zM4 23l12-4 12 4M16 4v15" /></svg>Field
         notes <button aria-label="Close field notes">×</button>
       </header>
+      <button id="openPack">Inventory <kbd>I</kbd></button>
       <div id="notes"></div>
     </aside>
     <aside id="reserve" hidden aria-label="Family reserve">
@@ -181,13 +209,14 @@
         <div><small>Worm heading</small><output id="bearing"></output></div>
       </div>
       <span id="tuneGuide"
-        >Face your target &nbsp; · &nbsp; Scroll to size &nbsp; · &nbsp; Enter to plant &nbsp; · &nbsp; T
-        to cancel</span
+        >Face your target &nbsp; · &nbsp; Scroll to size &nbsp; · &nbsp; Click to plant &nbsp; · &nbsp;
+        Right click to cancel</span
       >
     </div>
     <div id="fieldKeys" hidden>
-      <button id="scopeKey" hidden>Scope</button>
-      <button id="thumperKey" hidden>Thumper</button>
+      <button id="touchPack">Inventory</button>
+      <button id="touchNext" hidden>Next</button>
+      <button id="touchUse" hidden>Use</button>
       <button id="less" aria-label="Decrease" hidden>−</button>
       <button id="more" aria-label="Increase" hidden>+</button>
       <button id="plant" hidden>Plant</button>
@@ -396,6 +425,9 @@
         <button id="customize">Customize HUD <span id="stylePair" class="mono"></span></button>
         <label class="debug">Preview instruments<input id="previewInstruments" type="checkbox" /></label>
         <label>Darken stone burner flash<input id="dimBurn" type="checkbox" /></label>
+        <label id="fullscreenSetting"
+          >Fullscreen on play<input id="autoFullscreen" type="checkbox" checked
+        /></label>
         <label>Show performance<input id="perf" type="checkbox" /></label>
         <div class="row">
           <button class="link" id="defaults">Reset settings</button
@@ -416,16 +448,24 @@
           <dd>C</dd>
           <dt>Recover / revive / use</dt>
           <dd>E</dd>
-          <dt>Equipment / field notes</dt>
+          <dt>Inventory</dt>
+          <dd>I</dd>
+          <dt>Next item</dt>
+          <dd>Q</dd>
+          <dt>Drop active item</dt>
+          <dd>G</dd>
+          <dt>Field notes / water bearings</dt>
           <dd>Tab</dd>
           <dt class="shared">Speak nearby (45 m)</dt>
           <dd class="shared">Y</dd>
           <dt>Talk / Voice command</dt>
           <dd>Enter</dd>
+          <dt>Ancestral memory after ritual</dt>
+          <dd>Shift + Enter</dd>
           <dt>Sandwalk after training</dt>
           <dd>Hold X</dd>
-          <dt>Draw / holster</dt>
-          <dd>1 – 6 / 0</dd>
+          <dt>Use active item</dt>
+          <dd>Left click</dd>
           <dt>Fire / rifle scope</dt>
           <dd>Left / hold right</dd>
           <dt>Slice / stab</dt>
@@ -435,33 +475,33 @@
           <dt>Lift / descend</dt>
           <dd>Space / C</dd>
           <dt>Flight weapons</dt>
-          <dd>3 / 6</dd>
+          <dd>Q</dd>
           <dt>Throw hooks near flank</dt>
           <dd>Jump then E</dd>
-          <dt>Lean to turn / release</dt>
+          <dt>Balance and turn / release</dt>
           <dd>A D / E</dd>
-          <dt>Worm breach / dip</dt>
+          <dt>Worm breach / dive and brace</dt>
           <dd>W / S</dd>
           <dt>Suspensors / rise / sink</dt>
           <dd>V / Space / C</dd>
           <dt>Stone burner · 12 s fuse</dt>
-          <dd>B</dd>
+          <dd>Left click</dd>
           <dt>Council / battle orders</dt>
           <dd>E</dd>
           <dt>Shield belt</dt>
           <dd>H</dd>
-          <dt>Raise / lower scope</dt>
-          <dd>Q</dd>
+          <dt>Raise / lower field scope</dt>
+          <dd>Left click</dd>
           <dt>Both scopes (2×, 4×, 8×)</dt>
           <dd>Scroll / PgUp / PgDn</dd>
           <dt>Set / cancel thumper</dt>
-          <dd>T</dd>
+          <dd>Left / right click</dd>
           <dt>Plant on deep sand</dt>
-          <dd>Enter</dd>
+          <dd>Left click / Enter</dd>
           <dt class="debug">Game speed</dt>
           <dd class="debug">− / +</dd>
           <dt class="debug">Send a sandstorm</dt>
-          <dd class="debug">G</dd>
+          <dd class="debug">Shift + G</dd>
           <dt class="debug">Call a worm on deep sand</dt>
           <dd class="debug">B</dd>
           <dt class="debug">Toggle free camera</dt>
@@ -478,12 +518,13 @@
           <dd>Esc</dd>
         </dl>
         <p>
-          Travel in shade or by moonlight to conserve water. An empty silhouette leaves you downed.
-          Orange flags mark water and a thermometer. Look for double stripes on the other flags to find a
-          chronometer (gold), paracompass (teal), hydration monitor (blue), scope (white) or thumper
-          (red). Face where you want the worm to go and scroll to choose its size. For a harvester,
-          choose Ø 60 m or larger and aim ahead of its tracks. Plant, then move sideways to clear the
-          path.
+          Travel in shade or by moonlight to conserve water. An empty silhouette leaves you downed. Press
+          Tab for a bearing to water. Orange flags mark flasks and a thermometer. Refill at the blue lamp
+          on your left as you enter a sietch. With a deathstill siphon, press E beside a fallen person or
+          animal to reclaim water once. Look for double stripes on the other flags to find a chronometer
+          (gold), paracompass (teal), hydration monitor (blue), scope (white) or thumper (red). Face
+          where you want the worm to go and scroll to choose its size. For a harvester, choose Ø 60 m or
+          larger and aim ahead of its tracks. Plant, then move sideways to clear the path.
         </p>
       </section>
       <button class="enter" id="back">Done</button>

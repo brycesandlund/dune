@@ -9,12 +9,12 @@ export const cues = {
   desert: [
     cue(102, 150, 248, 7), // Herald of the Change
     cue(122, 26, 137, 8), // My Road Leads into the Desert
-    cue(306, 45, 118, 3), // Broken Family
+    cue(306, 14, 119, 3), // Broken Family
     cue(117, 1, 102, 1), // Sanctuary
-    cue(205, 28, 107, 10), // A Time of Quiet Between the Storms
+    cue(205, 28, 161, 5), // A Time of Quiet Between the Storms
     cue(113, 1, 50, -1), // Stranded
     cue(315, 4, 160, 10), // All Will Find Him
-    cue(201, 168, 306, 9), // Beginnings Are Such Delicate Times
+    cue(201, 139, 306, 9), // Beginnings Are Such Delicate Times
     cue(115, 0, 39, -1), // The Fall
     cue(224, 80, 236, 6), // Only I Will Remain
     cue(209, 1, 76, 0), // Each Man Is a Little War
@@ -50,7 +50,7 @@ export const cues = {
     cue(212, 1, 108, -1), // Seduction
   ],
   sietch: [
-    cue(203, 3, 148, 2), // The Sietch
+    cue(203, 3, 152, 2), // The Sietch
     cue(121, 20, 202, -3), // Stillsuits
     cue(103, 1, 133, 5), // Bene Gesserit
     cue(204, 0, 103, 5), // Water of Life
@@ -206,9 +206,12 @@ export const cues = {
     cue(304, 281, 360, -5, 304.65), // The Emperor
   ],
   loss: [
-    cue(314, 334, 376, 6), // The Last Temptation (I Am the Enemy)
-    cue(313, 127, 169, 4), // For Our Children
-    cue(215, 70, 101, -3), // Paul Drinks
+    cue(314, 334, 380, 6), // The Last Temptation (I Am the Enemy)
+    cue(313, 220, 345, 6), // For Our Children
+    cue(215, 25, 104, -4), // Paul Drinks
+    cue(306, 149, 251, 5), // Broken Family
+    cue(314, 218, 330, 4), // The Last Temptation (I Am the Enemy)
+    cue(224, 81, 241, 5), // Only I Will Remain
   ],
 }
 export type Scene = keyof typeof cues

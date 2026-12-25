@@ -1,10 +1,12 @@
 import { Model, brass, iron, steel, rubber, shade, sides, type Paint, type V } from '../works/model.ts'
-import { rand, cellSeed, clamp, smooth } from '../geography.ts'
+import { clamp, smooth } from '../geography.ts'
 import { city, cityLevel } from '../landmarks.ts'
-import { boroughs } from '../boroughs.ts'
+import { crewMember, descending, pedestrians, raider } from './population.ts'
+import { bodyPose, type FieldLife } from './fieldLife.ts'
+import type { EngineSound } from '../works/machinery.ts'
 import type { Direction } from '../cycle.ts'
-import { hearths, south, rangeTo } from './atlas.ts'
-import { type War, rally, standard, trooper } from './state.ts'
+import { south, rangeTo } from './atlas.ts'
+import { type War, rally, standard } from './state.ts'
 import { infantry, pairs, type Clock, type Fighter, type Side } from './battle.ts'
 import { procession } from './ceremony.ts'
 import { closeFigure } from './kit.ts'
@@ -274,93 +276,7 @@ function standardModel(faction: Flag) {
   return m
 }
 
-type Crowd = {
-  x: number
-  z: number
-  span: number
-  angle: number
-  phase: number
-  pace: number
-  variant: number
-  height: number
-  shade: number
-}
-function population() {
-  const roll = rand(cellSeed(139, 7, 43))
-  const bazaars: Crowd[] = [],
-    camp: Crowd[] = [],
-    districts: Crowd[] = []
-  const add = (dest: Crowd[], x: number, z: number, span: number, angle: number) => {
-    dest.push({
-      x,
-      z,
-      span,
-      angle,
-      phase: roll(),
-      pace: 0.804 + roll() * 0.87,
-      variant: Math.floor(roll() * 8),
-      height: 0.87 + roll() * 0.196,
-      shade: 0.72 + 0.63 * roll(),
-    })
-  }
-  for (const s of sides) {
-    for (let i = 0; i < 246; i++) {
-      const x = 15 + roll() * 411
-      const passing = roll() < 0.66
-      const lane = passing ? (roll() < 0.215 ? roll() * 15 : 19 + roll() * 7) : 27 + roll() * 6.9
-      const span = passing ? Math.min(13 + roll() * 55, x + 8, 461 - x) : 0
-      add(
-        bazaars,
-        city.x + x,
-        city.z + s * lane,
-        span,
-        span ? Math.PI * 0.5 : (s > 0 ? 0 : Math.PI) + roll() - 0.48,
-      )
-    }
-  }
-  for (const ward of boroughs) {
-    const z = city.z + ward.z - (ward.j >= 0 ? 177.5 : -177.5),
-      x = city.x + ward.x
-    for (let i = 0; i < 29; i++) {
-      const offset = (roll() - 0.5) * 142
-      if (ward.i > 0 && ward.i < 11) add(districts, x + offset, z + (roll() - 0.5) * 7, 47, 1.571)
-      add(districts, x - 135 + (roll() - 0.5) * 7, city.z + ward.z + offset, 58, 0)
-    }
-  }
-  for (let k = 0; k < 415; k++) {
-    const angle = roll() * Math.PI * 2,
-      r = roll() < 0.56 ? 10 + roll() * 18 : 37 + Math.floor(roll() * 4) * 28 + roll() * 6
-    const x = Math.sin(angle) * r,
-      z = Math.cos(angle) * r
-    if (hearths.some((v) => Math.hypot(x - v.x, z - v.z) < 4.55)) continue
-    // Follow the lanes between facing rows of tents, keeping away
-    // from the cooking fires and the water jars under each awning.
-    const span = r > 34 ? roll() * 8 : r < 26 ? roll() * 3 : 0
-    add(
-      camp,
-      south.x + x,
-      south.z + z,
-      roll() < 0.54 ? span : 0,
-      angle + ((roll() < 0.5 ? 1 : -1) * Math.PI) / 2,
-    )
-  }
-  for (const [i, v] of hearths.entries()) {
-    for (let k = 0; k < 10; k++) {
-      const a = v.yaw + 0.84 + k * 0.514 + roll() * 0.097
-      const r = 1.81 + roll() * 1.032 + 0.32 * (i % 2)
-      add(
-        camp,
-        south.x + v.x + Math.sin(a) * r,
-        south.z + v.z + Math.cos(a) * r,
-        0,
-        a + Math.PI + roll() * 0.4 - 0.2,
-      )
-    }
-  }
-  return { bazaars, districts, camp }
-}
-export function parade(make: Pool) {
-  const crowd = population()
+export function parade(make: Pool, life: FieldLife) {
   const citizens = cloaks.map((_, k) =>
     [false, true].map((near) =>
       make('caravan ' + k, () => figure(k, undefined, near), near ? 144 : 436),
@@ -394,7 +310,7 @@ export function parade(make: Pool) {
     Harkonnen: make('iron banners', () => standardModel('Harkonnen'), 31),
     Fremen: make('desert banners', () => standardModel('Fremen'), 72),
   }
-  const ceremony = procession(make, troops[3][1], flags)
+  const ceremony = procession(make, troops[3][1], flags, life)
   function draw(
     w: War,
     t: number,
@@ -408,49 +324,17 @@ export function parade(make: Pool) {
       dz = p.z - city.z
     if (!southView && (dx < -3450 || dx > 1750 || Math.abs(dz) > 1880)) return
     const flight = !southView && c.active
-    function populate(list: Crowd[], fear = 0) {
-      for (let k = 0; k < list.length; k++) {
-        if (southView && w.resistance && k % 32 >= w.resistance[1]) continue
-        const r = list[k],
-          ax = r.x - p.x,
-          az = r.z - p.z
-        if (Math.abs(ax) > 641 || Math.abs(az) > 641) continue
-        if (!southView && k % 5 === 0 && t >= w.occupied && !w.victory) continue
-        const u = r.span ? (r.phase + (t * r.pace) / (4 * r.span)) % 1 : 0
-        const s = u < 0.5 ? 1 : -1
-        const walk = r.span * (1 - 4 * Math.abs(0.5 - u))
-        const yaw = r.angle + (s < 0 ? Math.PI : 0)
-        const a = t * 5.8 * r.pace + r.phase * 7
-        const foot = r.span ? Math.sin(a) * 0.55 : 0.081 * Math.sin(t * 1.75 + r.phase * 6)
-        const x = r.x + walk * Math.sin(r.angle),
-          z = r.z + walk * Math.cos(r.angle)
-        const d2 = (x - p.x) ** 2 + (z - p.z) ** 2
-        if (d2 > 560 * 560 || d2 < 0.266) continue
-        const evacuate = smooth(clamp(fear - r.phase * 0.69))
-        if (evacuate >= 1) continue
-        const run = Math.sign(z - city.z)
-        const model = citizens[r.variant][Number(d2 < 64 * 64)]
-        const civilian = d2 < 8 ** 2 ? detail(r.variant, undefined, model) : model
-        const at = z + run * evacuate * 35
-        if (d2 < 45 ** 2) contact({ x, y: cityLevel, z: at })
-        civilian.put(
-          x,
-          cityLevel,
-          at,
-          evacuate > 0 ? (run < 0 ? Math.PI : 0) : yaw + 0.054 * Math.sin(1.5 * t + r.phase * 11),
-          r.height,
-          0,
-          0,
-          evacuate > 0 ? Math.sin(a * 2.1) : foot,
-          0,
-          0,
-          r.shade,
-        )
-      }
-    }
+    const bodies = life.state.bodies
+    pedestrians(w, t, p, c, (q, d2, stride, shade) => {
+      if (d2 < 0.266 || bodies[q.id]) return
+      const variant = q.variant!
+      const model = citizens[variant][Number(d2 < 64 * 64)]
+      const civilian = d2 < 8 ** 2 ? detail(variant, undefined, model) : model
+      if (d2 < 45 ** 2) contact(q)
+      civilian.put(q.x, q.y, q.z, q.yaw, q.scale, 0, 0, stride, 0, 0, shade)
+    })
     if (southView) {
       if (w.resistance?.[1] === 0) return
-      populate(crowd.camp)
       for (let i = 0; i < 7; i++) {
         const a = (i * 2 * Math.PI) / 7
         flags.Fremen.put(
@@ -467,8 +351,6 @@ export function parade(make: Pool) {
       return
     }
     ceremony(w, t, dx, dz)
-    if (dx > -650 && Math.abs(dz) < 636) populate(crowd.bazaars, flight ? c.age * 0.058 : 0)
-    populate(crowd.districts)
     const banner = flags[standard(w, t)]
     for (const s of sides)
       for (let i = 0; i < 10; i++) {
@@ -508,7 +390,7 @@ export function parade(make: Pool) {
     for (let i = 0; i < pairs; i++) {
       for (const incoming of [true, false]) {
         const f = infantry(c, w, i, incoming, t, true)
-        if (!f) continue
+        if (!f || bodies[f.id]) continue
         const r2 = (f.x - p.x) ** 2 + (f.z - p.z) ** 2
         if (r2 > 899 ** 2 || r2 < 0.246) continue
         if (f.team === 'tribes' && !f.fall && i % 64 === 16) {
@@ -561,57 +443,73 @@ export function parade(make: Pool) {
       if (age < 15 || age > 31) continue
       for (let i = 0; i < a.count; i++) {
         if (age < 15 + i * 0.56) break
-        const loc = trooper(a, i, t)
-        if (loc.landed || t > down(a.id)) continue
-        const height = ground(loc.x, loc.z)
-        const y = height + (loc.y - a.y) * (1 + (a.y - height) / 23)
-        troops[1][1].put(loc.x, y, loc.z, a.yaw, 1.06, 0, 0.073 * Math.sin(t * 3 + i), 0.047)
+        const q = descending(a, i, t, ground)
+        if (!q || life.state.bodies[q.id] || t > down(a.id)) continue
+        troops[1][1].put(q.x, q.y, q.z, q.yaw, q.scale, 0, 0.073 * Math.sin(t * 3 + i), 0.047)
       }
     }
   }
-  function crew(
-    w: War,
-    t: number,
-    m: Direction & { heavy: boolean; site: { cos: number; sin: number }; cut: number },
-  ) {
+  function crew(w: War, t: number, m: EngineSound) {
     const faction = standard(w, t)
     const { cos, sin } = m.site
-    const yaw = Math.atan2(cos, sin)
     const deck = m.y + (m.heavy ? 51.27 : 19.45)
     flags[faction].put(m.x - 5 * cos, deck - 0.88, m.z - 5 * sin, -0.71, 0.884, 0, 0, t * 3.83)
     const b = troops[faction === 'Fremen' ? 3 : faction === 'Atreides' ? 0 : 1][1]
     for (const n of sides) {
-      const x = m.heavy ? 33 : 0,
-        z = m.heavy ? 17.72 : 15
-      b.put(
-        m.x + x * cos - n * z * sin,
-        m.y + (m.heavy ? 13.7 : 9.2),
-        m.z + x * sin + n * z * cos,
-        yaw - n * 1.25 + 0.09 * Math.sin(t * 0.21),
-        1.046,
+      const q = crewMember(w, t, m, n)
+      if (!life.state.bodies[q.id]) b.put(q.x, q.y, q.z, q.yaw, q.scale, 0, 0, 0.064 * Math.sin(t * 2.5))
+    }
+  }
+  function raiders(
+    a: NonNullable<War['ambush']>,
+    side: number,
+    u: number,
+    aim: Direction,
+    ground: (x: number, z: number) => number,
+  ) {
+    let active = false
+    for (const n of [-1, 0, 1]) {
+      const q = raider(a, side, n, ground)
+      if (life.state.bodies[q.id]) continue
+      if (!n) active = true
+      troops[3][1].put(
+        q.x,
+        q.y,
+        q.z,
+        Math.atan2(aim.x - q.x, aim.z - q.z) + n * 0.11,
+        q.scale,
+        0.041,
+        0,
+        n ? 0.131 * Math.sin(u * 3.6) : 0,
+        n ? 0.23 : 1,
+        n ? 1 : 0.9,
+        0.88,
+      )
+    }
+    return active
+  }
+  function fallen(eye: Direction, t: number) {
+    for (const q of Object.values(life.state.bodies)) {
+      if (q.kind !== 'human' || rangeTo(q, eye) > 240) continue
+      const v = q.variant ?? 0
+      const model = q.team
+        ? troops[q.team === 'hawk' ? 0 : q.team === 'iron' ? 1 : q.team === 'legion' ? 2 : 3]
+        : citizens[v]
+      const { fall, x, y, z } = bodyPose(q, t)
+      model[Number(rangeTo(q, eye) < 48)].put(
+        x,
+        y + 0.196 * fall,
+        z,
+        q.yaw,
+        q.scale,
+        1.55 * fall,
         0,
         0,
-        0.064 * Math.sin(t * 2.5),
+        0,
+        0,
+        q.drained ? 0.64 : 0.92,
       )
     }
   }
-  function raiders(at: Direction, u: number, aim: Direction) {
-    const yaw = Math.atan2(aim.x - at.x, aim.z - at.z)
-    const b = troops[3][1]
-    b.put(at.x, at.y - 1.52, at.z, yaw, 1.04, 0.045, 0, 0, 1, 0.9, 0.88)
-    for (const n of sides)
-      b.put(
-        at.x + n * 2.78,
-        at.y - 1.52,
-        at.z - n * 1.99,
-        yaw + n * 0.11,
-        1,
-        0.041,
-        0,
-        0.131 * Math.sin(u * 3.6),
-        0.23,
-        1,
-      )
-  }
-  return { draw, descent, crew, raiders }
+  return { draw, descent, crew, raiders, fallen }
 }

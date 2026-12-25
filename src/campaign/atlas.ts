@@ -4,6 +4,7 @@ export type Place = { x: number; z: number }
 export const south = { x: -32768, z: -6000 }
 export const landing = { x: south.x + 94, z: south.z }
 export const council = { x: south.x, z: south.z }
+export const sura = { x: council.x, z: council.z + 6 }
 // Keep hearths off the four open paths into the water court.
 export const hearths = Array.from({ length: 8 }, (_, i) => {
   const a = ((i + 0.5) * Math.PI) / 4

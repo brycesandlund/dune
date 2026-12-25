@@ -2,7 +2,7 @@ import { Soundtrack } from './music/player.ts'
 import type { Situation } from './music/director.ts'
 import { TerraceSound } from './trial/sound.ts'
 import type { Trial } from './trial/duel.ts'
-import { fieldSound } from './campaign/acoustics.ts'
+import { battleCry, columnCry, squadCenter, fieldSound } from './campaign/acoustics.ts'
 import type { Journey } from './journey.ts'
 import { relayImpact } from './strikes.ts'
 import type { Person } from './people/patrol.ts'
@@ -71,7 +71,7 @@ export class Soundscape {
   private terraces?: TerraceSound
   private soundtrack?: Soundtrack
   private musicLevel = 0
-  private farewellUntil = 0
+  private mourning = false
 
   musicVolume(v: number) {
     if (!v) this.pauseScore()
@@ -82,20 +82,19 @@ export class Soundscape {
     return this.musicLevel ? (this.soundtrack?.label ?? '') : 'Music off'
   }
   score(state: Situation, duck = false) {
-    this.farewellUntil = 0
+    this.mourning = false
     if (this.playing && this.volume) this.soundtrack?.update(state, duck)
   }
-  // A downed traveller can wait half an hour. Let the final phrase
-  // fade once, with gameplay effects silent throughout the revival menu.
+  // Keep rotating elegies for as long as the player is waiting. Effects
+  // are muted separately and a revival releases both streams.
   farewell(downed: boolean) {
-    if (!this.farewellUntil) return
-    const remaining = this.farewellUntil - this.ctx!.currentTime
-    if (!downed || remaining <= 0) return this.pauseScore()
-    this.soundtrack?.update({ scene: 'loss' }, false, smooth(clamp(remaining / 5)))
+    if (!this.mourning) return
+    if (!downed) return this.pauseScore()
+    this.soundtrack?.update({ scene: 'loss' })
   }
   pauseScore() {
-    this.soundtrack?.pause(!!this.farewellUntil)
-    this.farewellUntil = 0
+    this.soundtrack?.pause(this.mourning)
+    this.mourning = false
   }
 
   trial(m?: Trial) {
@@ -150,14 +149,14 @@ export class Soundscape {
   pause(downed = false) {
     if (!this.ctx) return
     this.playing = false
-    if (downed && this.musicLevel && this.volume) this.farewellUntil = this.ctx.currentTime + 18
+    if (downed && this.musicLevel && this.volume) this.mourning = true
     else this.pauseScore()
     this.level(this.volume)
     this.farewell(downed)
   }
   level(v: number) {
     this.volume = v
-    if ((!this.playing && !this.farewellUntil) || !v) this.pauseScore()
+    if ((!this.playing && !this.mourning) || !v) this.pauseScore()
     if (!this.ctx) return
     this.effects.gain.setTargetAtTime(this.playing ? 1 : 0, this.ctx.currentTime, 0.13)
     this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.13)
@@ -615,7 +614,7 @@ export class Soundscape {
         -0.26 * spread,
       )
       shear.set(
-        (1.79 + 1.18 * load + (view.radial ? 0 : 2.05 * swell) - 0.68 * lift) * volume,
+        (1.79 + 1.18 * load + (view.radial ? 0 : 2.05 * swell) - 0.68 * lift) * volume * 0.8,
         (0.96 - 0.22 * load + 0.046 * pulse) * doppler,
         226 + treble * (223 * lift + 362 * spread),
         0.27 * spread,
@@ -686,9 +685,20 @@ export class Soundscape {
   // above the listener, with their own bearing, beat and approach.
   private footfalls = new WeakMap<Person, { beat: number; landed: boolean }>()
   private chatter?: ReturnType<Recordings['loop']>
+  private nextCry = 0
+  private squadActiveUntil = 0
+  private sampleSquadAt = 0
+  private shout(cry: ReturnType<typeof battleCry>) {
+    if (!cry || !this.ctx || !this.playing || !this.volume || this.ctx.currentTime < this.nextCry) return
+    this.nextCry = this.ctx.currentTime + 8
+    void this.recordings.charge(this.ctx, this.bus, cry.gain, cry.pan)
+  }
   settlement(people: Iterable<Person>, listener: Listener, indoor: number, night: number) {
     if (!this.ctx) return
     const { position: p, rotation: r } = listener
+    const checkCharge = this.ctx.currentTime >= this.sampleSquadAt
+    if (checkCharge) this.sampleSquadAt = this.ctx.currentTime + 0.12
+    let squad: Person[] | undefined
     // Wide, diffuse voices between occupied stalls. The centre shifts to
     // the busy side of the market as the listener walks down the avenue.
     let total = 0,
@@ -699,6 +709,7 @@ export class Soundscape {
         const dx = person.x - p.x,
           dz = person.z - p.z
         const distance = Math.hypot(dx, dz, (person.y + 1.5 - p.y) * 2)
+        if (checkCharge && distance < 165 && person.charging) (squad ??= []).push(person)
         const beat = Math.floor(person.stride)
         const { landed } = person.footing
         let previous = this.footfalls.get(person)
@@ -731,6 +742,13 @@ export class Soundscape {
         pan += (contribution * (dx * Math.cos(r.y) - dz * Math.sin(r.y))) / Math.max(7, distance)
         total += contribution
       }
+    if (squad && squad.length >= 3) {
+      const center = squadCenter(squad)
+      if (center) {
+        if (this.ctx.currentTime >= this.squadActiveUntil) this.shout(battleCry(center, listener, 165))
+        this.squadActiveUntil = this.ctx.currentTime + 2
+      }
+    }
     const activity = smooth(clamp((total - 1.86) / 4))
     if (!activity) {
       this.chatter?.stop()
@@ -1088,6 +1106,7 @@ export class Soundscape {
       time,
       this.sampledAt,
     )
+    this.shout(columnCry(j.war, listener, time, this.sampledAt))
     const latest = j.war.conquest ?? j.war.orders.at(-1) ?? j.war.rallyAt
     if (latest !== undefined && latest > this.sampledAt && latest <= time && time - latest < 0.6) {
       this.signal(j.war.victory !== undefined || j.war.conquest !== undefined)
@@ -1457,7 +1476,7 @@ export class Soundscape {
     const pan = Math.cos(yaw + 0.25)
     // Fine grains sweep across the listener only in exposed gusts.
     const spray = clamp((intensity - 0.28) * 1.6)
-    this.sand.amp.gain.setTargetAtTime((0.058 + 0.034 * night) * spray * spray, time, 0.14)
+    this.sand.amp.gain.setTargetAtTime((0.044 + 0.026 * night) * spray * spray, time, 0.14)
     this.sand.pan.pan.setTargetAtTime(0.8 * pan * Math.sin(time * 1.8), time, 0.2)
     this.sand.filter.frequency.setTargetAtTime(4200 + 1800 * spray, time, 0.18)
     const stride = Math.sin(player.phase * Math.PI)
@@ -1470,7 +1489,7 @@ export class Soundscape {
       this.song = new DuneSong()
     }
     const boom = this.song.update(dt, player.mounted ? 0 : sandDescent(player))
-    this.resonance.gain.setTargetAtTime(0.061 * boom, time, 0.12)
+    this.resonance.gain.setTargetAtTime(0.045 * boom, time, 0.12)
     const levels = [
       0.95 + storm * 0.25,
       0.32 + storm * 0.15,
@@ -1510,7 +1529,7 @@ export class Soundscape {
     // on the rock shelf or when the listener rises off the ground.
     const deep = player.free || player.mounted ? 0 : player.ground.conditions(player.x, player.z).worm
     const strength = smooth(clamp((deep - 0.4) / 0.45))
-    this.bed.gain.setTargetAtTime(strength, time, 0.35)
+    this.bed.gain.setTargetAtTime(0.81 * strength, time, 0.35)
     this.distant -= dt * strength * (1 + 0.7 * night)
     if (this.distant < 0) {
       this.distant = 33 + Math.random() * 48

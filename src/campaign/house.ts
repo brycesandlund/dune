@@ -21,7 +21,7 @@ export function occupied(w: War, time: number) {
   )
 }
 export const enlisted = (j: Journey) => j.marks.includes(iron)
-export const disarmed = (j: Journey) => !j.equipped && !j.shield && !hooksDrawn(j)
+export const disarmed = (j: Journey) => !j.equipped && !hooksDrawn(j) && j.tool !== 'burner' && !j.shield
 export const trialPost: Posting = {
   id: 'prefect',
   role: 'guard',

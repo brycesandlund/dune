@@ -2,7 +2,7 @@ import type { Lesson } from '../people/lessons.ts'
 import type { Weapon } from '../arms.ts'
 import type { Charge } from '../worm.ts'
 import type { Airframe } from '../flight.ts'
-import type { Defeat } from '../journey.ts'
+import type { Defeat, HandTool, HandItem } from '../journey.ts'
 import type { Flash, Missile } from '../combat.ts'
 import type { Target } from '../strikes.ts'
 import type { Direction } from '../cycle.ts'
@@ -11,6 +11,7 @@ import type { Direction } from '../cycle.ts'
 // use the server wall clock in milliseconds, never the desert calendar.
 export const STEP_SECONDS = 1 / 25
 export const FRAME_TICKS = 2
+export const PLAYBACK_DELAY = 0.113
 export const HOLD_MS = 350
 export const CAPACITY = 16
 export const GRACE_MS = 30_000
@@ -39,8 +40,12 @@ export type Entry = Identity & { seed: number; down: boolean; left: number }
 export type Profile = { worlds: Entry[] }
 export const meetings = ['nima', 'elya', 'hadir', 'varro', 'sura', 'ordan'] as const
 export type Meeting = (typeof meetings)[number]
+// A previous tab can reconnect after a host restart. Its old equip packets
+// are incompatible with cycling and dropping, so check before loading a life.
+export const PROTOCOL = 2
 export type Join = {
   type: 'join'
+  protocol: typeof PROTOCOL
   visit?: Meeting
   seed: number
   sex: Sex
@@ -48,8 +53,9 @@ export type Join = {
   resume?: string
 }
 export type Action =
-  | { kind: 'jump' | 'rise' | 'mount' | 'shield' | 'drink' | 'float' | 'burner' | 'signal' }
-  | { kind: 'equip'; item?: Weapon | 'hooks' }
+  | { kind: 'jump' | 'rise' | 'mount' | 'shield' | 'refill' | 'drink' | 'float' | 'burner' | 'signal' }
+  | { kind: 'cycle' }
+  | { kind: 'drop'; item: HandItem }
   | { kind: 'thumper'; diameter: number }
   | { kind: 'fire'; stab?: boolean; rocket?: boolean }
   | { kind: 'revive' | 'take' | 'extract'; id: string }
@@ -99,6 +105,7 @@ export type Self = Pose & {
   hit: number
   shield: boolean
   equipped?: Weapon
+  tool?: HandTool
   hooks?: boolean
   down?: Down
   engulf?: { worm: number; at: number; duration: number }
@@ -112,6 +119,7 @@ export type Other = Pose & {
   hooks?: boolean
   shield: boolean
   equipped?: Weapon
+  tool?: HandTool
   down: boolean
   slip?: object
   firing: number
@@ -141,16 +149,19 @@ export type Actor = [
   hp: number,
   fall: number,
   hurt: number,
-  disarmed: number,
+  combatFlags: number, // bit 0 disarmed, bit 1 charging
   footing?: object,
 ]
 export type Effects = Flash & { id: number }
-export type Journal = { marks: string[]; found: string[] }
+export type Journal = { marks: string[]; found: string[]; hookPair?: boolean }
 export type Ledger = {
   war: import('../campaign/state.ts').War
   marks: string[]
   damage: Record<string, number>
   releasedAt?: number
+  fieldLife: import('../campaign/fieldLife.ts').FieldState
+  provisions: number
+  drops: import('../drops.ts').Drop[]
   spent: string[]
 }
 export type Frame = {
@@ -221,7 +232,11 @@ export function packOther(p: Other): PackedOther {
     (+!!p.hooks << 3) |
     (+p.down << 4) |
     (+p.mounted << 5) |
-    (+p.airborne << 6)
+    (+p.airborne << 6) |
+    (+(p.tool === 'extractor') << 7) |
+    (+(p.tool === 'burner') << 8) |
+    (+(p.tool === 'scope') << 9) |
+    (+(p.tool === 'thumper') << 10)
   const row: PackedOther = [
     p.id,
     q(p.x),
@@ -262,6 +277,8 @@ function unpackOther(row: PackedOther): Other {
     suited: !!(f & 2),
     shield: !!(f & 4),
     hooks: !!(f & 8),
+    tool:
+      f & 128 ? 'extractor' : f & 256 ? 'burner' : f & 512 ? 'scope' : f & 1024 ? 'thumper' : undefined,
     down: !!(f & 16),
     mounted: !!(f & 32),
     airborne: !!(f & 64),

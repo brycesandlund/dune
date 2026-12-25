@@ -1,6 +1,6 @@
 # Dune World • The Great Erg
 
-A first-person desert survival game for 1–16 players per seed. Play alone or meet friends on the same server. A new world starts about six real minutes before sunset. A day takes an hour of world time, split evenly between daylight and night. Water is the sole survival resource.
+A first-person desert survival game for 1–16 players per seed. Play alone or meet friends on the same server. A new world starts about six real minutes before sunset. A day takes an hour of world time, split evenly between daylight and night. The first afternoon is Day 1. The current day appears briefly when you enter the world and at each 06:00 sunrise. Water is the sole survival resource.
 
 ## Play locally
 
@@ -17,8 +17,8 @@ Open the URL printed by Vite. Enter a world seed or roll one, choose **Man** or 
 
 - Use the same server and seed, for example [seed 7109](http://localhost:5173/?seed=7109). The first arrival creates the world. Everyone after that joins it as it is. The seed is a public address. Anyone who knows or guesses it can join and fight.
 - Choose **Copy invite** or share the seed. On one Mac, open the invite in a separate browser profile or private window to play a second character. Tabs sharing cookies control the same traveller. A deliberate new join takes over from the old tab.
-- New lives start scattered around the same survey flag. Look for the orange flag, use **Y** within 45 m or compare **X** and **Z** in the Esc menu. There are no player labels, join announcements or player markers on the map.
-- **Esc and Tab leave the world running.** Combat, thirst and the revival clock continue in menus. Choose **Leave world** to disconnect. Your body stays vulnerable and reserves its slot for 30 seconds. When the last body leaves, the server saves and freezes that world.
+- New lives start scattered within 100 m of a common survey flag among the dunes. The server favours desert away from mines, so expect to travel to find a harvester. Try a [fresh arrival](http://localhost:5173/?campaign=arrival) without changing a save. Look for the orange flag, use **Y** within 45 m or compare **X** and **Z** in the Esc menu. There are no player labels, join announcements or player markers on the map.
+- **The Esc menu, inventory and field notes leave the world running.** Combat, thirst and the revival clock continue in menus. Choose **Leave world** to disconnect. Your body stays vulnerable and reserves its slot for 30 seconds. When the last body leaves, the server saves and freezes that world.
 - If downed, share the seed and your location. A friend can stand within 3 m with a clear line of sight and press **E**. You have **30 minutes of your own connected real time**. The countdown pauses on disconnect, including during the 30-second grace period. After grace you need to return for a friend to reach you. Expiry ends that life and clears personal progress. The same world remains.
 - The browser remembers each life on that host. Use **Recovery key** in the lobby to save a private code before clearing cookies, changing hosts or moving devices. A new key replaces the previous key. Recovery switches that browser to the recovered set of travellers on the same server. Keep the code separate from invitations.
 
@@ -32,24 +32,27 @@ Open the URL printed by Vite. Enter a world seed or roll one, choose **Man** or 
 | Space | Jump or get up after a fall. Let the impact finish, then press once |
 | C | Crouch or brace against a passing worm |
 | Hold X after training | Sandwalk with an irregular stride and pauses. C takes priority |
-| Esc | Release the mouse and open the menu. Only diagnostics pause |
+| Esc | Release the mouse and open the menu. Play and Resume request browser fullscreen by default. Turn off **Fullscreen on play** in Settings to stay windowed. Only diagnostics pause |
 | Y | Speak to nearby travellers. Enter sends and Esc cancels |
 | E | Revive a nearby traveller, talk, recover supplies, get into the parked ornithopter or use a nearby device |
-| Tab | Open field notes to check bearings or change gear. Click an item, or use the arrow keys and Enter |
+| I | Inspect your inventory in cycle order. Worn gear and instruments keep working |
+| Q | Advance one item, wrapping from the last to the first |
+| G | Drop the active item on the ground. Anyone nearby can pick it up with E |
+| Tab | Open field notes to check bearings, nearby water stock and supplies |
 | Enter | Speak to someone in front of you. Once trained, type `V: Drop your weapon` to compel a guard. With ancestral memory you can also ask a question when alone |
-| B in a shared world or campaign visit | Arm a stone burner on solid ground. Twelve seconds to get out of sight |
+| Shift + Enter | Consult ancestral memory even near a speaker, after the ritual |
+| Left click with a stone burner | Arm a stone burner on solid ground. Twelve seconds to get out of sight |
 | V | Toggle a recovered suspensor harness. Steer with WASD, climb with Space, descend with C and boost with Shift |
 | H | Switch a recovered personal shield on or off |
-| 1–6 / 0 | Crysknife, maula, lasgun, long blade, siege laser, rocket tube / holster |
 | Left / right mouse | Fire / hold to aim the lasgun or siege laser. With a blade, left slices and right thrusts |
-| Space, then E or left mouse | Jump beside a passing worm and cast the equipped hooks. Lean with A and D to turn. Press E to release |
-| W / S on a worm | Once secure, pull up to breach or pull down to dive. Space / C also work. Release before the next jump |
-| Space / C in an ornithopter | Climb / descend. Use WASD to fly, Shift to boost, 3 or 6 to change weapons, the right mouse button for 2.5× targeting and E to exit on the ground |
-| Q | Raise or lower a recovered field scope |
-| T | Set or cancel a recovered thumper. Face your target, then press Enter to plant |
+| Space, then E or left mouse | Jump beside a passing worm and cast the equipped hooks. Keep balancing and turning with A and D, even once the hooks hold. Press E to release |
+| W / S on a worm | Once secure, pull up to breach or pull down to dive and brace against gusts. Space / C also work. Release before the next jump |
+| Space / C in an ornithopter | Climb / descend. Use WASD to fly, Shift to boost, Q to change weapons, the right mouse button for 2.5× targeting and E to exit on the ground |
+| Left click with a field scope | Raise or lower it |
+| Left click with a thumper | Tune the thumper, then click again or press Enter to plant. Right click cancels |
 | Scroll wheel or trackpad | With a sight or field scope raised, switch between 2×, 4× and 8×. Otherwise adjust the thumper or zoom the paracompass |
 | Page Up / Page Down | Change magnification or thumper diameter. The rifle and field scope remember separate magnifications until you reload |
-| G | Bring in a sandstorm in a test world |
+| Shift + G | Bring in a sandstorm in a test world |
 | B in a terrain test | Call a worm on deep sand |
 | F | Toggle free camera in test worlds |
 | Space / C | Rise / descend in free camera |
@@ -68,7 +71,7 @@ Enable the performance overlay to read the actual internal size and frame timing
 
 On the machine running the server, keep the three MP3 albums in `~/Downloads/Hans Zimmer`, `~/Downloads/Hans Zimmer 2` and `~/Downloads/Hans Zimmer 3`. Use the original track numbers and filenames such as `01 - Title.mp3`, directly inside each folder or one album subfolder down. Set `ERG_MUSIC_ROOT` to their parent folder if you move them, or to `off` to disable discovery. Reload after changing the library. Players who join a world stream the host’s tracks through the game server. Playback follows each traveller’s situation and volume setting. Localhost can also play music in solo test scenes. Keep this server on a trusted network. Anyone who joins can receive the recordings.
 
-Day and night have different desert rotations with quiet stretches between passages. Combat, flight, worm rides and local campaign events interrupt them. The recordings supply a pulse below 15% water, with a second warning at 5.5%. The mix keeps the existing heartbeat when the recordings are absent or another event takes priority. The [cue sheet](src/music/cues.ts) uses seconds in the original MP3s. A cue with an accent starts partway through the passage to meet a predicted impact. This follows the simulation speed without changing the game clock.
+Day and night have different desert rotations with quiet stretches between passages. Short changes of scenery no longer cut off a quiet track. When you fall, the score continues through the revival wait. Muting or leaving still silences it. Combat, flight, worm rides and local campaign events interrupt them. The recordings supply a pulse below 15% water, with a second warning at 5.5%. The mix keeps the existing heartbeat when the recordings are absent or another event takes priority. The [cue sheet](src/music/cues.ts) uses seconds in the original MP3s. A cue with an accent starts partway through the passage to meet a predicted impact. This follows the simulation speed without changing the game clock.
 
 Try [low water](http://localhost:5173/?stream&water=10), [a breach](http://localhost:5173/?region=breach), [a harvester strike](http://localhost:5173/?region=extraction) or [the patrol](http://localhost:5173/?campaign=patrol) in unsaved visits.
 
@@ -79,12 +82,12 @@ Everyone in a seed shares one calendar. A day lasts one hour of active world tim
 * **Atreides rule.** Walk the markets, visit the sietches or approach a friendly harvester. The streets have thousands of animated passersby. The people you can speak to and fight have individual server records.
 * **The fall of Arrakeen.** One to three days in, a dark orbital vessel appears at night. The bombardment, anti-aircraft fire, landings and fighting on the avenue last 224 seconds. You can bring down individual ships and kill soldiers. The city still falls. Formations share a deterministic battle plan, with 312 aircraft and up to 2,048 infantry. Nearby soldiers become combat targets. Distant formations use the same clock and casualty list.
 * **Occupation.** Look for the new flags, hostile guards and patrol ships. Fremen parties sometimes strike the heavy harvesters. The occupiers can fly a replacement crew into an intact spice field lost before the invasion. Losing a crew during the occupation stops that field for at least six harvesting runs (28 active minutes). Destroying equipment postpones the attacks on the sietches. The first fleet is due one to three days after the city falls. An early invasion usually leaves a longer reprieve. If you shoot down the lead ship twice, later attacks have long-range escorts. You can still buy evacuation time. Once the entrance collapses, the settlement and its inhabitants are permanently lost. Players caught inside are downed by the rubble and can be revived there.
-* **The crossing.** Ask Hadir in Sietch Tabr to teach you to ride. Follow the bearing to South pass and use **E** at the cache for water, hooks and a thumper. If Tabr has fallen or Hadir has been killed, the cache also provides the lost riding lesson. Face the storm belt, press **T**, choose a smaller worm (try 60 m) and plant with **Enter**. Move sideways to the marked flank, stand still, jump and cast. Balance for the first few seconds. Once secure, follow the south bearing through the storm. Only a mounted crossing reaches the southern camp. Landing brings you to a separate region of the same multiplayer world.
-* **The return.** After the occupation begins, speak to Sura at the southern cistern and persuade her to pledge the tribes. If Sura has fallen, the surviving elders will hear you at the cistern. Press **E** at the council to call the army while its members still live. This brings the army and its active supporters on foot in the south to the eastern gate. Move with the columns. At the gate, the avenue and the old court, wait for your troops to get into position and press **E** by the standard to give orders. Sieges continue during the advance. The last order frees the north for the whole seed and recalls the enemy fleet.
+* **The crossing.** Ask Hadir in Sietch Tabr to teach you to ride. Follow the bearing to South pass and use **E** at the cache for water, hooks and a thumper. If Tabr has fallen or Hadir has been killed, the cache also provides the lost riding lesson. Face the storm belt, press **Q** for the thumper, click to tune, choose a smaller worm (try 60 m) and plant with **Enter**. At the pass the hooks return to hand. Move sideways to the marked flank, stand still, jump and cast. Balance with short **A** and **D** corrections. Follow the south bearing through the storm. Gusts grow stronger inside the belt. Hold **S** to brace and keep correcting even after both hooks catch. Only a mounted crossing reaches the southern camp. Landing brings you to a separate region of the same multiplayer world.
+* **The return.** After the occupation begins, follow the bearing to Sura beside the southern cistern and persuade her to pledge the tribes. If Sura has fallen, the surviving elders will hear you at the cistern. Press **E** at the council to call the army while its members still live. This brings the army and its active supporters on foot in the south to the eastern gate. Move with the columns. At the gate, the avenue and the old court, wait for your troops to get into position and press **E** by the standard to give orders. Sieges continue during the advance. The last order frees the north for the whole seed and recalls the enemy fleet.
 
 ### The Trial on Giedi Prime
 
-During the occupation, before the southern army marches, **Tab** shows a bearing to Prefect Ordan outside the eastern gate. Put your weapon and hooks away with **0** and switch off any active shield with **H**. Approach with empty hands, speak with **E**, and give him a reason to sponsor your wager. Threatening him can start a fight. After he offers his seal, **Esc** closes the conversation. **E** at his post spends the seal. Going to the arena is voluntary. Once there, defeat **permanently ends that life**, with no rescue window.
+During the occupation, before the southern army marches, **Tab** shows a bearing to Prefect Ordan outside the eastern gate. Use **Q** to cycle to a field scope, thumper or siphon, or drop your last weapon with **G**. Switch off any active shield with **H**. Approach, speak with **E**, and give him a reason to sponsor your wager. Threatening him can start a fight. After he offers his seal, **Esc** closes the conversation. **E** at his post spends the seal. Going to the arena is voluntary. Once there, defeat **permanently ends that life**, with no rescue window.
 
 The Trial opens in the high gallery, over half a kilometre from the duellists. Press **Q** to raise or lower the field glasses and scroll to change magnification. The glasses frame the fighters from the gallery and follow your gaze on the floor. On touchscreens, tap **Field glasses** or the binoculars icon and use **−** and **+** to zoom. Combat continues while you look. Attacking, parrying or taking a hit lowers the glasses.
 
@@ -105,12 +108,12 @@ The remaining campaign links run an isolated game server inside the browser. The
 
 | Scene | Try it |
 | --- | --- |
-| [Valley](http://localhost:5173/?campaign=valley) · [market](http://localhost:5173/?campaign=market) · [desert mouse](http://localhost:5173/?campaign=wildlife) | Inspect the stepped skyline, walk among the crowds or press Q and zoom in on the sand. |
+| [Valley](http://localhost:5173/?campaign=valley) · [market](http://localhost:5173/?campaign=market) · [desert mouse](http://localhost:5173/?campaign=wildlife) | Inspect the stepped skyline, walk among the crowds or click to raise the scope and zoom in on the sand. |
 | [Invasion](http://localhost:5173/?campaign=invasion) · [guns](http://localhost:5173/?campaign=defence) · [infantry](http://localhost:5173/?campaign=duel) | Three views of the same night. |
 | [Occupation](http://localhost:5173/?campaign=occupation) · [patrol](http://localhost:5173/?campaign=patrol) · [spice raid](http://localhost:5173/?campaign=raid) | Approach a guard or watch for the twin cutting beams on the armoured harvester. |
 | [Siege](http://localhost:5173/?campaign=siege) · [fleet](http://localhost:5173/?campaign=siege&fleet) | Try to save the hall. Add `&hall=0` for Tabr, `1` for Rih, `3` for Hajar or `4` for Mizan. |
-| [Gear](http://localhost:5173/?campaign=burner) | Try the harness with V. **Bright flash warning** before arming a burner with B. |
-| [Pass](http://localhost:5173/?campaign=pass) · [riding](http://localhost:5173/?campaign=riding) · [storm belt](http://localhost:5173/?campaign=crossing&lead=900) | Board a worm, practise jumps or play the last stretch of the crossing. |
+| [Gear](http://localhost:5173/?campaign=burner) | Try the harness with V. **Bright flash warning** before clicking to arm a burner. |
+| [Pass](http://localhost:5173/?campaign=pass) · [riding](http://localhost:5173/?campaign=riding) · [storm belt](http://localhost:5173/?campaign=crossing&lead=900) | Cast the hooks at the pass. Riding and storm visits start already attached, with balance still up to you. |
 | [South at night](http://localhost:5173/?campaign=south&night) · [council](http://localhost:5173/?campaign=oath) · [return](http://localhost:5173/?campaign=retake) · [victory](http://localhost:5173/?campaign=victory) | Walk the camp, call the army or join the counterattack. |
 
 ## Crossing worm territory
@@ -138,25 +141,31 @@ A rolling wall of dust roughly 720 m tall and 1.32 km deep sweeps across the wor
 
 ## Survival and saving
 
-New travellers start with two-thirds water. Look for the orange flag ahead on the ridge to add the first ration. Existing saves keep their water level. The silhouette at the bottom left drains from the head down. Travel in shade or at night and avoid unnecessary sprinting and jumping. Air temperature peaks after noon and cools until just before sunrise. The host checks exposure against terrain and structural shade. Dehydration changes breathing, adds a heartbeat and darkens peripheral vision. The last 15% also reduces sprint speed. Emptying the reserve leaves you downed.
+New travellers start with a full reservoir. Existing saves keep their water level. Press **Tab** for a bearing to the nearest known stocked water post and the number of flasks left. The silhouette at the bottom left drains from the head down. Travel in shade or at night and avoid unnecessary sprinting and jumping. Air temperature peaks after noon and cools until just before sunrise. The host checks exposure against terrain and structural shade. Dehydration changes breathing, adds a heartbeat and darkens peripheral vision. The last 15% also reduces sprint speed. Emptying the reserve leaves you downed.
 
 The open desert cools to −5°C (23°F) at 05:00. Afternoon highs vary from 56°C to 60°C (133–140°F) at 14:00. Each day's high is determined by the saved calendar and elapsed days, so resuming a run keeps the same weather. For a peak heat test, open [14:00 on calendar day zero](http://localhost:5173/?stream&hour=14&calendar=0).
 
 The 140°F cap follows the film reference. Herbert’s *Dune*, Appendix I, gives long-term limits of 254–332 K between 70° N and 70° S, discussed in [The Science of Dune, p. 219](https://www.researchgate.net/publication/261064087_The_Shade_of_Uliet_Musings_on_the_Ecology_of_Dune). The daily curve is a gameplay choice.
 
-With a full reservoir at steady walking speed on open ground from sunrise on day zero, expect roughly 13 real minutes in travel clothes and 25½ in a stillsuit. Crossing a whole night on foot costs about 91% of a reservoir in travel clothes and 30% in a suit. At sustained 60°C and full exposure the unsuited rates work out to about eight minutes of walking or three minutes sprinting. Actual travel varies with changing light, terrain, heat and fatigue.
+With a full reservoir at steady walking speed on open ground from sunrise on day zero, expect roughly 14 real minutes in travel clothes and 29 in a stillsuit. Crossing a whole night on foot costs about 82% of a reservoir in travel clothes and 26% in a suit. At sustained 60°C and full exposure the unsuited rates work out to about nine minutes of walking or three and a half minutes sprinting. Actual travel varies with changing light, terrain, heat and fatigue.
 
-Orange flags mark survey posts. Each stocked post gives up to 24 percentage points of water. A pickup depletes it for everybody for five minutes of world time. The first also grants a thermometer. Once acquired, it shows air temperature above the water gauge. Fahrenheit is the default. Use **Settings → Temperature** for Celsius. Depleted posts stay in place with the beacon off and flag removed.
+Orange flags mark water. Each district has a survey post and about 70% of outlying districts have a second. Look for extra water at sietch entrances, the landing pad, markets, the southern camp, salvage yards and spice fields. Each flask restores up to 28 percentage points. You can take the thermometer from a stocked post even when full, without using a flask. Once acquired, it shows air temperature above the water gauge. Fahrenheit is the default. Use **Settings → Temperature** for Celsius. Depleted posts stay in place with the beacon off and flag removed.
 
-Look for double-striped flags roughly 55–86 m around the first orange post. Turn back toward the starting slopes for the two active tools. Locations vary by seed, and you can collect them in any order. Other districts offer a second chance to find missing gear. Walk up and press **E** or tap the prompt. Once you recover a deathstill siphon you can also reclaim 18.3 percentage points from each fallen sentinel.
+A new world starts with three flasks per water post and one copy of each item per case. Each time the group reaches a new peak size, the world adds a flask and an item per extra traveller to every corresponding location, including depleted ones. A party of four gets six flasks per post and four copies per case. Reconnecting leaves stock unchanged. Each consumed flask comes back after three minutes of active world time. An item takes five minutes. Supplies are shared, and you can only take one copy of gear you keep.
+
+At each intact northern sietch, look left under the blue lamp just inside the hall. Press **E** beside the [drinking fountain](http://localhost:5173/?campaign=fountain) for a full refill. Everyone can return as often as needed. The basin at the far end of the hall is for the Water of Life ritual.
+
+Double-striped flags mark instruments. Outlying districts each have one cache. The original survey ridge near the centre of the map has all five instruments scattered around its post. Locations vary by seed, and you can collect them in any order. Walk up and press **E** or tap the prompt. Look for a deathstill siphon at the abandoned works. Press **E** beside a body, or cycle to the siphon with **Q** and click. Wait for a falling bird to land. Recover up to 30 percentage points from a person, 12 from a fox, 8 from a hawk or 4.5 from a mouse. A full reservoir leaves the body untouched. Only one traveller can drain each body.
+
+Allied NPCs and civilians can also be killed. Be careful around teachers and quest givers. Their deaths can close off training and story paths for everyone in the seed. Downed players remain available for revival.
 
 | Flag | Instrument | Function |
 | --- | --- | --- |
 | Gold | Chronometer | Local 24-hour time above the temperature, plus a horizon icon and the next sunset (↓ 18:00) or sunrise (↑ 06:00). |
 | Teal | Paracompass | A north-up terrain map spanning 90–540 m (180 m by default), with your position and heading at the center. Black areas are unexplored. Colored diamonds mark unclaimed flags on revealed ground. |
 | Blue | Hydration monitor | Water percentage, estimated play time left at the current loss rate, and percentage points lost per real minute. Changes in exertion, shade and temperature affect the estimate. |
-| White | Field scope | Press **Q** to look through the wide field lens. Scroll or use **Page Up / Page Down** to switch between 2×, 4× and 8×. The scope remembers its last setting until you reload. |
-| Red | Thumper | On deep sand press **T**, face where you want the worm to go and scroll to set its diameter. Press **Enter** and move sideways. |
+| White | Field scope | Cycle to the scope with **Q** and click to look through the wide field lens. Scroll or use **Page Up / Page Down** to switch between 2×, 4× and 8×. The scope remembers its last setting until you reload. |
+| Red | Thumper | On deep sand cycle to the thumper with **Q**, click to tune, face where you want the worm to go and scroll to set its diameter. Press **Enter** and move sideways. |
 
 [Herbert’s glossary](https://andrejjh.github.io/duneToI.html) describes a rhythmic stake planted in sand to call a worm. In this game any worm territory works, including ordinary deep sand. The worm approaches from behind you and travels along the displayed heading, with up to 15° of variation. It needs a clear path through sand. Actual diameter varies by up to 16% within the species limits. The stake stays where you planted it, even if you move. Both types of strike are possible. Plant again immediately to send another worm on a different heading. Up to five thumpers can be active at once, leaving room for movement to attract a sixth worm.
 
@@ -179,7 +188,7 @@ The default standalone address is `127.0.0.1:5173`. For play on a trusted LAN, s
 
 - `server/hub.mjs` serves browser identity and recovery under `/api/traveller` and accepts same-origin WebSockets at `/api/world`. Only an authenticated browser can resume its own life. A short lease on each seed prevents two servers using the same database from simulating that seed simultaneously.
 - `server/room.ts` advances the authoritative simulation at 25 Hz. Inputs are movement controls, look changes and requested actions. The server owns hits, collisions, resource use, lessons, loot, revivals, NPCs, shared time and weather, individual pilots and worm riders. Nearby players' movement combines to attract worms. A single press cannot give two players the same piece of gear.
-- World state includes structure and vehicle damage, the aircraft, spent supplies, pursuing worms and the single reserve strike. Personal state includes position, water, equipment, skills, exploration and revival time. Supply racks and survey posts restock in five minutes of active world time. Permanent damage and salvaged bodies remain shared.
+- World state includes structure and vehicle damage, the aircraft, spent supplies, pursuing worms and the single reserve strike. Personal state includes position, water, equipment, skills, exploration and revival time. The host saves supply counts and individual restock timers, damage and the state of harvested bodies.
 - `server/snapshot.ts` sends each player their own view at 12.5 Hz. Actor rows outside 930 m are omitted. The browser predicts its own movement, reconciles with acknowledged controls and interpolates nearby actors. A reconnect begins with a complete snapshot. A saved world resumes at its last simulation time.
 - SQLite at `~/.sirocco-worlds.sqlite` stores the world and character changes in one transaction at regular two-second checkpoints and on critical changes. A crash can lose work since the last checkpoint. The previous single-player test saves are retired and never imported. Set `ERG_DB=:memory:` for disposable testing.
 
@@ -206,11 +215,11 @@ In diagnostics or an unsaved world, press Esc and choose **Field visits**. Set t
 | [Broken tower](http://localhost:5173/?region=ruins) and [courier](http://localhost:5173/?region=wreck) | Inspect open cases at the wreck and around the yard. The handbook teaches sandwalking. The yard also holds the maula, siphon, long blade and siege laser. |
 | [Freight wreck](http://localhost:5173/?region=derelict&hour=15) and [wind traps](http://localhost:5173/?region=traps&hour=12) | Walk under the torn fan or watch the last working condenser spin. Listen for the metal straining in the wind. These visits use two distant sites on the test seed. |
 | [Harvester](http://localhost:5173/?region=harvester) and [carry-all](http://localhost:5173/?region=carryall) | Look for six moving tracks, the tread marks and cleared spice left behind the cutter, and a four-point lift. The crawler covers 106 m in 98 seconds. The full cut, pickup, carry and return take 280 seconds. A worm can interrupt the cycle. |
-| [Thumper at the spice field](http://localhost:5173/?region=harvester&instruments) | Press T and Enter with the default 100 m setting. Sprint right with Shift + D for about 14 seconds, then look left toward the crawler. The first call takes about 50 seconds at 1×. |
+| [Thumper at the spice field](http://localhost:5173/?region=harvester&instruments) | Click to tune the thumper and press Enter with the default 100 m setting. Sprint right with Shift + D for about 14 seconds, then look left toward the crawler. The first call takes about 50 seconds at 1×. |
 | [Late pickup](http://localhost:5173/?region=extraction) and [rescue](http://localhost:5173/?region=rescue) | Watch the same attack at two different times in the lift. At 1× the worm reaches the harvester after 15 seconds. Its jaws take about 4.3 seconds to close. The machine's ground clearance determines the outcome. |
 | [On the rim](http://localhost:5173/?region=footing) | Watch the failed pickup on foot beside two scouts. Stand still for about 14 seconds. Wait for the get-up prompt, then press Space. Try it again holding C to brace before the wave arrives. |
 | [Fremen](http://localhost:5173/?region=fremen) and [Harkonnen](http://localhost:5173/?region=harkonnen&kit=gear) | Press E next to Nima and ask how to cross without being heard. At the spice field, watch for sentries. Look for a shield, a scoped lasgun and a rocket tube. |
-| [Gunship shields](http://localhost:5173/?region=shields) | Press H to charge your shield. Hold the right mouse button and scroll to zoom the lasgun. Fire at the fuselage or wings. A blue wave follows the impact. Press 6 to switch to rockets and watch the field flare orange as they break through. |
+| [Gunship shields](http://localhost:5173/?region=shields) | Press H to charge your shield. Hold the right mouse button and scroll to zoom the lasgun. Fire at the fuselage or wings. A blue wave follows the impact. Press Q to switch to rockets and watch the field flare orange as they break through. |
 | [Parked scout](http://localhost:5173/?region=ornithopter) and [pilot](http://localhost:5173/?region=pilot) | Press E to board. Take off with Space. Hold C to land clear of buildings. Come to a stop before leaving. The left dial reads km/h and the right dial shows metres above terrain. The central compass matches the paracompass. Watch for a shielded gunship over the spice field. |
 | [Arrakeen from above](http://localhost:5173/?region=arrakeen&hour=8.7) | Fly west along the avenue to see the outer wards and the high palace. The walls span 3.2 km by 2.13 km. |
 | [East gate](http://localhost:5173/?region=city), [palace](http://localhost:5173/?region=palace), [Captain Varro](http://localhost:5173/?region=marshal) | Follow the eastern avenue to the palace, then turn left before its doors. Ask Varro about blade work or the family secret. Check Tab for the reserve entrance. |
@@ -224,7 +233,7 @@ In diagnostics or an unsaved world, press Esc and choose **Field visits**. Set t
 | [Hidden reserve](http://localhost:5173/?region=vault) and [console](http://localhost:5173/?region=reserve) | Use E at the console. Drag and zoom the relief map, then click a point, pick a landmark or enter X and Z in whole metres. Confirm to spend the single charge. The remote view follows the blast. Buildings and equipment in the marked area stay damaged for the run. |
 | [Defend the gate](http://localhost:5173/?region=gate) and [defend the pass](http://localhost:5173/?region=pass) | These encounters exist only in test worlds. Talk to the watch with E and ask them to join you. Esc closes the conversation. R begins the fight alone. Defeat both columns before they hold the lights for seven seconds. Use R to replay a completed battle. |
 
-The lesson teachers and their dialogue are original. Hold X to use learned sandwalking. Your steps vary in length and rhythm and you hear a softer scrape. Nearby patrols and allies have directional footfalls that follow their gait. An active shield broadcasts a vibration on worm territory even while standing still. Landing from a jump still makes noise. Shields stop distant fire but leave you vulnerable to up-close strikes. An injury begins to heal after four seconds without damage. Use the siege laser or rockets against machines, and rockets against shielded aircraft.
+The lesson teachers and their dialogue are original. Hold X to use learned sandwalking. Your steps vary in length and rhythm and you hear a softer scrape. Nearby patrols and allies have directional footfalls that follow their gait. Charging squads and advancing army columns give a battle cry from their direction. An active shield broadcasts a vibration on worm territory even while standing still. Landing from a jump still makes noise. Shields stop distant fire but leave you vulnerable to up-close strikes. An injury begins to heal after four seconds without damage. Use the siege laser or rockets against machines, and rockets against shielded aircraft.
 
 ### Structural damage
 
@@ -260,9 +269,11 @@ Use server environment variables with either `npm run dev` or `npm start`. Resta
 | `ERG_DIALOGUE_MODEL` | Select a Claude model ID beginning with `claude-` or a GPT model such as `gpt-4.1-mini` that supports structured replies. Use `off` for authored replies only. |
 | `ERG_DIALOGUE_DAILY` | Maximum attempts per server process per UTC day, default 1200. A restart resets the counter. |
 
-The host permits eight simultaneous requests, one per traveller at a time and up to sixteen attempts per account in a minute. Inference times out after eleven seconds. With no configured provider the game uses the existing local scripts. The conversation shows a local reply notice if a configured provider becomes unavailable. The unsaved `?region=` test scenes also use authored replies.
+The host permits eight simultaneous requests, one per traveller at a time and up to sixteen calls per account per minute. Each provider call has an eleven-second timeout. With no configured provider the game uses authored replies. It also shows a notice when falling back during a service outage.
 
-The separate optional Ancestral Memory reader uses [Ollama](https://docs.ollama.com/api/chat) on the game host. To try it, run `ollama pull qwen3:4b`, then `ERG_VOICE_MODEL=qwen3:4b npm run dev`. Use **Enter** in an [equipped test scene](http://localhost:5173/?region=mountains&kit=1). This local reader can select a topic from approved gameplay excerpts. It is independent of the hosted conversations.
+After surviving the [Water of Life ritual](http://localhost:5173/?region=ritual), press **Shift + Enter** or select **Ancestral memory** in the field notes to ask about the game. This private conversation uses the same hosted provider. It can consult [selected gameplay files](server/ancestry.mjs) using bounded, read-only searches. The model receives relevant source excerpts and your game status. It has no filesystem access outside the list, commands, credentials or ability to grant items. Replies show which files were consulted. Each question may use up to three provider calls, including two rounds of up to three searches each. The whole turn has a 29.5-second deadline. Include the listed source files when running the server.
+
+On the host, unsaved campaign practices such as [the southern council](http://localhost:5173/?campaign=oath) use the same provider through a loopback-only route. In standalone `?region=` tests, only Ancestral Memory uses hosted dialogue. Without a hosted provider those tests can also use [Ollama](https://docs.ollama.com/api/chat) to select an approved topic. Run `ollama pull qwen3:4b`, then `ERG_VOICE_MODEL=qwen3:4b npm run dev`.
 
 ### Design references
 
@@ -279,7 +290,7 @@ These links start on foot in the same streamed world. They use test seed 7109. *
 | [Mineral basin](http://localhost:5173/?region=spice) | Watch the low copper haze rise in gusts. At zero wind only a faint mineral tint remains between the ripples. |
 | [Thumper and scope](http://localhost:5173/?region=worm&instruments&hour=9) | Both tools are ready on deep sand. Try planting, moving across the path early, then turning to watch with the scope. |
 | [Five simultaneous calls](http://localhost:5173/?region=swarm&hour=9) | Start in free flight above five planted stakes. Two giants arrive side by side around 74 seconds. Press + to speed up and − to slow down. |
-| [Sandstorm](http://localhost:5173/?storm&hour=15) | Face forward and watch a storm arrive in about a minute. Press G to repeat. |
+| [Sandstorm](http://localhost:5173/?storm&hour=15) | Face forward and watch a storm arrive in about a minute. Press Shift + G to repeat. |
 | [Bare flats](http://localhost:5173/?region=flats) | Cross a shallow, gently rolling pan. Compare its low relief to the surrounding slip faces. |
 | [Sandworm encounter](http://localhost:5173/?region=breach) | A 38 m worm approaches across the mineral pan. Stand still to see the full strike or sprint sideways when the head emerges. This test never writes to your run. |
 | [Aerial overlook](http://localhost:5173/?region=overlook&hour=7.25&aerial) | Watch the 450 m worm from 200 m above and 305 m behind the ridge. Stay on foot to keep the pursuit running. |

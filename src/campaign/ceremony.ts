@@ -1,5 +1,7 @@
 import { Model, brass, type Paint, type V, shade, sides } from '../works/model.ts'
 import { clamp, smooth } from '../geography.ts'
+import { escortAt } from './population.ts'
+import type { FieldLife } from './fieldLife.ts'
 import { city, cityLevel } from '../landmarks.ts'
 import type { Pool, Batch } from './batches.ts'
 import { standard, type War } from './state.ts'
@@ -73,7 +75,7 @@ function hanging(house: Banner) {
     }
   return m
 }
-export function procession(make: Pool, escort: Batch, flags: Record<Banner, Batch>) {
+export function procession(make: Pool, escort: Batch, flags: Record<Banner, Batch>, life: FieldLife) {
   const cloth = new Map<Banner, Batch>()
   return (w: War, time: number, dx: number, dz: number) => {
     if (Math.abs(dz) > 1440 || dx < -1740 || dx > 2010) return
@@ -95,10 +97,8 @@ export function procession(make: Pool, escort: Batch, flags: Record<Banner, Batc
     if (win < 0 || dx > 580 || Math.abs(dz) > 459) return
     for (const s of sides)
       for (let i = 0; i < 24; i++) {
-        const advance = smooth(clamp((win + 0.08 - 0.23 * i) / 5))
-        const z = city.z + s * (7 + 17 * (1 - advance))
-        const x = city.x - 8 + 3.5 * i
-        const angle = (s > 0 ? Math.PI : 0) - s * (0.1 + 0.38 * advance)
+        const { id, x, z, yaw: angle, scale, advance } = escortAt(win, s, i)
+        if (life.state.bodies[id]) continue
         const lift = win - 5 - i * 0.23
         const salute = smooth(clamp(lift / 0.64)) * smooth(clamp((17 - lift) / 4))
         const step = (advance > 0 && advance < 1 ? 1 : 0.043) * Math.sin(time * 8.23 + 0.87 * i)
@@ -107,7 +107,7 @@ export function procession(make: Pool, escort: Batch, flags: Record<Banner, Batc
           cityLevel,
           z,
           angle,
-          0.979 + (i % 4) * 0.021,
+          scale,
           0,
           0,
           step,

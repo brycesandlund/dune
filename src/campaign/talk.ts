@@ -1,5 +1,5 @@
 import type { Journey } from '../journey.ts'
-import { enlisted, opposes } from './house.ts'
+import { enlisted, needsOath, opposes } from './house.ts'
 import { burrows } from '../landmarks.ts'
 import type { Person } from '../people/patrol.ts'
 import type { Lesson } from '../people/lessons.ts'
@@ -15,6 +15,19 @@ import {
 } from './state.ts'
 
 type Witness = Pick<Person, 'post' | 'allied' | 'liberated' | 'local'>
+// Use the same next action in the field notes and the hosted guide.
+export function councilGuide(w: War, t: number, j: Journey) {
+  if (councilLost(w))
+    return 'The southern council has fallen. Press E at the cistern to return to South Pass.'
+  if (enlisted(j)) return 'You serve House Harkonnen. Press E at the cistern to return to South Pass.'
+  if (t < w.occupied)
+    return 'The tribes will rally if Arrakeen falls. Until then, press E at the cistern to return to South Pass.'
+  if (w.rallyAt) return 'Press E at the cistern to rejoin the north.'
+  if (needsOath(w, j))
+    return 'Talk to Sura beside the cistern. Ask for the riders and win her pledge. Close the conversation with Esc, then press E there to rally the tribes and return north.'
+  return 'Press E at the cistern to call the tribes. This brings the army and its supporters to the eastern gate of Arrakeen.'
+}
+
 function councilWords(w: War, t: number) {
   if (w.victory)
     return 'The gates are ours. Our children can visit the northern wells again. The cistern will take you back to the city.'
@@ -41,6 +54,7 @@ export function welcome(person: Witness, w: War | undefined, time: number, j?: J
   if (post.id === 'tribe/0' && time >= w.occupied && !w.rallyAt)
     return 'Your worm woke every hearth. I speak for the families here. What would you have us do?'
   if (post.id.startsWith('tribe/')) {
+    if (w.petition && !w.speakerLost && time >= w.occupied && !w.rallyAt) return councilWords(w, time)
     return [
       councilWords(w, time),
       'Every hearth sent a rider to the council. Have you come to ask us to fight?',

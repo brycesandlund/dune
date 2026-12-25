@@ -8,6 +8,8 @@ import { approach, dropShip, elapsedAt, stations, type War } from './state.ts'
 import {
   barrage,
   columnAt,
+  infantry,
+  ranks,
   battleClock,
   flyover,
   salvoCount,
@@ -31,6 +33,64 @@ function bearing(p: Direction, a: Direction, yaw: number) {
     0.98,
   )
 }
+// Sample the ranks as each wave starts moving. This uses the same
+// transport losses, strategic holds and movement as the visible army.
+export function columnCry(w: War, listener: Listener, t: number, previous: number) {
+  const c = battleClock(w, t)
+  if (!c.active || !(previous < t) || t - previous > 0.7 || rangeTo(listener.position, city) > 1400)
+    return
+  const before = battleClock(w, previous).age
+  for (let wave = 0; wave < 4; wave++) {
+    const at = columnAt(c.reverse, wave).start + (c.reverse ? 4 : 10)
+    if (c.age < at || before >= at) continue
+    const group = { x: 0, y: 0, z: 0 }
+    let n = 0
+    for (let i = 0; i < ranks * 3; i += 3) {
+      const f = infantry(c, w, wave * ranks * 8 + i, true, t)
+      if (!f || !f.pace || f.guard > 1) continue
+      group.x += f.x
+      group.y += f.y
+      group.z += f.z
+      n++
+    }
+    if (n < 3) continue
+    group.x /= n
+    group.y /= n
+    group.z /= n
+    return battleCry(group, listener, 455)
+  }
+}
+
+// Ordinary patrols don't have scheduled waves. Require a cluster on the
+// same side to start charging before committing to a single group voice.
+export function squadCenter(runners: (Direction & { local: boolean })[]) {
+  for (const lead of runners) {
+    let x = 0,
+      y = 0,
+      z = 0,
+      count = 0
+    for (const other of runners) {
+      if (other.local !== lead.local || (other.x - lead.x) ** 2 + (other.z - lead.z) ** 2 >= 39 ** 2)
+        continue
+      x += other.x
+      y += other.y
+      z += other.z
+      count++
+    }
+    if (count >= 3) return { x: x / count, y: y / count, z: z / count }
+  }
+}
+
+export function battleCry(group: Direction, listener: Listener, reach: number) {
+  const p = listener.position
+  const range = Math.hypot(p.x - group.x, p.y - group.y, p.z - group.z)
+  if (range >= reach) return
+  return {
+    pan: 0.83 * bearing(p, group, listener.rotation.y),
+    gain: (1 - smooth(range / reach)) / (1 + (1.4 * range) / reach),
+  }
+}
+
 export function fieldSound(j: Journey, w: War, listener: Listener, t: number, previous: number) {
   const { position: p, rotation } = listener
   const dt = Math.min(0.31, Math.max(0, t - previous))

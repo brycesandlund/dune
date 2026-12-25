@@ -1,4 +1,5 @@
-import { converse } from './parley.ts'
+import { converse, remember } from './parley.ts'
+import { yields } from '../src/campaign/fieldLife.ts'
 import { duelAction } from '../src/trial/duel.ts'
 import { speaker } from '../src/campaign/house.ts'
 import { trail, rangeTo } from '../src/campaign/atlas.ts'
@@ -8,9 +9,12 @@ import { blade, weapons, type Weapon } from '../src/arms.ts'
 import { cover, distance, toward } from '../src/combat.ts'
 import { diameters, firstCrawlerSize } from '../src/fieldTools.ts'
 import { clamp } from '../src/geography.ts'
-import { has, hooksDrawn, draw, award, recovered, releaseReserve, launch, well } from '../src/journey.ts'
-import { supplies, burrows } from '../src/landmarks.ts'
+import { placeDrop, withinReach } from '../src/drops.ts'
+import { cycle, discard, ensureActive, isHandItem, itemName, pickUpDrop } from '../src/loadout.ts'
+import { has, ownsHooks, draw, award, recovered, releaseReserve, launch, well } from '../src/journey.ts'
+import { drinkingWater, fountain, supplies, burrows } from '../src/landmarks.ts'
 import { talkHeight, talkRange } from '../src/people/lessons.ts'
+import { supply } from '../src/provisions.ts'
 import { equipment, labels, reserve } from '../src/sites.ts'
 import { isTarget } from '../src/strikes.ts'
 import { thumperTarget } from '../src/works/operation.ts'
@@ -27,6 +31,7 @@ function validAction(a: Action) {
     case 'rise':
     case 'mount':
     case 'shield':
+    case 'refill':
     case 'drink':
     case 'float':
     case 'burner':
@@ -44,12 +49,10 @@ function validAction(a: Action) {
       return line
     case 'thumper':
       return diameters.includes(a.diameter)
-    case 'equip':
-      return (
-        a.item === undefined ||
-        a.item === 'hooks' ||
-        (typeof a.item === 'string' && Object.hasOwn(weapons, a.item))
-      )
+    case 'cycle':
+      return true
+    case 'drop':
+      return isHandItem(a.item)
     case 'strike':
       return typeof a.target === 'string' && a.target.length < 24 && isTarget(a.target)
     case 'fire':
@@ -108,6 +111,19 @@ export function rescueTarget(room: Room, t: Traveller) {
 function take(room: Room, t: Traveller, id: string) {
   const { field, time, spent } = room
   const { p, life, found, j } = t
+  if (id.startsWith('drop/')) {
+    const index = room.drops.findIndex((d) => d.id === id)
+    const drop = room.drops[index]
+    if (!drop) return t.note('Already picked up')
+    if (!withinReach(p, drop, field, t.battle.world)) return t.note('Move closer to the item')
+    if (!pickUpDrop(j, found, drop.item)) return t.note('Already carrying ' + itemName(drop.item))
+    room.drops.splice(index, 1)
+    t.battle.cancelAttack()
+    t.notes.push({ type: 'pickup', water: false })
+    t.note('Picked up ' + itemName(drop.item))
+    room.dirty = true
+    return
+  }
   const rack = field.racks.get(id)
   const site = field.stations.get(id)
   const item = rack ?? site
@@ -118,7 +134,9 @@ function take(room: Room, t: Traveller, id: string) {
     Math.hypot(p.x - item.x, p.z - item.z, p.y - field.floor(item.x, item.z)) > (rack ? 2.95 : 2.6)
   )
     return t.note('Move closer to the supply')
-  if (spent.has(id)) return t.note('Someone has already taken this supply')
+  const water = !!site && !site.item
+  const { next, count } = supply(room, id, water)
+  if (!next) return t.note('Supplies depleted')
   if (rack) {
     if (!award(j, rack.id)) return
     if (Object.hasOwn(weapons, rack.id)) {
@@ -129,15 +147,17 @@ function take(room: Room, t: Traveller, id: string) {
     const tip =
       rack.id === 'handbook'
         ? '  ·  Hold X to sandwalk'
-        : rack.id === 'burner'
-          ? '  ·  B to plant, 12 second fuse'
-          : rack.id === 'suspensor'
-            ? '  ·  V to engage'
-            : rack.id === 'shield'
-              ? '  ·  H to activate'
-              : rack.id === 'stillsuit'
-                ? '  ·  Water recovery active'
-                : ''
+        : rack.id === 'extractor'
+          ? '  ·  E beside a fallen person or animal'
+          : rack.id === 'burner'
+            ? '  ·  Q to cycle  ·  Click to plant'
+            : rack.id === 'suspensor'
+              ? '  ·  V to engage'
+              : rack.id === 'shield'
+                ? '  ·  H to activate'
+                : rack.id === 'stillsuit'
+                  ? '  ·  Water recovery active'
+                  : ''
     t.note(supplies[rack.id] + tip)
   } else if (site) {
     const gear = equipment(found)
@@ -146,17 +166,29 @@ function take(room: Room, t: Traveller, id: string) {
       t.note(
         labels[site.item] +
           ' recovered' +
-          (site.item === 'scope' ? '  ·  Q to look' : site.item === 'thumper' ? '  ·  T to set' : ''),
+          (site.item === 'scope' || site.item === 'thumper' ? '  ·  Q to cycle  ·  Click to use' : ''),
       )
     } else {
-      if (gear.thermometer && life.water >= 0.999) return t.note('Water full')
+      // Reading the post while full shouldn't cost the group a flask.
+      if (life.water >= 0.995) {
+        if (gear.thermometer) return t.note('Water full')
+        found.push(id)
+        t.notes.push({ type: 'pickup', water: false })
+        t.note('Thermometer found  ·  Water full')
+        room.dirty = true
+        return
+      }
       life.water = clamp(life.water + reserve)
-      t.note(gear.thermometer ? 'Water recovered' : 'Water recovered  ·  Thermometer found')
+      t.note(
+        (life.water >= 0.995 ? 'Water full' : 'Water recovered') +
+          (!gear.thermometer ? '  ·  Thermometer found' : '  ·  ' + (count - 1) + ' left'),
+      )
     }
     if (!found.includes(id)) found.push(id)
   }
-  spent.set(id, time + RESUPPLY)
-  t.notes.push({ type: 'pickup', water: !!site && !site.item })
+  ensureActive(j, equipment(found))
+  spent.set(next, time + (water ? 180 : RESUPPLY))
+  t.notes.push({ type: 'pickup', water })
   room.dirty = true
 }
 
@@ -229,7 +261,7 @@ export function act(room: Room, t: Traveller, a: Action) {
   }
   switch (a.kind) {
     case 'burner':
-      ignite(room, t)
+      if (j.tool === 'burner') ignite(room, t)
       return
     case 'signal':
       signal(room, t)
@@ -268,28 +300,45 @@ export function act(room: Room, t: Traveller, a: Action) {
         t.note(j.shield ? 'Shield on  ·  Worms can hear it' : 'Shield off')
       }
       break
-    case 'equip':
-      if (draw(j, a.item)) battle.cancelAttack()
-      break
+    case 'cycle':
+      cycle(j, equipment(t.found))
+      battle.cancelAttack()
+      room.dirty = true
+      return
+    case 'drop': {
+      if (p.airborne || p.floating) return t.note('Land before dropping equipment')
+      const at = placeDrop(p, room.drops, field, battle.world)
+      if (!at) return t.note('Clear some ground for the drop')
+      if (!discard(j, t.found, a.item)) return
+      room.drops.push({ ...at, id: 'drop/' + ++room.dropSerial, item: a.item })
+      battle.cancelAttack()
+      t.note('Dropped ' + itemName(a.item))
+      room.dirty = true
+      return
+    }
     case 'take':
       take(room, t, a.id)
       break
     case 'thumper': {
-      if (!equipment(t.found).thumper || time - t.lastPlant < 0.08) return
+      if (j.tool !== 'thumper' || !equipment(t.found).thumper || time - t.lastPlant < 0.08) return
       t.lastPlant = time
       const target = a.diameter >= firstCrawlerSize ? thumperTarget(field.sounds, p, time) : undefined
       // At the crossing a trained rider can use a travelling beat.
       // The worm still varies in heading and size, but exposes a flank.
-      const travel = hooksDrawn(j) && rangeTo(trail, p) < 80
+      const travel = ownsHooks(j) && has(j, 'ride') && rangeTo(trail, p) < 80
       const error = room.worm.plant(field.ground, p, a.diameter, target?.at, travel)
       t.note(error ?? 'Thumper planted  ·  Move sideways to clear the path')
-      if (!error) room.dirty = true
+      if (!error) {
+        if (travel && j.tool === 'thumper') draw(j, 'hooks')
+        room.dirty = true
+      }
       break
     }
     case 'silence':
       if (t.speaking?.turn === a.turn) t.silence()
       return
     case 'talk': {
+      if (a.id === 'memory') return remember(room, t, a.line.trim(), a.turn)
       const who = people.get(a.id)
       const valid = () =>
         !!who &&
@@ -306,24 +355,34 @@ export function act(room: Room, t: Traveller, a: Action) {
       break
     }
     case 'extract': {
+      if (!has(j, 'extractor') || t.life.water >= 0.995) return
       const who = people.get(a.id)
+      const remains = room.fieldLife.remains(a.id)
+      let value: number
+      if (who && who.hp <= 0 && canReach(t, who, 2.7) && award(history, 'draw/' + a.id)) {
+        value = recovered
+      } else if (remains && canReach(t, remains, 2.7)) {
+        room.fieldLife.state.bodies[a.id].drained = true
+        value = yields[remains.kind]
+      } else return
+      const gain = Math.min(1 - t.life.water, value)
+      t.life.water = clamp(t.life.water + gain)
+      t.notes.push({ type: 'pickup', water: true })
+      t.note('Water reclaimed  ·  +' + Number((gain * 100).toFixed(1)) + '%')
+      room.dirty = true
+      break
+    }
+    case 'refill':
       if (
-        !has(j, 'extractor') ||
-        !who ||
-        who.local ||
-        who.hp > 0 ||
-        t.life.water >= 0.995 ||
-        distance(who, p) > 2.7
-      )
-        return
-      if (award(history, 'draw/' + a.id)) {
-        t.life.water = clamp(t.life.water + recovered)
+        t.life.water < 0.995 &&
+        burrows.some((b, i) => drinkingWater(p, b) && field.intactSection(i, fountain.section))
+      ) {
+        t.life.water = 1
         t.notes.push({ type: 'pickup', water: true })
-        t.note('Water reclaimed')
+        t.note('Water full')
         room.dirty = true
       }
       break
-    }
     case 'drink':
       if (
         !has(j, 'memory') &&

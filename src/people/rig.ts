@@ -9,6 +9,7 @@ import { hookHead } from '../works/hooks.ts'
 import { brass, iron, sides, Model } from '../works/model.ts'
 import { clamp, mix, smooth } from '../geography.ts'
 import { weapon } from '../works/arms.ts'
+import { carriedTool } from '../works/lockers.ts'
 import { blade } from '../arms.ts'
 import { guardHelm, head } from './faces.ts'
 import { body, cloak, arm, neck, shoulder, hip, leg, shoe, sleeve, thigh, calf, reach } from './kit.ts'
@@ -17,7 +18,8 @@ import type { Person } from './patrol.ts'
 export function rig(person: Person, works: Works) {
   const local = person.local,
     v = person.post.variant,
-    w = person.post.weapon
+    device = person.traveller?.tool,
+    w = device ? 'maula' : person.post.weapon
   const visitor = person.traveller
   const robe = robeFor(person)
   const portrait = !visitor && speaker(person.post)
@@ -32,7 +34,8 @@ export function rig(person: Person, works: Works) {
   const parts: Mesh[] = []
   function mount(name: string, make: () => Model, parent?: Mesh, x = 0, y = 0, z = 0) {
     const detail = portrait && (name === 'head' || name === 'body') ? portrait : undefined
-    const prefix = name === w ? 'equipment/' : detail ? 'portrait/' + detail + '/' : group
+    const prefix =
+      name === w || name === device ? 'equipment/' : detail ? 'portrait/' + detail + '/' : group
     const mesh = works.instance(prefix + name, () => {
       const part = make()
       if (robe && name === 'head') dye(part, wrapDye(robe.outfit), v === 3 ? 0.78 : 1)
@@ -121,7 +124,9 @@ export function rig(person: Person, works: Works) {
     return { s, upper, shin, foot, sleeveTop, hand, hook, grip, line }
   })
   const edged = blade(w)
-  const gun = mount(w, () => weapon(w), edged ? limbs[0].hand : chest)
+  const gun = device
+    ? mount(device, () => carriedTool(device), chest)
+    : mount(w, () => weapon(w), edged ? limbs[0].hand : chest)
   const down = new Vector3(0, -1, 0)
   const foregrip = new Vector3(),
     rot = Quaternion.Identity()

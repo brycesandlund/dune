@@ -77,6 +77,7 @@ export class Person implements Direction {
   yaw: number
   // Present only on a render replica. No traveller runs through patrol AI.
   traveller?: {
+    tool?: import('../journey.ts').HandTool
     outfit: number
     woman: boolean
     suited: boolean
@@ -94,6 +95,19 @@ export class Person implements Direction {
   // One phase per planted foot. Distant models and the sound mixer
   // consume the same phase even when the character is off screen.
   stride = 0
+  replicaCharge = false
+  get charging() {
+    return (
+      this.hp > 0 &&
+      !this.traveller &&
+      !this.disarmed &&
+      !this.fleeing &&
+      !this.footing.down &&
+      this.stunned <= 0 &&
+      this.speed > 2.41 &&
+      (this.replicaCharge || ((!!this.duty || this.alert > 0) && !this.order))
+    )
+  }
   get running() {
     return clamp((this.speed - 1.65) / 3.6)
   }
@@ -136,7 +150,7 @@ export class Person implements Direction {
     if (this.post.id === 'prefect') return 'Prefect Ordan'
     if (this.post.id === 'tribe/0') return 'Sura'
     if (this.allied) return this.liberated ? 'Fremen guard' : 'Atreides guard'
-    if (this.post.id?.startsWith('tribe/')) return 'Southern elder'
+    if (this.post.id?.startsWith('tribe/')) return 'Southern villager'
     return this.post.id === 'watch/0' ? 'Saira' : names[this.post.role]
   }
   // The head and chest turn forward around the hips. Shots clear a
@@ -266,7 +280,10 @@ export class Person implements Direction {
       ) {
         this.x = oldX
         this.z = oldZ
-        if (post.route.length) this.route = (this.route + 1) % post.route.length
+        // Don't advance the route over and over on residual velocity.
+        this.speed = 0
+        if (target === post.route[this.route] && target)
+          this.route = (this.route + 1) % post.route.length
       } else this.stride += Math.min(length, Math.hypot(this.x - oldX, this.z - oldZ)) / this.stepLength
     }
   }

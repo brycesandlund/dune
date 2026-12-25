@@ -60,6 +60,7 @@ test('ancestral memory picks a bounded piece of game code for each topic', async
     'shield',
     'harvester',
     'siphon',
+    'inventory',
     'thumper',
     'riding',
     'help',

@@ -144,7 +144,10 @@ export function machinery(
     sides.map((q) => ({ x: -5 + 45 * q, z: 45 * s, a: 5.76, b: 1.86, low: 0, high: 0 })),
   )
   const dome = { x: -6, z: 0, a: 33, b: 24, low: 0, high: 0 }
-  boxes.push(...pads, dome)
+  // The forward crew balcony protrudes from the heavy model's narrower
+  // bridge. A full-width hull here would intercept every shot at the crew.
+  const bridge = { x: 0, z: 0, a: 11, b: 16.5, low: 0, high: 0 }
+  boxes.push(...pads, dome, bridge)
   const truck: Hull = {
     id: engine.id,
     title: 'Harvester',
@@ -234,12 +237,14 @@ export function machinery(
       box.high = floor + (i === 6 ? 14 : 11)
     }
     Object.assign(boxes[7], {
-      x: op.x - 2,
+      x: op.x - (engine.heavy ? 13 : 2),
+      a: engine.heavy ? 41 : 52,
       low: h + 9,
       high: h + (engine.heavy ? 32 : 23),
       b: engine.heavy ? 26 : 17,
     })
     const datumY = engine.heavy ? h : -10000
+    Object.assign(bridge, { x: op.x + 39, low: datumY + 9, high: datumY + 32 })
     Object.assign(dome, { x: op.x - 6, low: datumY + 28, high: datumY + 59 })
     for (const [i, box] of pads.entries()) {
       box.x = op.x - 5 + sides[i % 2] * 45

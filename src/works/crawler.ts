@@ -104,8 +104,10 @@ export function harvester() {
     m.box(iron, -3, 19.05, s * 18.4, 92, 0.47, 1.15)
     for (let i = 0; i < 6; i++) {
       const x = -41 + i * 15.4
-      m.box(iron, x, 21.4, s * 16.7, 11.4, 0.45, 1.75)
-      guard(m, x - 5.3, 21.64, s * 17.25, 10.6)
+      // A wider watch platform clears the bank of sloping hatches.
+      const lookout = i === 3 ? 1.45 : 0
+      m.box(iron, x, 21.4, s * (16.7 + lookout / 2), 11.4, 0.45, 1.75 + lookout)
+      guard(m, x - 5.3, 21.64, s * (17.25 + lookout), 10.6)
       for (let j = 0; j < 13; j++) m.box(steel, x - 4.8 + j * 0.8, 23.22, s * 14.3, 0.36, 1.26, 1.46)
       m.box(rubber, x, 17.5, s * 18.68, 2.19, 0.61, 0.24)
       m.box(i % 2 ? lamp : beacon, x, 17.5, s * 18.86, 1.75, 0.31, 0.15)

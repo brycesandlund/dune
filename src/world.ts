@@ -17,6 +17,7 @@ import { castShadows, castUniforms, castMaps } from './works/sun.ts'
 import objectShadow from './shaders/cast.glsl?raw'
 import fieldLight from './shaders/fieldLight.glsl?raw'
 import { south } from './campaign/atlas.ts'
+import { FieldLife } from './campaign/fieldLife.ts'
 import { campaignView } from './campaign/view.ts'
 import formation from './shaders/formation.glsl?raw'
 import worksVertex from './shaders/works.vert.glsl?raw'
@@ -547,7 +548,8 @@ export async function createWorld(
     shadowsOf,
   )
   const works = new Works(scene, machinery, terrain, journey)
-  const campaign = campaignView(scene, machinery, journey, terrain, works, grain, air)
+  const fieldLife = new FieldLife(terrain.seed, works)
+  const campaign = campaignView(scene, machinery, journey, terrain, works, grain, air, fieldLife)
   const lockers = new Lockers(terrain, works)
   const flight = new Flight(journey, terrain)
   const aircraft = hangar(scene, works, flight)
@@ -778,7 +780,7 @@ export async function createWorld(
     }
     if (crater) scorch.set(crater.x, crater.z, scarOf(journey), burst.progress)
     else scorch.z = 0
-    const battleLights = campaign(seconds, camera.position, night, weather, company, dimFlash)
+    const battleLights = campaign(seconds, camera.position, night, weather, dimFlash)
     machinery.setFloat(
       'houseColour',
       journey.war?.victory !== undefined ? 2 : seconds >= (journey.war?.occupied ?? Infinity) ? 1 : 0,
@@ -826,6 +828,7 @@ export async function createWorld(
     works,
     company,
     lockers,
+    fieldLife,
     flight,
     fields,
     burst,

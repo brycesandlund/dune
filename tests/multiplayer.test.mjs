@@ -52,7 +52,7 @@ test('one life per seed and owner, 16 distinct arrivals, no 17th slot during gra
   for (let i = 0; i < CAPACITY; i++) {
     const t = room.join('key' + i, i % 2 ? 'woman' : 'man', 0)
     assert.ok(t)
-    assert.ok(Math.hypot(t.p.x - 10, t.p.z - 125) < 110)
+    assert.ok(Math.hypot(t.p.x - room.startingFlag().x, t.p.z - room.startingFlag().z) <= 101)
     assert.equal(t.identity.sex, i % 2 ? 'woman' : 'man')
     assert.ok(t.identity.outfit >= 0 && t.identity.outfit < 96)
     assert.ok(t.identity.name.match(/^[A-Z][a-z]+$/))
@@ -147,7 +147,9 @@ test('replayed, malformed and forged commands never set the pose, time or invent
     { seq: '4' },
     { actions: [{ kind: 'award', item: 'sword' }] },
     { actions: [{ kind: 'take', id: 8 }] },
-    { actions: [{ kind: 'equip', item: 'toString' }] },
+    { actions: [{ kind: 'equip', item: 'lasgun' }] },
+    { actions: [{ kind: 'drop', item: 'toString' }] },
+    { actions: [{ kind: 'drop' }] },
     { actions: [{ kind: 'strike', target: 'invalid' }] },
     { actions: [{ kind: 'thumper', diameter: 1e5 }] },
     { actions: [{ kind: 'say', line: 'x'.repeat(321) }] },
@@ -162,7 +164,7 @@ test('replayed, malformed and forged commands never set the pose, time or invent
         water: 100,
         equipped: 'cutter',
         actions: [
-          { kind: 'equip', item: 'cutter' },
+          { kind: 'drop', item: 'cutter' },
           { kind: 'thumper', diameter: 100 },
           { kind: 'shield' },
         ],
@@ -179,24 +181,29 @@ test('replayed, malformed and forged commands never set the pose, time or invent
   for (let mask = 0; mask < 256; mask++) assert.equal(buttons(unpack(mask)), mask)
 })
 
-test('one contested water post, private inventory and exploration, then shared replenishment', () => {
+test('separate flasks on a shared post, private inventory and exploration, then replenishment', () => {
   const { room, a, b } = pair()
-  const s = room.field.stations.get('0,0')
+  const s = district(room.seed, 0, 0)[0]
   place(room, a, s.x - 1.4, s.z)
   place(room, b, s.x + 1.4, s.z)
   const ca = new Snapshot(),
     cb = new Snapshot()
   assert.ok(ca.frame(room, a).inventory)
   cb.frame(room, b)
-  for (const t of [a, b]) queue(room, t, { kind: 'take', id: s.id })
+  for (const t of [a, b]) {
+    assert.equal(t.life.water, 1)
+    t.life.water = 0.4
+    queue(room, t, { kind: 'take', id: s.id })
+  }
   room.tick(40)
   const first = ca.frame(room, a),
     second = cb.frame(room, b)
   assert.deepEqual(first.inventory.found, [s.id])
-  assert.equal(second.inventory, undefined)
+  assert.deepEqual(second.inventory.found, [s.id])
   assert.deepEqual(first.ledger.spent, second.ledger.spent)
-  assert.deepEqual(second.ledger.spent, [s.id])
-  assert.ok(a.life.water > b.life.water + 0.23)
+  assert.equal(first.ledger.provisions, 2)
+  assert.deepEqual(second.ledger.spent, [s.id, s.id + '#1'])
+  for (const t of [a, b]) assert.ok(t.life.water > 0.67 && t.life.water <= 0.68)
   assert.deepEqual(second.visits, b.route.route)
   const delta = ca.frame(room, a)
   assert.equal(delta.ledger, undefined)
@@ -205,7 +212,9 @@ test('one contested water post, private inventory and exploration, then shared r
   room.time += RESUPPLY
   queue(room, b, { kind: 'take', id: s.id })
   room.tick(80)
-  assert.ok(b.found.includes(s.id))
+  assert.deepEqual(b.found, [s.id])
+  assert.deepEqual([...room.spent.keys()], [s.id])
+  assert.ok(b.life.water > 0.95)
   const rack = Array.from(room.field.racks.values()).find((r) => r.id === 'stillsuit')
   place(room, b, rack.x + 1.45, rack.z)
   queue(room, b, { kind: 'take', id: rackId(rack) })
@@ -329,6 +338,8 @@ test('a remote standing player is not a source of footsteps; chat is limited by 
 
 test('the renderer interpolates across wraparound, preserves worm identity and resets on reconnect', () => {
   const { room, a, b } = pair()
+  // Stream the district after placing both players by the old ridge.
+  room.tick(40)
   const other = b.other()
   const start = { ...other, yaw: Math.PI - 0.01, x: 5 }
   const end = { ...other, yaw: -Math.PI + 0.01, x: 9 }
@@ -408,6 +419,7 @@ test('a shared thumper stays on the same course through a late join and an empty
   const { room, a, b } = pair()
   place(room, a, 60, 0)
   a.found.push('thumper:1,0')
+  queue(room, a, { kind: 'cycle' })
   queue(room, a, { kind: 'thumper', diameter: 60 })
   room.tick(40)
   const w = room.worm.state.charges.find((w) => w.thumper)
@@ -454,8 +466,7 @@ test('two simultaneous casts on a single worm grant one rider. No phantom rider 
   ]) {
     place(room, t, x, -9)
     award(t.j, 'ride')
-    for (const kind of ['equip', 'jump', 'mount'])
-      queue(room, t, kind === 'equip' ? { kind, item: 'hooks' } : { kind })
+    for (const kind of ['cycle', 'jump', 'mount']) queue(room, t, { kind })
   }
   room.tick(40)
   assert.equal(a.riding.active, charge)

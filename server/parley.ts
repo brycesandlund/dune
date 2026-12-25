@@ -1,4 +1,7 @@
-import { welcome, dispatches } from '../src/campaign/talk.ts'
+import { inSouth } from '../src/campaign/atlas.ts'
+import { equipment } from '../src/sites.ts'
+import { dayAtDawn, timeLabel } from '../src/cycle.ts'
+import { welcome, dispatches, councilGuide } from '../src/campaign/talk.ts'
 import {
   opposes,
   speaker,
@@ -29,11 +32,11 @@ export type Thread = { turns: [string, string][]; memory: string; offer?: Grant 
 export type Prompt = Pick<Thread, 'turns' | 'memory'> & {
   first: string
   line: string
-  speaker: Speaker
+  speaker: Speaker | 'memory'
   situation: string
   choices: string[]
 }
-type Decision = { words: string; decision: string; memory: string }
+type Decision = { words: string; decision: string; memory: string; sources?: string[] }
 export type Dialogue = (
   prompt: Prompt,
   signal: AbortSignal,
@@ -135,6 +138,72 @@ export function provoke(room: Room, t: Traveller) {
   if (i >= 0) t.j.marks.splice(i, 1)
   if (t.threads.prefect) delete t.threads.prefect.offer
   room.dirty = true
+}
+
+// A private, read-only conversation. It shares the abort and persistence
+// rules of a lesson, but never interprets an order, grant or seal.
+export function remember(room: Room, t: Traveller, line: string, turn: number) {
+  const reply = (response: Lesson) => {
+    if (t.notes.length < 32) t.notes.push({ type: 'reply', turn, response })
+  }
+  if (!has(t.j, 'memory') || !line) return reply({ words: 'The voices are silent.' })
+  if (t.speaking) return reply({ words: 'Wait for an answer.' })
+  const thread: Thread = t.threads.memory ?? { turns: [], memory: '' }
+  const finish = (answer?: Decision | null) => {
+    const valid =
+      answer?.decision === 'answer' &&
+      !!answer.words?.trim() &&
+      answer.words.length <= 500 &&
+      typeof answer.memory === 'string'
+    const response: Lesson = valid
+      ? { words: answer.words, sources: answer.sources }
+      : { ...respond('memory', line, t.j, ''), fallback: true }
+    if (valid) thread.memory = answer.memory.slice(0, 260)
+    thread.turns.push([line, response.words])
+    if (thread.turns.length > 10) thread.turns.shift()
+    t.threads.memory = thread
+    room.dirty = true
+    reply(response)
+  }
+  if (!room.voices) return finish()
+  const { p, life } = t
+  const prompt: Prompt = {
+    speaker: 'memory',
+    choices: ['answer'],
+    line,
+    first: greeting('memory', t.j),
+    turns: thread.turns,
+    memory: thread.memory,
+    situation: [
+      'Arrakeen ' + chapter(room.war, room.time),
+      'Day ' + dayAtDawn(room.time) + ', local time ' + timeLabel(room.time),
+      inSouth(p) ? 'In the southern camp. ' + councilGuide(room.war, room.time, t.j) : 'In the north',
+      'instruments ' +
+        Object.entries(equipment(t.found))
+          .filter(([, held]) => held)
+          .map(([name]) => name)
+          .join(', '),
+      'water ' + Math.round(life.water * 100) + '%',
+      'position in game metres x=' + Math.round(p.x) + ' z=' + Math.round(p.z),
+      'equipment and skills ' +
+        t.j.marks
+          .filter((k) => /^[a-z]+$/.test(k))
+          .slice(0, 28)
+          .join(', '),
+      'holding ' + (t.j.equipped ?? t.j.tool ?? (t.j.hooks ? 'hooks' : 'nothing')),
+      'riding ' + !!t.riding.active,
+      'southern oath ' + t.j.marks.includes(oath),
+    ].join('. '),
+  }
+  const abort = new AbortController()
+  t.speaking = { turn, abort }
+  const apply = (answer: Decision | null | undefined) => {
+    if (abort.signal.aborted || t.speaking?.abort !== abort) return
+    t.speaking = undefined
+    if (!t.online || t.down || t.trial || !has(t.j, 'memory')) return
+    finish(answer)
+  }
+  void room.voices(prompt, abort.signal, room.owner(t)).then(apply, () => apply(undefined))
 }
 
 export function converse(

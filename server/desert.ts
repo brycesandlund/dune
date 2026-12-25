@@ -11,9 +11,11 @@ import {
   chamber,
   buriedLoot,
   burrows,
+  fixturePoint,
   type Find,
 } from '../src/landmarks.ts'
 import { basinsIn, noiseSeed, type Basin } from '../src/geography.ts'
+import { waterStores } from '../src/provisions.ts'
 import { district, type Site } from '../src/sites.ts'
 import { District, type DamageReport, type HitStructure } from '../src/structures.ts'
 import { targetPoint, wavefront, sweepSeconds } from '../src/strikes.ts'
@@ -75,8 +77,14 @@ export class Desert {
     return !this.destroyed(p.x, p.z) && (this.shared.damage?.[id + '.0'] ?? 0) < 100
   }
   dais(index: number) {
+    return this.intactSection(index, dais)
+  }
+  intactSection(index: number, section: number) {
     const b = burrows[index]
-    return this.intact('g' + index, b) && (this.shared.damage?.['g' + index + '.' + dais] ?? 0) < 100
+    const id = 'g' + index
+    return (
+      this.intact(id, fixturePoint(b, section)) && (this.shared.damage?.[id + '.' + section] ?? 0) < 100
+    )
   }
   private refresh(observers: Point[]) {
     const keys = new Set(observers.map((p) => Math.round(p.x / 160) + ',' + Math.round(p.z / 160)))
@@ -192,6 +200,7 @@ export class Desert {
     }
     for (const key of this.machines.keys())
       if (!pans.has(key) || keep.has('y' + key)) this.machines.delete(key)
+    for (const s of waterStores(pans.values())) if (nearby(s, 1050)) this.stations.set(s.id, s)
     for (const s of this.stations.values()) {
       const y = this.ground.sample(s.x, s.z)
       add('p' + coordinates(s), fixed(s), y, 3, () => [

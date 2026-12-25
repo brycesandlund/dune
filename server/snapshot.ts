@@ -93,7 +93,7 @@ export class Snapshot {
         q(a.hp),
         q(a.fall),
         q(a.hurt),
-        +a.disarmed,
+        +a.disarmed | (Number(a.charging) << 1),
       ]
       if (a.footing.down || a.footing.height) actor.push({ ...a.footing })
       actors.push(actor)
@@ -107,14 +107,17 @@ export class Snapshot {
       marks: history.marks,
       damage: history.damage ?? {},
       releasedAt: history.releasedAt,
+      fieldLife: room.fieldLife.state,
+      provisions: room.provisions,
       spent: [...room.spent.keys()],
+      drops: room.drops.filter((d) => Math.hypot(d.x - t.p.x, d.z - t.p.z) < 125),
     }
     const digest = JSON.stringify(ledger)
     if (this.ledger !== digest) {
       this.ledger = digest
       frame.ledger = ledger
     }
-    const inventory = { marks: t.j.marks, found: t.found }
+    const inventory = { marks: t.j.marks, found: t.found, hookPair: t.j.hookPair }
     const items = JSON.stringify(inventory)
     if (this.inventory !== items) {
       this.inventory = items

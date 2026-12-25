@@ -1,7 +1,7 @@
 import { dropPost, friendly, relieved } from '../campaign/people.ts'
 import { distant } from './civic.ts'
 import { escape, engulfing } from '../works/disturbance.ts'
-import { award, type Journey } from '../journey.ts'
+import { award, fallen, type Journey } from '../journey.ts'
 import { posts } from './posts.ts'
 import type { Direction } from '../cycle.ts'
 import type { Works } from '../works/scene.ts'
@@ -53,7 +53,12 @@ export class Company {
     const include = (post: Posting) => {
       if (this.works.destroyed(post.x, post.z) || this.j.marks.includes('lost/' + post.id)) return
       wanted.add(post.id)
-      if (!this.people.has(post.id)) this.people.set(post.id, new Person(post))
+      if (!this.people.has(post.id)) {
+        const person = new Person(post)
+        const dead = fallen(this.j.marks, post.id)
+        if (dead) Object.assign(person, dead, { hp: 0, fall: 1 })
+        this.people.set(post.id, person)
+      }
     }
     posts(terrain, include)
     for (const [id, p] of this.people)
@@ -115,7 +120,8 @@ export class Company {
       p.hp = a[10]
       p.fall = mix(prev[11], a[11], alpha)
       p.hurt = a[12]
-      p.disarmed = !!a[13]
+      p.disarmed = !!(a[13] & 1)
+      p.replicaCharge = !!(a[13] & 2)
       if (a[14]) Object.assign(p.footing, a[14])
       else p.footing.reset()
     }
@@ -152,6 +158,7 @@ export class Company {
       if (
         look.suited !== suited ||
         look.hooks !== !!peer.hooks ||
+        look.tool !== peer.tool ||
         (equipped && p.post.weapon !== equipped)
       ) {
         this.models.get(p)?.dispose()
@@ -159,6 +166,7 @@ export class Company {
         look.suited = suited
         if (equipped) p.post.weapon = equipped
       }
+      look.tool = peer.tool
       look.shield = shield
       look.hooks = !!peer.hooks
       look.riding = peer.mounted
@@ -173,7 +181,7 @@ export class Company {
       if (p.speed > 0.2 && Math.floor(phase) > Math.floor(p.stride))
         print(p, Math.floor(phase) % 2 ? 1 : -1)
       p.stride = phase
-      p.disarmed = !equipped
+      p.disarmed = !equipped && !peer.tool
       p.aiming = mix(p.aiming, peer.firing > 0 ? 1 : 0, 1 - Math.exp(-dt * 19))
       p.hp = down ? 0 : 1
       p.fall = mix(p.fall, Number(down), 1 - Math.exp(-dt * 5))

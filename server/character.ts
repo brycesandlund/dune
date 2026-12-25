@@ -58,7 +58,7 @@ export function pose(p: Player): Pose {
 export interface SavedCharacter {
   identity: Identity
   trial?: Trial
-  threads?: Partial<Record<Speaker, Thread>>
+  threads?: Partial<Record<Speaker | 'memory', Thread>>
   provokedUntil?: number
   pose: Pose
   vy: number
@@ -124,7 +124,7 @@ export class Traveller {
   drink?: number
   trial?: Trial
   trialReady = false
-  threads: Partial<Record<Speaker, Thread>> = {}
+  threads: Partial<Record<Speaker | 'memory', Thread>> = {}
   speaking?: { turn: number; abort: AbortController }
   provokedUntil = 0
   silence() {
@@ -138,7 +138,6 @@ export class Traveller {
     this.j = saved?.inventory ?? newJourney()
     this.found = saved?.found ?? []
     this.route = new Exploration(saved?.route)
-    this.life.water = 2 / 3
     this.life.stillsuit = has(this.j, 'stillsuit')
     if (saved) {
       Object.assign(p, saved.pose, { vy: saved.vy, mounted: false })
@@ -248,6 +247,7 @@ export class Traveller {
       sex,
       shield,
       equipped,
+      tool: this.j.tool,
       suited: this.life.stillsuit,
       hooks: this.j.hooks,
       down: !!this.down,
@@ -275,6 +275,7 @@ export class Traveller {
       hit: hitMarker,
       shield,
       equipped,
+      tool: this.j.tool,
       hooks,
       down: this.down,
       sight: this.sight,

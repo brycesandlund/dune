@@ -1,3 +1,4 @@
+import type { FieldLife, Quarry } from './campaign/fieldLife.ts'
 import type { Direction as Point } from './cycle.ts'
 import type { HitStructure, Force } from './structures.ts'
 import { clamp } from './geography.ts'
@@ -29,6 +30,7 @@ export interface Battlefield {
   sample: (x: number, z: number) => number
   trace: (origin: Point, dir: Point, range: number) => number
   people: Map<string, Person>
+  fieldLife?: FieldLife
   hulls: Hull[]
   hit?: HitStructure
   // A room shares damage to machines and the fate of guards. A traveller
@@ -36,7 +38,6 @@ export interface Battlefield {
   history?: Journey
   hullHealth?: Map<string, number>
   harm?: (person: Person, amount: number, melee: boolean) => boolean
-  targetable?: (person: Person) => boolean
   guarding?: (person: Person) => boolean
 }
 export interface Walker extends Point {
@@ -109,12 +110,48 @@ export function cover(world: Battlefield, p: Point, v: Point, max: number) {
   }
   return range
 }
-// Personal allegiances change valid targets without changing any other
-// observer's copy of the actor or their faction uniform.
-function targetable(world: Battlefield, who: Person) {
-  return world.targetable?.(who) ?? !who.local
+const silhouette = [
+  [1.666, 0.179],
+  [1.32, 0.303],
+  [0.95, 0.252],
+  [0.602, 0.229],
+  [0.244, 0.224],
+] as const
+// Fur, ears and wing tips should not require pixel-perfect aim. Ignore
+// the long tail and use a little more tolerance around small moving prey.
+function hitQuarry(q: Quarry, p: Point, v: Point, edge: number) {
+  const sn = Math.sin(q.yaw),
+    cs = Math.cos(q.yaw)
+  const test = (height: number, r: number, ahead = 0, side = 0) =>
+    hit(
+      p,
+      v,
+      {
+        x: q.x + q.scale * (sn * ahead + cs * side),
+        y: q.y + q.scale * height,
+        z: q.z + q.scale * (cs * ahead - sn * side),
+      },
+      r * q.scale + edge,
+    )
+  switch (q.kind) {
+    case 'mouse':
+      return test(0.11, 0.145)
+    case 'fox':
+      return Math.min(test(0.254, 0.2, -0.126), test(0.294, 0.195, 0.126), test(0.42, 0.147, 0.263))
+    case 'hawk':
+      return Math.min(test(0, 0.29), test(0, 0.211, 0, 0.39), test(0, 0.211, 0, -0.39))
+    case 'human':
+      return Math.min(...silhouette.map(([h, r]) => test(h, r)))
+  }
 }
-export function traceShot(world: Battlefield, p: Point, v: Point, max: number, edge = 0) {
+export function traceShot(
+  world: Battlefield,
+  p: Point,
+  v: Point,
+  max: number,
+  edge = 0,
+  compensate = true,
+) {
   let range = cover(world, p, v, max)
   let person: Person | undefined,
     hull: Hull | undefined,
@@ -131,15 +168,9 @@ export function traceShot(world: Battlefield, p: Point, v: Point, max: number, e
     }
   }
   for (const who of world.people.values()) {
-    if (who.hp <= 0 || !targetable(world, who) || distance(p, who) > range + 2) continue
+    if (who.hp <= 0 || distance(p, who) > range + 2) continue
     const scale = who.scale
-    for (const [h, r] of [
-      [1.666, 0.179],
-      [1.32, 0.303],
-      [0.95, 0.252],
-      [0.602, 0.229],
-      [0.244, 0.224],
-    ]) {
+    for (const [h, r] of silhouette) {
       const t = hit(p, v, who.target(h), r * scale + edge)
       if (t >= range) continue
       range = t
@@ -149,7 +180,21 @@ export function traceShot(world: Battlefield, p: Point, v: Point, max: number, e
       person = who
     }
   }
-  return { range, person, hull, contact, head, point: offset(p, v, range) }
+  let quarry: Quarry | undefined
+  const life = world.fieldLife
+  life?.visit(p, range, (q) => {
+    let t = hitQuarry(q, p, v, edge)
+    if (t >= range && compensate && q.kind !== 'human')
+      t = life.recentHit(q.id, (old) => hitQuarry(old, p, v, edge))
+    if (t >= range) return
+    range = t
+    head = q.kind === 'human' && p.y + t * v.y - q.y > 1.54 * q.scale
+    person = undefined
+    hull = undefined
+    contact = undefined
+    quarry = q
+  })
+  return { range, person, quarry, hull, contact, head, point: offset(p, v, range) }
 }
 export class Battle {
   readonly world: Battlefield
@@ -222,8 +267,14 @@ export class Battle {
     this.recovery = 4
     if (this.injury >= 1) this.j.defeat = 'combat'
   }
-  private hurt(who: Person, amount: number, melee = false) {
-    if (who.hp <= 0 || !targetable(this.world, who)) return
+  private hurt(who: Person | Quarry, amount: number, melee = false) {
+    if ('kind' in who) {
+      const killed = this.world.fieldLife?.hurt(who, amount)
+      this.hitMarker = killed ? 0.46 : 0.21
+      if (killed) this.save()
+      return
+    }
+    if (who.hp <= 0) return
     this.hitMarker = 0.21
     if (this.world.harm?.(who, amount, melee)) return
     who.hp -= amount
@@ -327,10 +378,11 @@ export class Battle {
     if (gun === 'launcher') this.rockets.push({ tip: eye, aim, range: w.range })
     this.flash(gun, eye, point, 0.105, true)
     if (gun === 'launcher') return
-    if (person) this.hurt(person, w.power * (head ? 1.8 : 1))
+    const victim = person ?? shot.quarry
+    if (victim) this.hurt(victim, w.power * (head ? 1.8 : 1))
     else if (hull) this.strikeHull(hull, gun, point, shot.contact)
     else if ((gun === 'lasgun' || gun === 'maula') && shot.range < w.range) this.structural(point, gun)
-    if (!person && !hull?.shield && shot.range < w.range) this.flash('impact', point, point, 0.25)
+    if (!victim && !hull?.shield && shot.range < w.range) this.flash('impact', point, point, 0.25)
   }
 
   private swing(p: Walker, gun: Weapon) {
@@ -346,8 +398,8 @@ export class Battle {
       sweep,
     )
     this.flash(gun, eye, shot.point, 0.23, true)
-    if (shot.person)
-      this.hurt(shot.person, w.power * (trained ? 1.85 : 1) * (this.stab ? 1.23 : 1), true)
+    const victim = shot.person ?? shot.quarry
+    if (victim) this.hurt(victim, w.power * (trained ? 1.85 : 1) * (this.stab ? 1.23 : 1), true)
   }
   // Sweep the live beam over the scene. Each target absorbs at most one
   // pulse, regardless of frame rate or time spent over a shield.
@@ -366,12 +418,13 @@ export class Battle {
     beam.to = point
     // Moving hulls are rebuilt each tick. A beam can cut across several
     // vehicles but must charge each vehicle only once per pulse.
-    const target = person ?? hull?.id
+    const victim = person ?? shot.quarry
+    const target = person ?? shot.quarry?.id ?? hull?.id
     if (!target && shot.range < weapons.cutter.range)
       this.structural(point, 'cutter', this.burn.structures)
     if (target && !hit.has(target)) {
       hit.add(target)
-      if (person) this.hurt(person, weapons.cutter.power * (shot.head ? 1.8 : 1))
+      if (victim) this.hurt(victim, weapons.cutter.power * (shot.head ? 1.8 : 1))
       else if (hull) this.strikeHull(hull, 'cutter', point, shot.contact)
     }
   }
@@ -379,7 +432,7 @@ export class Battle {
     for (let i = this.rockets.length - 1; i >= 0; i--) {
       const r = this.rockets[i],
         next = Math.min(dt * 136, r.range)
-      const h = traceShot(this.world, r.tip, r.aim, next)
+      const h = traceShot(this.world, r.tip, r.aim, next, 0, false)
       r.range -= next
       r.tip = h.point
       if (h.range >= next && r.range > 0) continue
@@ -391,6 +444,10 @@ export class Battle {
         const d = distance(at, up(who, 1))
         if (d < 12) this.hurt(who, 1.75 * (1 - d / 12))
       }
+      this.world.fieldLife?.visit(at, 12, (q) => {
+        const d = distance(at, up(q, q.kind === 'human' ? 1 : 0.14))
+        if (d < 12) this.hurt(q, 1.75 * (1 - d / 12))
+      })
       const d = distance(at, up(p, 1))
       if (d < 9) this.wound(1.35 * (1 - d / 9), p, false, this.j.shield, at)
       if (h.hull) this.strikeHull(h.hull, 'launcher', at, h.contact)
@@ -465,13 +522,7 @@ export class Battle {
     if (dt > 0 && this.burn) this.cut(p)
     this.advanceRockets(dt, p)
     for (const who of this.world.people.values()) {
-      if (
-        !targetable(this.world, who) ||
-        who.hp <= 0 ||
-        who.duty ||
-        (this.world.guarding && !this.world.guarding(who))
-      )
-        continue
+      if (who.hp <= 0 || who.duty || !(this.world.guarding?.(who) ?? !who.local)) continue
       const at = fallen((this.world.history ?? this.j).marks, who.post.id)
       if (at) {
         Object.assign(who, at)

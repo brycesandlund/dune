@@ -28,6 +28,23 @@ export class Recordings {
     src.start(ctx.currentTime)
   }
 
+  async charge(ctx: AudioContext, out: AudioNode, gain: number, bearing: number) {
+    const start = ctx.currentTime
+    const buffer = await this.load(ctx, 'charge')
+    if (!buffer || ctx.currentTime - start > 0.75) return
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.playbackRate.value = 0.9 + Math.random() * 0.15
+    const level = ctx.createGain()
+    level.gain.value = 2.1 * gain
+    const direction = ctx.createStereoPanner()
+    direction.pan.value = bearing
+    const air = ctx.createBiquadFilter()
+    air.type = 'lowpass'
+    air.frequency.value = 1000 + 5900 * gain
+    source.connect(air).connect(level).connect(direction).connect(out)
+    source.start()
+  }
   async applause(ctx: AudioContext, out: AudioNode, power: number) {
     const start = ctx.currentTime
     const buffer = await this.load(ctx, 'acclaim')

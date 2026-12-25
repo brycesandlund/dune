@@ -22,8 +22,7 @@ const fresh = () => ({
   seq: 0,
   calendar: randomInt(353),
   time: START,
-  // Leave room for the full first ration at the flag on the ridge.
-  water: 2 / 3,
+  water: 1,
   x: -1,
   z: 101,
   yaw: 0.04,

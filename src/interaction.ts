@@ -1,4 +1,5 @@
-import { enlisted, opposes } from './campaign/house.ts'
+import { remainsName, yields } from './campaign/fieldLife.ts'
+import { opposes } from './campaign/house.ts'
 import { talkHeight, talkRange } from './people/lessons.ts'
 import { rackId, type Action as Command } from './online/protocol.ts'
 import type { createWorld } from './world.ts'
@@ -12,7 +13,7 @@ import {
   recovered,
   well as wellPoint,
 } from './journey.ts'
-import { supplies, burrows, type Burrow } from './landmarks.ts'
+import { drinkingWater, fountain, supplies, burrows, type Burrow } from './landmarks.ts'
 import { weapons, type Weapon } from './arms.ts'
 import type { Survival } from './cycle.ts'
 import type { Player } from './player.ts'
@@ -56,6 +57,63 @@ export function interaction(
     }
     return found
   }
+  function siphon(p: Player): Action | undefined {
+    if (!has(j, 'extractor') || life.water >= 0.995) return
+    let best = 2.7,
+      action: Action | undefined
+    const consider = (
+      id: string,
+      at: { x: number; y: number; z: number },
+      label: string,
+      value: number,
+      claim: () => boolean,
+    ) => {
+      const dx = at.x - p.x,
+        dy = at.y - p.y,
+        dz = at.z - p.z
+      const d = Math.hypot(dx, dy, dz)
+      if (d > best) return
+      if (
+        d > 0 &&
+        world.works.trace(
+          { x: p.x, y: p.y + talkHeight, z: p.z },
+          { x: dx / d, y: dy / d, z: dz / d },
+          d,
+        ) <
+          d - 0.16
+      )
+        return
+      best = d
+      const gain = Number((Math.min(value, 1 - life.water) * 100).toFixed(1))
+      action = {
+        label: 'Siphon ' + label + '  ·  +' + gain + '% water',
+        run: () => {
+          if (send) return send({ kind: 'extract', id })
+          if (!claim()) return
+          pickup('flask')
+          life.water = Math.min(1, life.water + value)
+          message('Water reclaimed  ·  +' + gain + '%')
+          save()
+        },
+      }
+    }
+    for (const person of world.company.people.values()) {
+      if (person.traveller || person.hp > 0) continue
+      const id = person.post.id,
+        key = 'draw/' + id
+      if (!j.marks.includes(key)) consider(id, person, person.label, recovered, () => award(j, key))
+    }
+    for (const body of Object.values(world.fieldLife.state.bodies)) {
+      const at = world.fieldLife.remains(body.id)
+      if (at)
+        consider(body.id, at, remainsName[at.kind], yields[at.kind], () => {
+          if (body.drained) return false
+          body.drained = true
+          return true
+        })
+    }
+    return action
+  }
   function nearby(p: Player): Action | undefined {
     const desk = launch()
     if (
@@ -79,21 +137,40 @@ export function interaction(
             hint = '  ·  Water recovery active'
           }
           if (item.id === 'handbook') hint = '  ·  Sandwalk learned  ·  Hold X'
+          if (item.id === 'extractor') {
+            draw(j, 'extractor')
+            hint = '  ·  E beside a fallen person or animal'
+          }
           if (item.id === 'shield') hint = '  ·  Press H away from deep sand'
           if (Object.hasOwn(weapons, item.id)) {
             draw(j, item.id as Weapon)
-            hint = '  ·  Click to attack  ·  0 to holster'
+            hint = '  ·  Click to attack  ·  Q for next item'
           }
           save()
           message(supplies[item.id] + hint, 3500)
         },
       }
     for (const b of burrows) {
+      // E refills the flask to full on every visit. The blue lamp at
+      // the left of the entrance marks the safe drinking fountain.
+      if (life.water < 0.995 && drinkingWater(p, b) && !world.works.ruinedSection(b, fountain.section))
+        return {
+          label: 'Refill drinking water',
+          run: () => {
+            if (send) return send({ kind: 'refill' })
+            life.water = 1
+            pickup('flask')
+            save()
+            message('Water full')
+          },
+        }
       if (b.vault || has(j, 'memory') || world.works.ruinedDais(b)) continue
       const a = wellPoint(b)
       if (Math.hypot(p.x - a.x, p.z - a.z, p.y - b.level) < 4.18)
         return { label: 'Approach the water keeper', run: () => offer(b) }
     }
+    const reclaim = siphon(p)
+    if (reclaim) return reclaim
     const person = nearest(p)
     if (person)
       return {
@@ -101,29 +178,6 @@ export function interaction(
           (!opposes(j, person) || person.post.id === 'prefect' ? 'Talk to ' : 'Command ') + person.label,
         run: () => journal.talk(person),
       }
-    if (has(j, 'extractor') && life.water < 0.995)
-      for (const person of world.company.people.values()) {
-        if (
-          person.traveller ||
-          person.hp > 0 ||
-          person.local ||
-          Math.hypot(person.x - p.x, person.y - p.y, person.z - p.z) > 2.7
-        )
-          continue
-        const key = 'draw/' + person.post.id
-        if (j.marks.includes(key)) continue
-        return {
-          label: 'Reclaim water',
-          run: () => {
-            if (send) return send({ kind: 'extract', id: person.post.id })
-            if (!award(j, key)) return
-            pickup('flask')
-            life.water = Math.min(1, life.water + recovered)
-            message('Water reclaimed')
-            save()
-          },
-        }
-      }
   }
-  return { nearby, nearest }
+  return { nearby, nearest, siphon }
 }

@@ -13,7 +13,7 @@ import { boroughs, citadelX } from '../boroughs.ts'
 import { insideValley } from '../plateau.ts'
 import { stonework, streets, walls, citadel } from './boroughs.ts'
 import { districtPlan } from './metropolis.ts'
-import { city, cityLevel, burrows, type Burrow } from '../landmarks.ts'
+import { fixturePoint, city, cityLevel, burrows, type Burrow } from '../landmarks.ts'
 import { precinct, lid, gallery, dais } from './caverns.ts'
 import { refinery, wreck, derelict, condenser, trapBlades } from './salvage.ts'
 import { industrialFloor, traps, rigging } from './yards.ts'
@@ -322,11 +322,17 @@ export class Works {
     return plant
   }
   ruinedDais(b: Burrow) {
-    const unit = this.plants.get(b.name)?.district?.units.get(dais)
-    if (unit) return !!unit.cause
+    return this.ruinedSection(b, dais)
+  }
+  ruinedSection(b: Burrow, section: number) {
+    const unit = this.plants.get(b.name)?.district?.units.get(section)
+    const id = 'g' + burrows.indexOf(b)
+    const point = fixturePoint(b, section)
     return (
-      this.destroyed(b.x, b.z + b.turn * (b.vault ? 11 : 27)) ||
-      (this.j.damage?.['g' + burrows.indexOf(b) + '.' + dais] ?? 0) >= 100
+      !!unit?.cause ||
+      this.destroyed(point.x, point.z) ||
+      (this.j.damage?.[id + '.0'] ?? 0) >= 100 ||
+      (this.j.damage?.[id + '.' + section] ?? 0) >= 100
     )
   }
   private districts(keep: Set<string>) {

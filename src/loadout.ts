@@ -1,0 +1,89 @@
+import { blade, slots, weapons } from './arms.ts'
+import { draw, has, inHand, ownsHandItem, type HandItem, type Journey } from './journey.ts'
+import { supplies } from './landmarks.ts'
+import { equipment, labels, type Equipment } from './sites.ts'
+
+export type Choice = { id: HandItem; label: string; use: string }
+
+// One order for the host, prediction and the read-only inventory. There is
+// no empty slot. An unarmed traveller simply has nothing to cycle through.
+const order: HandItem[] = [...slots, 'extractor', 'hooks', 'thumper', 'scope', 'burner']
+export function isHandItem(value: unknown): value is HandItem {
+  return order.some((id) => id === value)
+}
+export function itemName(id: HandItem) {
+  if (id === 'scope' || id === 'thumper') return labels[id]
+  if (id === 'hooks') return 'Maker hooks'
+  return supplies[id]
+}
+function usage(id: HandItem, j: Journey) {
+  switch (id) {
+    case 'extractor':
+      return 'Click beside a body'
+    case 'hooks':
+      return has(j, 'ride') ? 'Jump, then E to cast' : 'Learn to ride first'
+    case 'thumper':
+      return 'Click to tune, then plant'
+    case 'scope':
+      return 'Click to look  ·  2× / 4× / 8×'
+    case 'burner':
+      return 'Click to plant  ·  12 s fuse'
+    default:
+      return (
+        (blade(id) ? 'Slice / stab' : id === 'lasgun' || id === 'cutter' ? 'Fire / aim' : 'Fire') +
+        '  ·  ' +
+        weapons[id].range +
+        ' m'
+      )
+  }
+}
+export function loadout(j: Journey, kit: Equipment, shared = true): Choice[] {
+  return order
+    .filter((id) => (shared || id !== 'burner') && ownsHandItem(j, id, kit))
+    .map((id) => ({ id, label: itemName(id), use: usage(id, j) }))
+}
+export function cycle(j: Journey, kit: Equipment, shared = true) {
+  const items = loadout(j, kit, shared)
+  const active = inHand(j)
+  const next = items.findIndex((x) => x.id === active) + 1
+  const chosen = items[next] ?? items[0]
+  draw(j, chosen?.id, kit)
+  return chosen
+}
+export function ensureActive(j: Journey, kit: Equipment, shared = true) {
+  const id = inHand(j)
+  if (!id || !ownsHandItem(j, id, kit) || (!shared && id === 'burner')) cycle(j, kit, shared)
+}
+
+// Only the current grip can be discarded. Include the expected item with
+// a drop so a delayed command can't discard its successor.
+export function discard(j: Journey, found: string[], id: HandItem, shared = true) {
+  const kit = equipment(found)
+  if (id !== inHand(j) || !ownsHandItem(j, id, kit)) return false
+  const next = cycle(j, kit, shared)
+  if (id === 'hooks') j.hookPair = false
+  else if (id === 'scope' || id === 'thumper') {
+    for (let i = found.length - 1; i >= 0; i--) if (found[i].startsWith(id + ':')) found.splice(i, 1)
+  } else j.marks.splice(j.marks.indexOf(id), 1)
+  if (next?.id === id) draw(j)
+  return true
+}
+export function pickUpDrop(j: Journey, found: string[], id: HandItem) {
+  if (ownsHandItem(j, id, equipment(found))) return false
+  if (id === 'hooks') j.hookPair = true
+  else if (id === 'scope' || id === 'thumper') found.push(id + ':carried')
+  else j.marks.push(id)
+  draw(j, id, equipment(found))
+  return true
+}
+export function passiveKit(j: Journey, kit: Equipment) {
+  const names: string[] = []
+  if (has(j, 'stillsuit')) names.push(supplies.stillsuit)
+  if (kit.thermometer) names.push('Thermometer')
+  for (const k of ['chronometer', 'paracompass', 'hydration'] as const) if (kit[k]) names.push(labels[k])
+  if (has(j, 'handbook')) names.push(supplies.handbook)
+  return names
+}
+export function switchable(p: { mounted: boolean; free: boolean; footing: { down: boolean } }) {
+  return !p.mounted && !p.free && !p.footing.down
+}

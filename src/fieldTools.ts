@@ -1,6 +1,6 @@
 import { clamp } from './geography.ts'
 import { northRotation } from './paracompass.ts'
-import type { Equipment } from './sites.ts'
+import type { HandItem } from './journey.ts'
 
 export const diameters = [24, 40, 60, 80, 100, 125, 150, 180, 220, 260, 300, 350, 400, 450]
 // First setting whose smallest possible roll clears the crawler's 24 m bite radius.
@@ -17,7 +17,7 @@ export function lensFov(fov: number, zoom: number) {
 
 export function fieldTools(
   touch: boolean,
-  equipment: () => Equipment,
+  held: () => HandItem | undefined,
   plant: (diameter: number) => void,
 ) {
   const el = (id: string) => document.getElementById(id)!
@@ -44,8 +44,6 @@ export function fieldTools(
     tuning.hidden = mode !== 'thumper'
     el('less').hidden = el('more').hidden = !mode
     el('plant').hidden = tuning.hidden
-    el('thumperKey').textContent = tuning.hidden ? 'Thumper' : 'Cancel'
-    el('scopeKey').textContent = scope.hidden ? 'Scope' : 'Lower'
   }
   function adjust(step: number) {
     if (mode === 'thumper') size = clamp(size + step, 0, diameters.length - 1)
@@ -57,22 +55,25 @@ export function fieldTools(
       showPower()
     }
   }
+  function use() {
+    const item = held()
+    if (item !== 'scope' && item !== 'thumper') return
+    if (item === 'thumper' && mode === 'thumper') plant(diameters[size])
+    else select(item)
+  }
   function key(code: string) {
-    if (code === 'KeyQ' && equipment().scope) select('scope')
-    else if (code === 'KeyT' && equipment().thumper) select('thumper')
-    else if (mode === 'thumper' && (code === 'Enter' || code === 'NumpadEnter')) plant(diameters[size])
+    if (mode === 'thumper' && (code === 'Enter' || code === 'NumpadEnter')) use()
     else if (mode === 'thumper' && (code === 'ArrowUp' || code === 'ArrowDown'))
       adjust(code === 'ArrowUp' ? 1 : -1)
     else if (mode && (code === 'PageUp' || code === 'PageDown')) adjust(code === 'PageUp' ? 1 : -1)
     else return false
     return true
   }
-  el('scopeKey').onclick = () => key('KeyQ')
-  el('thumperKey').onclick = () => key('KeyT')
   el('less').onclick = () => adjust(-1)
   el('more').onclick = () => adjust(1)
   el('plant').onclick = () => key('Enter')
   return {
+    use,
     close: () => select(),
     key,
     aim(held: boolean) {
@@ -103,11 +104,22 @@ export function fieldTools(
     update(yaw: number, playing: boolean) {
       if (touch) {
         el('fieldKeys').hidden = !playing
-        el('scopeKey').hidden = !equipment().scope
-        el('thumperKey').hidden = !equipment().thumper
+        const item = held()
+        el('touchNext').hidden = el('touchUse').hidden = !item
+        const label =
+          mode === 'scope'
+            ? 'Lower'
+            : mode === 'thumper'
+              ? 'Cancel'
+              : item === 'scope'
+                ? 'Look'
+                : item === 'thumper'
+                  ? 'Tune'
+                  : 'Use'
+        if (el('touchUse').textContent !== label) el('touchUse').textContent = label
       }
       if (!mode) return
-      if (!playing || (mode !== 'rifle' && !equipment()[mode])) {
+      if (!playing || (mode !== 'rifle' && held() !== mode)) {
         select()
         return
       }

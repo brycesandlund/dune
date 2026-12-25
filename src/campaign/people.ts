@@ -1,10 +1,39 @@
 import { trialPost, remnant, outriders } from './house.ts'
 import { city, burrows } from '../landmarks.ts'
 import { boroughs } from '../boroughs.ts'
-import { cellSeed, rand } from '../geography.ts'
+import { cellSeed, rand, clamp, smooth } from '../geography.ts'
 import type { Posting } from '../people/patrol.ts'
-import { south, hearths, rangeTo, type Place } from './atlas.ts'
+import { south, sura, hearths, rangeTo, type Place } from './atlas.ts'
 import { hostile, cityAge, trooper, type War } from './state.ts'
+
+// A lane too short for a few full strides is a place to stand. Walkers
+// ease to a halt, take a breath and turn on the spot before setting off.
+// Evaluate from shared time so streaming in never resets a walk.
+export function footTraffic(r: { span: number; angle: number; pace: number; phase: number }, t: number) {
+  const { span, angle, pace, phase } = r
+  if (span < 1.8) return { walk: 0, yaw: angle, stride: 0 }
+  const ramp = 0.52
+  const travel = (2 * span) / pace + ramp
+  const rest = 1.45 + phase * 1.35
+  const leg = travel + rest
+  const tick = (t + phase * 2 * leg) % (2 * leg)
+  const out = tick < leg
+  const elapsed = out ? tick : tick - leg
+  const tail = Math.max(0, travel - elapsed)
+  // Integrate the trapezoidal speed profile over one leg.
+  const along =
+    elapsed < ramp
+      ? (pace * elapsed ** 2) / (2 * ramp)
+      : tail < ramp
+        ? 2 * span - (pace * tail ** 2) / (2 * ramp)
+        : pace * (elapsed - ramp * 0.5)
+  const turn = smooth(clamp(((elapsed - travel) / rest - 0.15) / 0.7))
+  return {
+    walk: (out ? 1 : -1) * (along - span),
+    yaw: angle + Math.PI * (out ? turn : 1 - turn),
+    stride: clamp(Math.min(elapsed, tail) / ramp),
+  }
+}
 
 // Real, interactive sentries and residents. Large distant foot traffic
 // uses the same streets but needs no socket or skeleton of its own.
@@ -62,8 +91,8 @@ export function garrison(p: Place, add: (post: Posting) => void) {
       if (hearths.some((v) => Math.hypot(r * Math.sin(a) - v.x, r * Math.cos(a) - v.z) < 2.6)) r -= 3.6
       post(
         'tribe/' + i,
-        south.x + r * Math.sin(a),
-        south.z + r * Math.cos(a),
+        i === 0 ? sura.x : south.x + r * Math.sin(a),
+        i === 0 ? sura.z : south.z + r * Math.cos(a),
         i,
         i % 2 ? -1 : 1,
         i < 4 ? 0 : 5 + 7 * roll(),

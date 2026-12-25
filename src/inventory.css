@@ -1,0 +1,312 @@
+#inventory {
+  --gold: #ebbf84;
+  --hair: #d9ba8d42;
+  position: fixed;
+  z-index: 5;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  width: min(740px, 94vw);
+  max-height: 91dvh;
+  color: var(--paper);
+  padding: 0 clamp(14px, 3vw, 32px);
+  background: linear-gradient(125deg, #241c15f7, #161312f2);
+  border: 1px solid var(--hair);
+  border-top: 2px solid var(--gold);
+  box-shadow: 0 18px 72px #08030260;
+  backdrop-filter: blur(18px);
+  border-radius: 2px;
+}
+body:has(#inventory:not([hidden])) :is(#collect, #hint, #armed, #dot, #paracompass, #fieldKeys, #mount) {
+  display: none;
+}
+#inventory header,
+#inventory footer,
+#inventory h3,
+#openPack {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+#inventory h2 {
+  font-size: clamp(19px, 3vw, 26px);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+  margin: 0 auto 0 0;
+}
+#inventory header {
+  padding: 22px 0 14px;
+}
+#inventory h3 {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--gold);
+  margin: 6px 0 12px;
+}
+#inventory h3::after {
+  content: '';
+  height: 1px;
+  background: var(--hair);
+  flex: auto;
+}
+#packNotes,
+#openPack {
+  color: var(--gold);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  gap: 10px;
+  padding: 6px 2px;
+}
+#openPack {
+  margin-top: 14px;
+  width: 100%;
+  border: 1px solid var(--hair, #d9ba8d42);
+  padding: 10px;
+}
+#packNotes:hover,
+#openPack:hover {
+  color: var(--paper);
+}
+#packClose {
+  font:
+    300 30px/1 'Jost Variable',
+    sans-serif;
+  padding: 0 0 3px 8px;
+  letter-spacing: 0;
+}
+#inventory kbd,
+#openPack kbd {
+  font:
+    12px/1 'IBM Plex Mono',
+    monospace;
+  letter-spacing: 0;
+  display: inline-block;
+  border: 1px solid #e5c59a59;
+  text-transform: uppercase;
+  padding: 5px 7px;
+  min-width: 24px;
+  color: var(--paper);
+  border-radius: 2px;
+}
+.packScroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0 -6px;
+  padding: 0 6px 6px;
+  scrollbar-width: thin;
+  scrollbar-color: #bb8f60 #231c15;
+}
+#packList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 6px 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#packList li {
+  align-items: center;
+  display: flex;
+  padding: 10px 14px 10px 10px;
+  background: #fff3d909;
+  border: 1px solid transparent;
+  color: #fff1d8;
+  justify-content: flex-start;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: 0.02em;
+  font-size: 16px;
+  line-height: 1.25;
+  gap: 14px;
+  position: relative;
+}
+#packList span {
+  margin-right: auto;
+}
+#packList li small {
+  display: block;
+  color: #d2bfaa;
+  font-size: 13px;
+  letter-spacing: 0.025em;
+  font-weight: 400;
+  margin-top: 4px;
+}
+#packList li svg {
+  flex: none;
+  width: 54px;
+  height: 36px;
+  stroke: #efc996;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.55;
+}
+#packList li[aria-current='true'] {
+  background: #edbf8326;
+  border-color: #efbf83a1;
+}
+#packList li[aria-current='true']::before {
+  content: '';
+  height: 8px;
+  width: 8px;
+  background: var(--gold);
+  position: absolute;
+  left: -4px;
+  transform: rotate(45deg);
+}
+#packList strong {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--gold);
+  letter-spacing: 0.13em;
+}
+#inventory footer button {
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: none;
+  min-height: 34px;
+  padding: 4px 10px;
+  background: #f3c18f0b;
+  border: 1px solid var(--hair);
+  color: var(--paper);
+}
+#inventory footer button:enabled:is(:hover, :focus-visible) {
+  background: #e6be9036;
+}
+#inventory footer button:disabled {
+  opacity: 0.45;
+}
+#packNext {
+  margin-right: auto;
+}
+#packWorn {
+  margin-top: 22px;
+}
+#inventory p {
+  color: #e6d7c1;
+  line-height: 1.65;
+  letter-spacing: 0.022em;
+  margin: 0;
+  font-size: 15px;
+}
+#inventory #packHint {
+  margin: 12px 0 0;
+}
+#inventory footer {
+  justify-content: space-between;
+  margin-top: 12px;
+  border-top: 1px solid var(--hair);
+  padding: 16px 0 20px;
+  color: #dac6ae;
+  font-size: 13px;
+  letter-spacing: 0.025em;
+  flex-wrap: wrap;
+}
+#inventory footer kbd {
+  margin-right: 5px;
+  font-size: 11px;
+  padding: 4px 6px;
+}
+@media (max-height: 720px) {
+  #inventory header {
+    padding: 14px 0 6px;
+  }
+  #inventory footer {
+    padding: 10px 0 14px;
+  }
+  #packList li {
+    padding-block: 7px;
+  }
+}
+@media (max-width: 700px) {
+  #inventory footer span:nth-child(3) {
+    display: none;
+  }
+  #packList li {
+    font-size: 14px;
+    gap: 8px;
+    padding-inline: 8px;
+  }
+  #packList li svg {
+    width: 40px;
+  }
+}
+@media (max-width: 570px) {
+  #packList {
+    grid-template-columns: 1fr;
+  }
+  #inventory header {
+    gap: 6px;
+  }
+  #inventory h2 {
+    letter-spacing: 0.15em;
+  }
+  #packNotes {
+    letter-spacing: 0.045em;
+    font-size: 11px;
+  }
+  #inventory #packNotes kbd {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  #inventory footer span,
+  #inventory kbd,
+  #openPack kbd {
+    display: none;
+  }
+  .packScroll {
+    padding-bottom: 16px;
+  }
+}
+/* At landscape phone height keep the whole cycle and the actions in view. */
+@media (min-width: 660px) and (max-height: 550px) {
+  #inventory {
+    max-height: 96dvh;
+    padding-inline: 16px;
+  }
+  #inventory header {
+    padding-block: 6px;
+  }
+  #inventory h2 {
+    font-size: 18px;
+  }
+  #inventory h3 {
+    margin: 4px 0 6px;
+  }
+  #packList {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px 8px;
+  }
+  #packList li {
+    padding: 3px 8px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  #packList li svg {
+    width: 36px;
+    height: 28px;
+  }
+  #packList li small {
+    display: none;
+  }
+  #packList strong {
+    font-size: 9px;
+  }
+  #packWorn {
+    margin-top: 8px;
+  }
+  #inventory p {
+    font-size: 12px;
+  }
+  #inventory footer {
+    margin-top: 5px;
+    padding-block: 6px;
+  }
+}

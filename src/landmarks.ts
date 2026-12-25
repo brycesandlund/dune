@@ -16,6 +16,16 @@ export type Burrow = (typeof burrows)[number]
 export function under(b: Burrow, x: number, z: number) {
   return { x: b.x + b.turn * x, z: b.z + b.turn * z }
 }
+// In the entry gallery, well before the Water of Life at the far end.
+export const fountain = { x: -2.85, z: -39, section: 91 }
+export function fixturePoint(b: Burrow, section: number) {
+  return section === fountain.section ? under(b, fountain.x, fountain.z) : under(b, 0, b.vault ? 11 : 27)
+}
+export function drinkingWater(p: { x: number; y: number; z: number }, b: Burrow) {
+  if (b.vault) return false
+  const at = fixturePoint(b, fountain.section)
+  return Math.hypot(at.x - p.x, at.z - p.z, b.level - p.y) < 3.65
+}
 export function chamber(x: number, z: number) {
   return burrows.find(
     (b) => Math.abs(x - b.x) < 58 && Math.abs(z - b.z) < 115 && (z - b.z) * b.turn < 49,

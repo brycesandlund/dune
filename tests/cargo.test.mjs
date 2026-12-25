@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { Player } from '../src/player.ts'
+import { slots } from '../src/arms.ts'
+import { placeDrop, nearbyDrop } from '../src/drops.ts'
 import { newJourney, award } from '../src/journey.ts'
 import { burrows, buriedLoot, under } from '../src/landmarks.ts'
 import { District } from '../src/structures.ts'
@@ -128,6 +130,56 @@ test('loot stays reachable, the empty case stays solid, and a destroyed case sto
       assert.deepEqual(clear, inside)
     }
   } finally {
+    engine.dispose()
+  }
+})
+test('drops favour open ground in front, follow the slope and cannot be reached through walls', () => {
+  const p = { x: 0, y: 0, z: 0, yaw: 0 }
+  const slope = (x, z) => 0.1 * x + 0.24 * z
+  const ground = { floor: slope },
+    world = { sample: slope, trace: (p, v, d) => d }
+  const first = placeDrop(p, [], ground, world)
+  const second = placeDrop(p, [first], ground, world)
+  assert.ok(first.z > 0 && first.x === 0)
+  assert.ok(Math.abs(second.x) > 0.6)
+  assert.equal(nearbyDrop(p, [second, first], ground, world), first)
+  p.yaw = Math.atan2(second.x, second.z)
+  assert.equal(nearbyDrop(p, [first, second], ground, world), second)
+  world.trace = () => 0.08
+  assert.equal(nearbyDrop(p, [first], ground, world), undefined)
+  assert.equal(placeDrop(p, [], ground, world), undefined)
+})
+test('every handheld item has a visible case that follows the terrain and is removed on pickup', () => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine)
+  try {
+    const ground = { sample: () => 4, sites: [] }
+    const j = newJourney(),
+      works = new Works(scene, { setArray4() {} }, ground, j)
+    const lockers = new Lockers(ground, works)
+    lockers.drops = [...slots, 'scope', 'extractor', 'thumper', 'hooks', 'burner'].map((item, i) => ({
+      id: 'drop/' + i,
+      x: i,
+      yaw: 0,
+      z: 0,
+      item,
+    }))
+    const eye = { x: 0, z: 0, y: 5 }
+    lockers.update(eye, j)
+    const cases = lockers.drops.map((d) => scene.getMeshByName('dropped ' + d.item))
+    for (const mesh of cases) {
+      assert.ok(mesh?.isEnabled())
+      assert.ok(mesh.getVerticesData('position').every(Number.isFinite))
+      assert.equal(mesh.position.y, 4)
+    }
+    ground.sample = () => 2
+    lockers.update(eye, j)
+    assert.ok(cases.every((mesh) => mesh.position.y === 2))
+    lockers.drops = []
+    lockers.update(eye, j)
+    assert.ok(cases.every((mesh) => mesh.isDisposed()))
+  } finally {
+    scene.dispose()
     engine.dispose()
   }
 })

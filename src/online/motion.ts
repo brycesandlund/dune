@@ -1,6 +1,13 @@
 import { mix, clamp } from '../geography.ts'
 import { yawDelta } from '../people/patrol.ts'
-import type { Frame, Other, Approach, Ship, Effects } from './protocol.ts'
+import {
+  PLAYBACK_DELAY,
+  type Frame,
+  type Other,
+  type Approach,
+  type Ship,
+  type Effects,
+} from './protocol.ts'
 
 // Render a little behind the newest tick. Smooth jitter in packet arrival,
 // while letting a late frame catch up without winding the sun backwards.
@@ -9,7 +16,7 @@ export class Timeline {
   private epoch = 0
   sample(frames: Frame[], epoch: number, lag: number, dt: number) {
     const latest = frames[frames.length - 1]
-    const target = latest.time - 0.113 + Math.min(lag, 0.113)
+    const target = latest.time - PLAYBACK_DELAY + Math.min(lag, PLAYBACK_DELAY)
     if (epoch !== this.epoch || Math.abs(this.time - target) > 0.34) {
       this.epoch = epoch
       this.time = target

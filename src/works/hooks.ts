@@ -1,5 +1,5 @@
 import type { Camera } from '@babylonjs/core/Cameras/camera'
-import { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { clamp, mix, smooth } from '../geography.ts'
 import { hookPoint } from '../leviathan.ts'
 import { ink, carbon, seam, canvas } from '../people/cloth.ts'

@@ -41,7 +41,8 @@ const index = {
   harvester: 'destroy enemy aircraft, military gunship, large machines, extraction',
   flight: 'how to fly, pilot, land or board your own aircraft',
   sunrise: 'clock, length of day and night',
-  siphon: 'reclaim moisture from a body, fallen enemy',
+  siphon: 'reclaim moisture from a fallen person or hunted animal',
+  inventory: 'view, cycle, drop or pick up weapons and tools',
   sietch: 'cave entrances, shelter and teachers',
   vault: 'family secret, atomics, sword master',
 }

@@ -1,6 +1,6 @@
 import { cache, emplacements, defenceId, fleetAt, overrun } from './cover.ts'
 import { wildlife } from './fauna.ts'
-import type { Company } from '../people/company.ts'
+import type { FieldLife } from './fieldLife.ts'
 import { outposts } from './refuge.ts'
 import type { Scene } from '@babylonjs/core/scene'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -43,10 +43,11 @@ export function campaignView(
   works: Works,
   grain: BaseTexture,
   air: ShaderMaterial,
+  life: FieldLife,
 ) {
   const { make, finish } = batches(scene, shader)
-  const animals = wildlife(make, terrain.seed, works)
-  const { draw, descent, crew, raiders } = parade(make)
+  const animals = wildlife(make, life)
+  const { draw, descent, crew, raiders, fallen } = parade(make, life)
   const refuge = outposts(make, terrain)
   const fx = ordnance(scene, grain)
   const landing = make('descent carriers', transport, 34)
@@ -304,17 +305,17 @@ export function campaignView(
             y: m.y + (m.heavy ? 38 : 15) + 3 * Math.cos(k),
             z: m.z - (m.heavy ? 19 : 12),
           }
-          raiders(src, k, aim)
-          if (k < 16 && k > (s + 1) * 1.72) {
+          const active = raiders(a, s, k, aim, (x, z) => terrain.sample(x, z))
+          if (active && k < 16 && k > (s + 1) * 1.72) {
             fx.trail(src, aim, 1.01, 1.84, [0.62, 0.94, 1])
             fx.flare(aim, 26, 2.37, [0.6, 0.86, 1])
           }
-          if (k > (s + 1) * 2.07) {
+          if (active && k > (s + 1) * 2.07) {
             fx.fire(aim, k - (s + 1) * 2.07, 45, 14)
             fx.blaze(aim, t, 79 + s, 8 + 4 * clamp(k / 13))
           }
         }
-        fx.fire({ ...m, y: m.y + 14.1 }, k - 16, 71, 48)
+        if (m.stopped) fx.fire({ ...m, y: m.y + 14.1 }, k - 16, 71, 48)
       }
     }
     for (const b of w.burners) {
@@ -335,14 +336,14 @@ export function campaignView(
     p: Direction,
     night: number,
     weather: ReturnType<typeof stormAt>,
-    company: Company,
     dimFlash: boolean,
   ) => {
     const w = j.war
     armada.set(0, 0)
     const gust = stormExposure(weather, p.z, p.x).wind
     fx.begin(p, night, gust)
-    animals(p, t, company, gust)
+    life.update(t, [p], w, !w, wrecks)
+    animals(p, t, gust)
     if (w) {
       if (seen > j.marks.length) {
         seen = 0
@@ -359,6 +360,7 @@ export function campaignView(
         rangeTo(p, cache) < 1480 &&
         works.fixture('pass', { ...cache, y: terrain.sample(cache.x + 0.96, cache.z) }, 0.67, 1.41, 1.01)
       refuge(w, p, store, fx, t, night, j.damage)
+      fallen(p, t)
       draw(w, t, p, c, (v, i) => fx.duel(v, c.now, i), fx.contact)
       descent(
         w,

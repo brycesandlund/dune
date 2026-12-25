@@ -196,13 +196,17 @@ export class Soundtrack {
     this.stopped = true
     this.suspendedAt = this.ctx.currentTime
     this.bus.gain.setTargetAtTime(0, this.suspendedAt, 0.035)
+    // A quick revival can cancel the timer. Release the scene now so
+    // extending a cue never holds the player in the loss score.
+    if (finished) {
+      this.call = undefined
+      this.director = new MusicDirector()
+    }
     this.freeze = window.setTimeout(() => {
       if (finished) {
         // A revival starts a new phrase, never the rest of the lament.
         this.current.stop()
         this.previous.stop()
-        this.call = undefined
-        this.director = new MusicDirector()
       } else {
         this.current.pause()
         this.previous.pause()
@@ -249,7 +253,7 @@ export class Soundtrack {
     if (Math.abs(m.playbackRate - rate) > 0.002 || (rate === 1 && m.playbackRate !== 1))
       m.playbackRate = rate
   }
-  update(state: Situation, duck = false, fadeOut = 1) {
+  update(state: Situation, duck = false) {
     if (!this.library.size || !this.level || this.current.blocked) return
     const now = this.ctx.currentTime
     if (this.stopped) {
@@ -267,7 +271,7 @@ export class Soundtrack {
     const changed = scene !== this.call?.scene || call.event !== this.call?.event
     this.call = call
     const calm = quiet.has(scene)
-    this.bus.gain.setTargetAtTime(this.level * fadeOut * (duck ? 0.34 : 1), now, duck ? 0.14 : 0.32)
+    this.bus.gain.setTargetAtTime(1.65 * this.level * (duck ? 0.34 : 1), now, duck ? 0.14 : 0.32)
 
     if (
       this.current.cue &&

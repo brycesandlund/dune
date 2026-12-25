@@ -1,4 +1,4 @@
-import { recovered } from './journey.ts'
+import { yields } from './campaign/fieldLife.ts'
 import { boost } from './flight.ts'
 import { reserve } from './sites.ts'
 import { waterRate, DAY, PEAK_AIR } from './cycle.ts'
@@ -6,24 +6,52 @@ import { weapons } from './arms.ts'
 import { maxWorms, disturbance } from './worm.ts'
 
 // Use the live balance functions for quantitative advice. The same
-// references select source snippets for the optional local narrator.
+// references select source snippets for the hosted and local readers.
 export function recall(line: string) {
   const asks = (t: RegExp) => t.test(line.toLowerCase())
-  if (asks(/siphon|extract|draw water|fallen|deathstill/))
+  if (
+    asks(
+      /\bsura\b|rally|recruit|southern (elder|leader|council)|fundamentalists?|oath|bring.*north|tribes?|\barmy\b/,
+    )
+  )
     return {
-      source: 'journey.ts',
-      symbol: 'const recovered',
+      source: 'campaign/talk.ts',
+      symbol: 'function councilGuide',
       words:
-        'An extractor from the abandoned works will reclaim ' +
-        Math.round(100 * recovered) +
-        '% per fallen sentinel. Stand close and press E. Each can be used only once.',
+        'Ride a worm south through the storm to reach the council. During occupation, talk to Sura beside the cistern to win her pledge. Then close with Esc and press E at that same cistern to take the army straight to the eastern gate of Arrakeen. Only the trip south needs a worm.',
+    }
+  if (
+    asks(
+      /inventory|holster|drop.*(?:item|gear|weapon)|switch.*(?:item|gear|weapon)|change.*(?:item|gear|weapon)/,
+    )
+  )
+    return {
+      source: 'loadout.ts',
+      symbol: 'function loadout',
+      words:
+        'Press I to see your inventory. Q cycles to the next item. G drops what you hold, and anyone nearby can pick it up with E. Worn gear works automatically.',
+    }
+  if (asks(/siphon|extract|draw water|fallen|deathstill|hunt.*(?:animal|mouse|fox|hawk)/))
+    return {
+      source: 'campaign/fieldLife.ts',
+      symbol: 'const yields',
+      words:
+        'Find a deathstill siphon at the abandoned works. Stand beside a body and press E, or cycle to the siphon with Q and click. A person gives up to ' +
+        Number((100 * yields.human).toFixed(1)) +
+        '%, a fox ' +
+        yields.fox * 100 +
+        '%, a hawk ' +
+        yields.hawk * 100 +
+        '% and a mouse ' +
+        yields.mouse * 100 +
+        '%. Only one traveller can draw from each body.',
     }
   if (asks(/hook|balance|mount a worm|ride a worm|riding|worm.*back/) && !asks(/aircraft|thopter|fly/))
     return {
       source: 'riding.ts',
-      symbol: 'function flank',
+      symbol: asks(/cross|storm|lean|fall|balanc|slip|grip/) ? 'function lean' : 'function flank',
       words:
-        'Hadir at Sietch Tabr gives you the hooks when you train. Draw them from Tab. As the jaws pass, jump and press E beside the flank. Lean with A and D to steer, stay balanced and release with E.',
+        'Hadir at Sietch Tabr gives you the hooks when you train. Cycle to them with Q. As the jaws pass, jump and press E beside the flank. Even with both hooks attached, the southern storm increases the pull. Correct with A and D, hold S to brace and release with E.',
     }
   if (
     asks(/thump|(?:summon|lure|bait|draw|call|make).*(?:to me|giant|creature)/) ||
@@ -33,7 +61,7 @@ export function recall(line: string) {
       source: 'worm.ts',
       symbol: 'function thumperCourse',
       words:
-        'Press T on deep sand. Face where you want the worm to go. For a crawler, get within 450 m while it is cutting, scroll to at least 60 m and aim ahead of its tracks. Press Enter to plant, then run sideways. The worm comes from behind you. Its size and heading can vary.',
+        'On deep sand, cycle to the thumper with Q and click to tune it. Face where you want the worm to go. For a crawler, get within 450 m while it is cutting, scroll to at least 60 m and aim ahead of its tracks. Press Enter to plant, then run sideways. The worm comes from behind you. Its size and heading can vary.',
     }
   if (
     asks(
@@ -53,7 +81,7 @@ export function recall(line: string) {
       words:
         'Board the aircraft by the old tower with E. Space lifts you. Shift boosts you to ' +
         Math.round(3.6 * boost) +
-        ' km/h. Use 3 or 6 and click to fire. Stop on level ground with C, then press E to exit.',
+        ' km/h. Use Q to change weapons and click to fire. Stop on level ground with C, then press E to exit.',
     }
   if (asks(/shield|block.*(?:shot|blade)|close combat/))
     return {
@@ -88,6 +116,16 @@ export function recall(line: string) {
         ' may hunt at once. Lower the shield and hold X with sandwalk training.',
     }
   }
+  if (
+    asks(/fountain|refill|drink(?:ing|able)? water|safe water|cistern/) ||
+    (asks(/sietch|tabr|rih/) && asks(/water|thirst/) && !asks(/water of life|ritual/))
+  )
+    return {
+      source: 'interaction.ts',
+      symbol: 'Refill drinking water',
+      words:
+        'In a sietch press E beside the blue lamp on the left as you enter the hall. The fountain refills your water completely and can be used again while intact. The far basin holds the Water of Life for the ritual.',
+    }
   if (asks(/water of life|poison|adept|voice|basin|bowl/))
     return {
       source: 'journey.ts',
@@ -108,9 +146,9 @@ export function recall(line: string) {
         minutes(6.6) +
         ' running or ' +
         minutes(3.05, true) +
-        ' walking in a stillsuit. An orange flag restores ' +
+        ' walking in a stillsuit. Press Tab to locate water. Each flask at an orange flag restores up to ' +
         Math.round(reserve * 100) +
-        '%. Take shade.',
+        '%. Refill for free at the blue lamp on your left as you enter a sietch. The far basin holds the Water of Life.',
     }
   }
   if (asks(/gun|cut|guard|knife|fight|laser|pistol|rocket|range|weapon/))
@@ -150,6 +188,7 @@ export function recall(line: string) {
   return {
     source: 'landmarks.ts',
     symbol: 'function camp',
+    generic: true,
     words:
       'Ask about water, worms, weapons or the sun. For a first expedition look for the downed courier by the broken tower. Its handbook teaches sandwalking.',
   }

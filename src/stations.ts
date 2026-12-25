@@ -7,6 +7,7 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Terrain } from './terrain.ts'
+import { supply, waterStores, type Stock } from './provisions.ts'
 import { district, type Equipment, type Instrument, type Site } from './sites.ts'
 
 const pennants = {
@@ -25,6 +26,7 @@ function post(
   spent: boolean,
   item?: Instrument,
   planted?: 'stake' | 'hammer',
+  flasks = 0,
 ) {
   const positions: number[] = [],
     colors: number[] = [],
@@ -216,6 +218,35 @@ function post(
     box(side * 0.433, 0.328, -0.19, 0.038, 0.076, 0.21, bronze)
     box(side * 0.43, 0.071, -0.19, 0.031, 0.48, 0.05, iron)
   }
+  // Recessed canteens on the front tray. Only three fit in the rack,
+  // so large parties draw the spares from inside the case first.
+  if (!item) {
+    box(0, 0.564, -0.28, 0.8, 0.032, 0.284, bronze)
+    for (const x of [-0.256, 0, 0.256]) {
+      box(x, 0.582, -0.28, 0.22, 0.019, 0.23, dark)
+      if (x > (flasks - 2) * 0.256) continue
+      const ring = (height: number, y: number, bottom: number, top: number, tint: number[], kind = 0) =>
+        part(
+          CreateCylinderVertexData({
+            height,
+            diameterBottom: bottom,
+            diameterTop: top,
+            tessellation: 12,
+          }),
+          x,
+          y,
+          -0.28,
+          tint,
+          kind,
+        )
+      ring(0.229, 0.708, 0.185, 0.185, [0.088, 0.288, 0.33])
+      ring(0.039, 0.841, 0.185, 0.099, canvas)
+      ring(0.044, 0.88, 0.108, 0.108, bronze)
+      ring(0.027, 0.802, 0.191, 0.191, [0.26, 0.95, 1], 1)
+      ring(0.026, 0.61, 0.193, 0.193, iron)
+      box(x, 0.712, -0.372, 0.026, 0.102, 0.008, canvas)
+    }
+  }
   // Split streamer with a pale transverse stripe.
   if (!spent)
     for (let i = 0; i < 32; i++) {
@@ -283,15 +314,16 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
     for (let i = strikes.size; i < devices.length; i++) devices[i].stake.setEnabled(false)
     return strikes
   }
-  const models = new Map<Instrument | undefined, Mesh>()
+  const models = new Map<Instrument | number, Mesh>()
   const empty = post(scene, material, true)
   empty.setEnabled(false)
-  function template(item?: Instrument) {
-    let model = models.get(item)
+  function template(item: Instrument | undefined, count: number) {
+    const key = item ?? Math.min(count, 3)
+    let model = models.get(key)
     if (!model) {
-      model = post(scene, material, false, item)
+      model = post(scene, material, false, item, undefined, count)
       model.setEnabled(false)
-      models.set(item, model)
+      models.set(key, model)
     }
     return model
   }
@@ -304,8 +336,8 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
     z: number,
     found: string[],
     gear: Equipment,
+    stock: Stock & { spent: Set<string> },
     scoped = false,
-    unavailable?: Set<string>,
   ) {
     const a = Math.round(x / 440),
       b = Math.round(z / 440)
@@ -317,33 +349,36 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
       terrain.cx,
       terrain.cz,
       reach,
-      unavailable ? [...unavailable].join(';') : null,
+      stock.provisions,
+      ...stock.spent,
     ].join('/')
     if (signature === last) return
     last = signature
     flags = []
     const keep = new Set<string>()
+    const show = (site: Site) => {
+      const { id, item } = site
+      const count = item && gear[item] ? 0 : supply(stock, id, !item).count
+      if (count) flags.push(site)
+      keep.add(id)
+      const old = active.get(id)
+      if (old && old.metadata.count === count) return
+      old?.dispose()
+      const mesh = (count ? template(item, count) : empty).clone(id)
+      mesh.metadata = { count, site }
+      mesh.setEnabled(true)
+      mesh.position.set(site.x, terrain.sample(site.x, site.z), site.z)
+      active.set(id, mesh)
+    }
     for (let i = a - reach; i <= a + reach; i++)
-      for (let j = b - reach; j <= b + reach; j++) {
-        for (const site of !i && !j ? ridge : district(terrain.seed, i, j)) {
-          const { id, item } = site
-          const spent = unavailable
-            ? unavailable.has(id) || !!(item && gear[item])
-            : item
-              ? gear[item]
-              : found.includes(id)
-          if (!spent) flags.push(site)
-          keep.add(id)
-          const old = active.get(id)
-          if (old && old.metadata.spent === spent) continue
-          old?.dispose()
-          const mesh = (spent ? empty : template(item)).clone(id)
-          mesh.metadata = { spent, site }
-          mesh.setEnabled(true)
-          mesh.position.set(site.x, terrain.sample(site.x, site.z), site.z)
-          active.set(id, mesh)
-        }
-      }
+      for (let j = b - reach; j <= b + reach; j++)
+        for (const site of !i && !j ? ridge : district(terrain.seed, i, j)) show(site)
+    for (const site of waterStores(terrain.sites))
+      if (
+        Math.abs(site.x - a * 440) < reach * 440 + 220 &&
+        Math.abs(site.z - b * 440) < reach * 440 + 220
+      )
+        show(site)
     for (const [id, mesh] of active)
       if (!keep.has(id)) {
         mesh.dispose()
@@ -359,15 +394,20 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
     }
   }
   function nearby(player: { x: number; y: number; z: number }) {
+    let nearest: Site | undefined,
+      best = 2.6
     for (const mesh of active.values()) {
-      if (!mesh.isEnabled()) continue
+      if (!mesh.isEnabled() || !mesh.metadata.count) continue
       const pos = mesh.position
       const dx = player.x - pos.x,
         dz = player.z - pos.z
-      const distance = Math.hypot(dx, dz)
-      if (!mesh.metadata.spent && Math.hypot(distance, player.y - pos.y) < 2.6)
-        return mesh.metadata.site as Site
+      const distance = Math.hypot(dx, dz, player.y - pos.y)
+      if (distance < best) {
+        best = distance
+        nearest = mesh.metadata.site
+      }
     }
+    return nearest
   }
   function closest(x: number, z: number) {
     let nearest: Mesh | undefined

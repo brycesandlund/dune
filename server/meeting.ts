@@ -1,5 +1,5 @@
 import { relocate } from './campaign.ts'
-import { council } from '../src/campaign/atlas.ts'
+import { sura } from '../src/campaign/atlas.ts'
 import { prefect } from '../src/campaign/house.ts'
 import { mentors } from '../src/landmarks.ts'
 import { DAY } from '../src/cycle.ts'
@@ -23,7 +23,7 @@ export function meeting(room: Room, t: Traveller, visit: Meeting) {
     elya: [m.adept, 0],
     hadir: [m.rider, 0],
     varro: [m.marshal, -Math.PI / 2],
-    sura: [{ x: council.x, z: council.z + 6 }, 0],
+    sura: [sura, 0],
     ordan: [prefect, -Math.PI / 2],
   }[visit] as [typeof m.rider, number]
   relocate(room, t, { x: point.x - Math.sin(yaw) * 2.34, z: point.z - Math.cos(yaw) * 2.34 }, yaw)

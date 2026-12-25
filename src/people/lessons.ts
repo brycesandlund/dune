@@ -38,6 +38,7 @@ export interface Lesson {
   teach?: Skill
   seal?: 'oath' | 'trial'
   fallback?: boolean
+  sources?: string[]
   conversational?: boolean
   order?: Order
 }
@@ -149,14 +150,18 @@ export function answer(role: Partner, raw: string, j: Journey, prior = ''): Less
     )
   if (
     ask(/water|thirst|heat|dry|\bsuit\b|stillsuit|\bhot\b|drink/) &&
-    !ask(/water of life|suck|draw|reclaim|extract|fallen|dead|body/)
+    !ask(/water of life|suck|draw|reclaim|extract|fallen|dead|body|siphon|deathstill/)
   )
     return say(
-      'Rest in the shade. Orange flags mark water. Look to your left as you enter either sietch. The turquoise drop marks the stillsuit stand.',
+      'Rest in the shade. Look for flasks beneath the orange flags. Check your field notes for a bearing. In a sietch, turn left at the blue lamp to refill. The turquoise drop marks the stillsuit stand.',
     )
-  if (ask(/suck|reclaim|extract|draw water|fallen|dead (?:foe|guard|enemy)|(?:moisture|water).*body/))
+  if (
+    ask(
+      /siphon|deathstill|suck|reclaim|extract|draw water|fallen|dead (?:foe|guard|enemy|animal|fox|mouse|hawk|person)|(?:moisture|water).*body/,
+    )
+  )
     return say(
-      'The crew left a water extractor near the broken tower. Stand by a fallen sentinel and use E. You can only draw once.',
+      'The crew left a deathstill siphon near the broken tower. Stand beside a fallen person or animal and press E. Each body gives water just once.',
     )
   if (ask(/thumper/) || (ask(/worm/) && ask(/harvester|crawler/)))
     return say(

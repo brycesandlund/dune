@@ -16,7 +16,7 @@ import {
   siegeEnds,
   type War,
 } from './state.ts'
-import { belt, crossing, passage, council, latitude, inSouth, rangeTo, trail } from './atlas.ts'
+import { belt, crossing, passage, council, sura, latitude, inSouth, rangeTo, trail } from './atlas.ts'
 import { burrows, city } from '../landmarks.ts'
 import type { Channel } from '../online/channel.ts'
 import { bearingLabel } from '../fieldTools.ts'
@@ -27,27 +27,28 @@ import './hud.css'
 
 const openings: Record<string, string> = {
   riding: 'W   Breach     ·     S   Dive     ·     A / D   Steer     ·     E   Release',
-  crossing: 'Keep riding through the storm     ·     A / D   Steer',
-  burner: 'V   Fly     ·     Space / C   Rise / sink     ·     B   Arm burner   (bright flash in 12 s)',
-  pass: 'E   Take supplies     ·     T   Set thumper     ·     Scroll to 60 m     ·     Enter   Plant',
+  crossing: 'A / D   Balance against the wind     ·     Hold S to brace',
+  burner:
+    'V   Fly     ·     Space / C   Rise / sink     ·     Click to arm burner   (bright flash in 12 s)',
+  pass: 'E   Take supplies     ·     Q   Thumper     ·     Click to tune     ·     Enter   Plant',
   south: 'V   Land     ·     Approach the central cistern to meet the council',
-  ordan: 'E   Talk to Prefect Ordan     ·     Keep your hands empty and your shield off',
+  ordan: 'E   Talk to Prefect Ordan     ·     Keep weapons away and your shield off',
   sura: 'E   Talk to Sura     ·     Win the council’s support',
   nima: 'E   Speak to Nima about crossing the sand',
   hadir: 'E   Ask Hadir about riding a maker',
   elya: 'E   Speak to Sister Elya about the Voice',
   varro: 'E   Speak to Captain Varro about his blade or the family secret',
-  oath: 'The council will bring everyone here back to Arrakeen',
+  oath: 'E   Speak with Sura     ·     Ask her to bring the tribes north',
   retake: 'Advance with your troops     ·     E   Give the order at each standard',
-  wildlife: 'Q   Field scope     ·     Scroll to magnify     ·     Move slowly',
+  wildlife: 'Click for field scope     ·     Scroll to magnify     ·     Move slowly',
   siege: 'Hold left mouse to cut through the hull     ·     V   Fly     ·     Space / C   Rise / sink',
-  raid: 'V   Fly     ·     Space / C   Rise / sink     ·     Q   Field scope',
-  invasion: 'WASD   Fly     ·     Space / C   Rise / sink     ·     6   Rocket tube',
-  defence: 'WASD   Fly     ·     Space / C   Rise / sink     ·     6   Rocket tube',
+  raid: 'V   Fly     ·     Space / C   Rise / sink     ·     Click for field scope',
+  invasion: 'WASD   Fly     ·     Space / C   Rise / sink     ·     Click to fire rockets',
+  defence: 'WASD   Fly     ·     Space / C   Rise / sink     ·     Click to fire rockets',
   duel: 'Left mouse   Slice     ·     Right mouse   Thrust     ·     H   Shield',
-  valley: 'WASD   Fly     ·     Space / C   Rise / sink     ·     Q   Field scope',
-  skyline: 'WASD   Fly     ·     Space / C   Rise / sink     ·     Q   Field scope',
-  patrol: 'Watch the landing     ·     3   Scoped lasgun     ·     6   Rocket tube',
+  valley: 'WASD   Fly     ·     Space / C   Rise / sink     ·     Click for field scope',
+  skyline: 'WASD   Fly     ·     Space / C   Rise / sink     ·     Click for field scope',
+  patrol: 'Watch the landing     ·     Right click to aim     ·     Q   Next weapon',
 }
 export function campaignHint(visit: string | null) {
   return visit ? openings[visit] : undefined
@@ -154,20 +155,20 @@ export function campaignHud(audio: Soundscape) {
       heading = 'Prefect Ordan'
       info = j.marks.includes(writ)
         ? 'The Trial awaits   ·   E to enter'
-        : 'Holster with 0 and lower your shield   ·   E to speak'
+        : 'Keep weapons away and shield off   ·   E to speak'
       direction = angle(p, prefect)
     } else if (!heading && inSouth(p)) {
       heading = 'Southern hemisphere'
-      info =
-        (w.rallyAt || councilLost(w)
-          ? 'Return north'
-          : occupied(w, time) && needsOath(w, j)
-            ? 'Find Sura by the cistern'
-            : 'Council of the tribes') +
-        '   ·   ' +
-        Math.round(rangeTo(council, p)) +
-        ' m'
-      direction = angle(p, council)
+      const returning = w.rallyAt || councilLost(w)
+      const petition = !returning && occupied(w, time) && needsOath(w, j)
+      const destination = petition ? sura : council
+      const label = returning
+        ? 'Return north'
+        : petition
+          ? 'Find Sura by the cistern'
+          : 'Council of the tribes'
+      info = label + '   ·   ' + Math.round(rangeTo(destination, p)) + ' m'
+      direction = angle(p, destination)
     } else if (!heading && !riding && latitude(p.x, p.z) > belt + 60) {
       heading = 'Storm belt'
       info = 'Only a worm can carry you through'
@@ -192,6 +193,10 @@ export function campaignHud(audio: Soundscape) {
             : a < 162
               ? 'Sardaukar in the streets'
               : 'The last Atreides line'
+    } else if (!heading && !p.mounted && j.tool === 'thumper' && rangeTo(trail, p) < 80) {
+      heading = 'South pass'
+      info = 'Face the arrow   ·   Tune to 60 m   ·   Enter to plant'
+      direction = angle(p, crossing)
     } else if (!heading && !p.mounted && hooksDrawn(j) && rangeTo(trail, p) < 380) {
       const advice = castGuide(c.latest.worms, p)
       if (advice) {
@@ -200,7 +205,7 @@ export function campaignHud(audio: Soundscape) {
         direction = advice.direction
       } else if (rangeTo(trail, p) < 80) {
         heading = 'South pass'
-        info = 'Face the arrow   ·   T to tune to 60 m   ·   Enter to plant'
+        info = 'Face the arrow   ·   Q for thumper   ·   Click to tune'
         direction = angle(p, crossing)
       }
     }

@@ -16,6 +16,7 @@ import type { Worm } from '../worm.ts'
 import type { Riding } from '../riding.ts'
 import type { Exploration } from '../exploration.ts'
 import type { Survival } from '../cycle.ts'
+import { cycle } from '../loadout.ts'
 import { has } from '../journey.ts'
 import { clamp, mix } from '../geography.ts'
 import { equipment, type Equipment } from '../sites.ts'
@@ -63,12 +64,16 @@ export function replica(
       revision = channel.revision
       const { inventory, ledger } = channel
       j.war = ledger.war
+      j.hookPair = inventory.hookPair
+      world.lockers.drops = ledger.drops ?? []
       j.marks = [...inventory.marks, ...ledger.marks]
       j.damage = { ...ledger.damage }
       j.releasedAt = ledger.releasedAt
       found.splice(0, found.length, ...inventory.found)
       Object.assign(gear, equipment(found))
       life.stillsuit = has(j, 'stillsuit')
+      world.fieldLife.state = ledger.fieldLife
+      world.lockers.provisions = ledger.provisions
       world.lockers.spent = new Set(ledger.spent)
       works.syncDamage(life.time)
     }
@@ -83,7 +88,12 @@ export function replica(
     life.water = s.water
     life.sunlight = s.sunlight
     j.equipped = s.equipped
+    j.tool = s.tool
     j.hooks = s.hooks
+    // Keep the grip predicted until the host has processed the switch.
+    for (const input of pending)
+      if (input.seq > s.ack)
+        for (const action of input.actions ?? []) if (action.kind === 'cycle') cycle(j, gear)
     j.shield = s.shield
     battle.injury = s.injury
     battle.cooldown = s.cooldown

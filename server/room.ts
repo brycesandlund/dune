@@ -1,14 +1,19 @@
 import { duelStep } from '../src/trial/duel.ts'
 import { disarmed, enlisted, iron, opposes } from '../src/campaign/house.ts'
 import { provoke, type Dialogue } from './parley.ts'
+import { hallWaterKey } from '../src/provisions.ts'
+import { FieldLife, type FieldState } from '../src/campaign/fieldLife.ts'
 import { Campaign, clearCave } from './campaign.ts'
 import { newWar, hostile, type War } from '../src/campaign/state.ts'
 import { deployed, friendly, relieved } from '../src/campaign/people.ts'
 import { START, heavens } from '../src/cycle.ts'
-import { shelter, chamber } from '../src/landmarks.ts'
-import { station } from '../src/sites.ts'
+import { shelter, chamber, burrows } from '../src/landmarks.ts'
+import { district, station } from '../src/sites.ts'
 import { struck, scarRadius, sweepSeconds } from '../src/strikes.ts'
-import { clamp, cellSeed, rand } from '../src/geography.ts'
+import { clamp, cellSeed, rand, basinsIn, noiseSeed } from '../src/geography.ts'
+import type { Drop } from '../src/drops.ts'
+import { ensureActive } from '../src/loadout.ts'
+import { equipment } from '../src/sites.ts'
 import { has, award, newJourney, fallen, released, type Journey } from '../src/journey.ts'
 import { Worm, type Charge, type WormState } from '../src/worm.ts'
 import type { Scour } from '../src/scour.ts'
@@ -35,11 +40,15 @@ function patrolState(person: Person) {
 }
 export interface SavedWorld {
   war?: War
+  fieldLife?: FieldState
   time: number
   calendar: number
   history: Journey
   worm: WormState
   scour: ReturnType<Scour['save']>
+  provisions?: number
+  drops?: Drop[]
+  dropSerial?: number
   spent: [string, number][]
   hullHealth: [string, number][]
   actors: [string, ReturnType<typeof patrolState>][]
@@ -59,12 +68,17 @@ export class Room {
   readonly party = new Map<string, Traveller>()
   readonly history: Journey
   readonly field: Desert
+  readonly fieldLife: FieldLife
   readonly worm: Worm
   readonly people = new Map<string, Person>()
   readonly commanders = new WeakMap<Person, Traveller>()
   private targets = new WeakMap<Person, Traveller>()
   private lastPatrols?: War['patrols']
   private dormant = new Map<string, ReturnType<typeof patrolState>>()
+  // A party can split up and reconnect without despawning or minting supplies.
+  provisions = 1
+  readonly drops: Drop[] = []
+  dropSerial = 0
   readonly spent = new Map<string, number>()
   readonly hullHealth = new Map<string, number>()
   private wormIds = new WeakMap<Charge, number>()
@@ -83,15 +97,22 @@ export class Room {
     this.war = saved?.war ?? newWar(seed, this.time)
     this.calendar = saved?.calendar ?? Math.abs(cellSeed(seed, 198, 44)) % 353
     this.history = saved?.history ?? newJourney()
+    // Water posts added after a sietch fell should also be gone in old saves.
+    for (const i of this.war.lost) (this.history.damage ??= {})[hallWaterKey(burrows[i])] = 100
     this.worm = new Worm(seed, saved?.worm)
     this.field = new Desert(seed, this.history)
     this.field.war = this.war
+    this.fieldLife = new FieldLife(seed, this.field)
+    if (saved?.fieldLife) this.fieldLife.state = saved.fieldLife
     this.random = rand(crypto.getRandomValues(new Uint32Array(1))[0])
     if (saved) {
       // An unexpected shutdown must not leave permanent phantom riders.
       for (const w of this.worm.state.charges) delete w.hooks
       this.field.ground.scour.restore(this.worm.state.charges, saved.scour, this.time)
+      this.provisions = saved.provisions ?? 1
       this.spent = new Map(saved.spent)
+      this.drops = saved.drops ?? []
+      this.dropSerial = saved.dropSerial ?? 0
       this.hullHealth = new Map(saved.hullHealth)
       this.dormant = new Map(saved.actors.filter(([id]) => deployed(this.war, id)))
       if (this.field.plane.ship.piloted) this.park()
@@ -107,6 +128,10 @@ export class Room {
     const observers = Array.from(this.party.values(), (t) => t.p)
     this.field.update(this.time, observers, this.worm, dt)
     this.campaign.prepare(this, now)
+    const eyes = Array.from(this.party.values())
+      .filter((t) => !t.trial && !t.down)
+      .map(({ p }) => ({ x: p.x, y: p.y + p.eye, z: p.z }))
+    this.fieldLife.update(this.time, eyes, this.war, true, this.campaign.wrecks)
     for (const [id, post] of this.field.posts) {
       if (
         this.people.has(id) ||
@@ -165,11 +190,46 @@ export class Room {
     // Death, salvaged water and destroyed settlements are permanent facts.
     while (this.dormant.size > 512) this.dormant.delete(this.dormant.keys().next().value!)
   }
+  private rendezvous?: { x: number; z: number }
+  // Keep new arrivals in a common desert district with a water flag,
+  // away from harvesting, wrecks, sietches and the old equipment ridge.
+  // Use a separate seeded roll so reconnects and join order don't matter.
+  private desertStart() {
+    const { seed } = this
+    const { ground } = this.field
+    const sites = basinsIn(seed, 0, 0, 2750, noiseSeed(seed))
+    const roll = rand(cellSeed(seed, 321, 587))
+    let best = -Infinity
+    let flag = station(seed, 2, 0)
+    for (let i = 0; i <= 3; i++)
+      for (let j = -3; j <= 3; j++) {
+        if (i * i + j * j < 4 || i * i + j * j > 13) continue
+        const [post, cache] = district(seed, i, j)
+        const range = (q: { x: number; z: number }) => Math.hypot(post.x - q.x, post.z - q.z)
+        const mine = Math.min(...sites.filter((s) => s.rich).map(range))
+        const gap = Math.min(...sites.map(range), ...burrows.map(range))
+        const terrain = ground.conditions(post.x, post.z)
+        const score =
+          100 * roll() -
+          (terrain.rock ? 3000 : 0) -
+          64 * terrain.worm -
+          85 * terrain.drum -
+          Math.max(0, 1050 - mine) * 2 -
+          Math.max(0, 600 - gap) * 2 -
+          Math.max(0, 250 - range(cache)) -
+          0.12 * Math.max(0, mine - 1400)
+        if (score > best) {
+          best = score
+          flag = post
+        }
+      }
+    return flag
+  }
   // Everyone gets the same landmark. After a strike or a destroyed post,
   // use the nearest surviving survey flag for subsequent arrivals.
   private startingFlag() {
     const target = released(this.history)
-    const origin = station(this.seed, 0, 0)
+    const origin = (this.rendezvous ??= this.desertStart())
     const intact = (p: typeof origin) =>
       this.field.intact('p' + p.x + ',' + p.z, p) && !struck(target, p.x, p.z, scarRadius + 105)
     if (intact(origin)) return origin
@@ -188,6 +248,11 @@ export class Room {
     const { ground } = this.field
     const post = this.startingFlag()
     const flagY = ground.sample(post.x, post.z) + 2.35
+    // Players face the flag. Prefer a stretch of open dunes behind it,
+    // leaving the mine and carryall to be discovered on a later bearing.
+    const vistas = basinsIn(this.seed, post.x, post.z, 1800, noiseSeed(this.seed)).filter(
+      (b) => Math.hypot(b.x - post.x, b.z - post.z) < (b.rich ? 1800 : 1100),
+    )
     let score = -Infinity
     for (let i = 0; i < 64; i++) {
       const angle = this.random() * Math.PI * 2
@@ -202,7 +267,8 @@ export class Room {
       const grade = Math.hypot(ground.sample(x + 1, z) - y, ground.sample(x, z + 1) - y)
       // Rank every candidate, even when a giant worm covers the whole
       // ridge. Falling back to the default pose would stack new players.
-      const unsafe = grade > 0.79 || ground.conditions(x, z).rock
+      const bed = ground.conditions(x, z)
+      const unsafe = grade > 0.79 || bed.rock
       const threatened = this.field.waves.some((w) => Math.hypot(w.x - x, w.z - z) < 2 * w.r)
       let visible = true
       for (let i = 1; i < 18; i++) {
@@ -215,13 +281,23 @@ export class Room {
           break
         }
       }
+      let distraction = 0
+      for (const site of vistas) {
+        const dx = site.x - x,
+          dz = site.z - z
+        const facing =
+          ((post.x - x) * dx + (post.z - z) * dz) / (radius * Math.max(1, Math.hypot(dx, dz)))
+        distraction = Math.max(distraction, clamp((facing - 0.36) * 3) * (site.rich ? 10 : 5))
+      }
       const rank =
         gap -
+        distraction -
         Math.max(0, 20 - gap) * 4 -
         (unsafe ? 200 : 0) -
         (threatened ? 100 : 0) +
         Number(visible) * 14 -
-        grade * 3 +
+        grade * 3 -
+        bed.drum * 9 +
         this.random() * 6
       if (rank > score) {
         score = rank
@@ -246,6 +322,7 @@ export class Room {
     if (this.party.size >= CAPACITY) return
     for (const q of this.party.values()) used.add(q.identity.name)
     const t = new Traveller(this.field, this.worm, saved?.identity ?? identity(sex, used), now, saved)
+    ensureActive(t.j, equipment(t.found))
     const { field } = this
     t.life.calendar = this.calendar
     t.life.time = this.time
@@ -254,15 +331,14 @@ export class Room {
         sample: (x, z) => field.floor(x, z),
         trace: (p, v, d) => field.trace(p, v, d),
         hit: field.hit,
-        people: t.foes,
+        people: new Map(),
+        fieldLife: this.fieldLife,
         hulls: field.hulls,
         history: this.history,
         hullHealth: this.hullHealth,
-        targetable: (who) => t.foes.get(who.post.id) === who,
         guarding: (who) => this.targets.get(who) === t,
         harm: (who, amount, close) => {
           if (who.post.id === 'prefect') provoke(this, t)
-          if (this.campaign.hit(this, who, amount)) return true
           for (const q of this.party.values())
             if (who === q.target) {
               if (q.trial) return true
@@ -289,6 +365,7 @@ export class Room {
       }
     } else this.spawn(t)
     this.party.set(owner, t)
+    this.provisions = Math.max(this.provisions, this.party.size)
     this.departures.delete(owner)
     this.refresh(0, now)
     if (saved) clearCave(this, t, now)
@@ -480,7 +557,7 @@ export class Room {
           closest = dist
           visitor = t
         }
-        if (!opposes(t.j, who)) continue
+        if (!t.foes.has(id)) continue
         if (id === 'prefect' && disarmed(t.j) && this.time >= t.provokedUntil) continue
         if (dist < d) {
           d = dist
@@ -563,12 +640,19 @@ export class Room {
     // someone joined or departed between two simulation steps.
     for (const t of this.party.values()) {
       t.syncTarget()
+      // Allegiance drives pursuit, never bullet collision. A companion
+      // standing in front of a hostile guard will intercept the shot.
+      const targets = t.battle.world.people
+      targets.clear()
       t.foes.clear()
       if (t.trial) continue
-      this.campaign.opponents(t)
-      for (const [id, person] of this.people) if (opposes(t.j, person)) t.foes.set(id, person)
+      for (const [id, person] of this.people) {
+        targets.set(id, person)
+        if (opposes(t.j, person)) t.foes.set(id, person)
+      }
       for (const q of this.party.values())
         if (q !== t && !q.trial && !q.down) t.foes.set(q.identity.id, q.target)
+      for (const [id, person] of t.foes) targets.set(id, person)
     }
     for (const t of this.party.values()) this.move(t, dt, now)
     const before = advanceWorms(this, dt, now)
@@ -607,9 +691,13 @@ export class Room {
       calendar: this.calendar,
       history: this.history,
       war: this.war,
+      fieldLife: this.fieldLife.state,
       worm: this.worm.state,
       scour: this.field.ground.scour.save(this.worm.state.charges),
+      provisions: this.provisions,
       spent: [...this.spent],
+      drops: this.drops,
+      dropSerial: this.dropSerial,
       hullHealth: [...this.hullHealth],
       actors: [
         ...this.dormant,

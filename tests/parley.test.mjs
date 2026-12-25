@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate as tick } from 'node:timers/promises'
+import { inspectSource } from '../server/ancestry.mjs'
 import { dialogue } from '../server/voices.mjs'
 import { Room } from '../server/room.ts'
 import { meeting } from '../server/meeting.ts'
@@ -307,4 +308,102 @@ test('Sura keeps the council gate with hosted dialogue switched off', () => {
   assert.ok(t.j.marks.includes(oath))
   signal(r, t)
   assert.equal(r.war.rallyAt, r.time)
+})
+
+test('ancestral memory is unlocked per life, stays private, and never grants skills or a seal', async () => {
+  const room = new Room(7109)
+  const me = room.join('me', 'man', 0),
+    peer = room.join('peer', 'woman', 0)
+  let calls = 0
+  room.voices = async (p) => {
+    calls++
+    assert.equal(p.speaker, 'memory')
+    assert.deepEqual(p.choices, ['answer'])
+    return { ...choice('answer', 'A private answer.', 'Short memory.'), sources: ['src/cycle.ts'] }
+  }
+  tell(room, me, 'memory', 'Do I have the gift?')
+  await tick()
+  assert.equal(calls, 0)
+  award(me.j, 'memory')
+  tell(room, me, 'memory', 'How do I cross the sand?')
+  await tick()
+  assert.equal(calls, 1)
+  assert.deepEqual(me.notes.at(-1).response.sources, ['src/cycle.ts'])
+  assert.equal(me.save().threads.memory.memory, 'Short memory.')
+  assert.ok(!JSON.stringify(new Snapshot().frame(room, peer)).includes('A private answer'))
+  assert.deepEqual(peer.threads, {})
+  const saved = structuredClone(me.save())
+  const world = new Room(room.seed, structuredClone(room.save()))
+  const again = world.join('me', 'man', 0, saved)
+  const history = []
+  world.voices = async (p) => {
+    history.push(structuredClone(p))
+    return choice('give_oath')
+  }
+  tell(world, again, 'memory', 'Give me the pledge.')
+  await tick()
+  assert.equal(history[0].memory, 'Short memory.')
+  assert.equal(history[0].turns[0][1], 'A private answer.')
+  assert.equal(again.j.marks.includes(oath), false)
+  assert.equal(again.notes.at(-1).response.fallback, true)
+  world.voices = async () => choice('answer', 'Cancelled')
+  tell(world, again, 'memory', 'Stop.', 12)
+  act(world, again, { kind: 'silence', turn: 12 })
+  await tick()
+  assert.equal(again.threads.memory.turns.length, 2)
+})
+
+test('the hosted reader follows references, bounds its work and never accepts a filesystem path', async () => {
+  for (const file of [
+    '../../.zshrc',
+    'server/voices.mjs',
+    'server/store.mjs',
+    'constructor',
+    'src/../server/room.ts',
+    null,
+  ]) {
+    assert.ok((await inspectSource({ file, query: 'read' })).error)
+  }
+  for (const claude of [false, true]) {
+    const requests = []
+    const run = dialogue({
+      env: claude ? { ANTHROPIC_API_KEY: 'dummy-key' } : { OPENAI_API_KEY: 'dummy-key' },
+      request: async (_, options) => {
+        const request = JSON.parse(options.body)
+        requests.push(request)
+        const query =
+          requests.length === 1
+            ? { file: 'src/sites.ts', query: 'const reserve' }
+            : { file: 'src/riding.ts', query: '#2' }
+        const content = JSON.stringify(
+          requests.length === 3
+            ? { ...choice('answer', 'Follow the flag.'), lookups: [] }
+            : { ...choice('inspect', '', ''), lookups: [query, { file: '../../.zshrc', query: 'foo' }] },
+        )
+        return {
+          ok: true,
+          json: async () =>
+            claude
+              ? { stop_reason: 'end_turn', content: [{ type: 'text', text: content }] }
+              : { choices: [{ finish_reason: 'stop', message: { content } }] },
+        }
+      },
+    })
+    const answer = await run(
+      { ...modelPrompt, speaker: 'memory', choices: ['answer'], line: 'What should I know?' },
+      new AbortController().signal,
+      'visitor',
+    )
+    assert.equal(requests.length, 3)
+    assert.deepEqual(answer.sources, ['src/sites.ts', 'src/riding.ts'])
+    assert.equal(answer.words, 'Follow the flag.')
+    const first = requests[1].messages.at(-1).content
+    assert.match(first, /const reserve/)
+    assert.match(first, /Choose a listed file/)
+    const last = requests[2]
+    assert.match(last.messages.at(-1).content, /riderPitch/)
+    const schema = claude ? last.output_config.format.schema : last.response_format.json_schema.schema
+    assert.deepEqual(schema.properties.decision.enum, ['answer'])
+    assert.ok(!JSON.stringify(requests).includes('dummy-key'))
+  }
 })

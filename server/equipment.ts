@@ -4,6 +4,8 @@ import { rangeTo } from '../src/campaign/atlas.ts'
 import { blindness, fuse, type Burner, type Sight } from '../src/campaign/state.ts'
 import { clamp, smooth } from '../src/geography.ts'
 import { has } from '../src/journey.ts'
+import { ensureActive } from '../src/loadout.ts'
+import { equipment } from '../src/sites.ts'
 import { cover, distance, reticle, toward, type Battlefield } from '../src/combat.ts'
 import type { Direction } from '../src/cycle.ts'
 import type { Traveller } from './character.ts'
@@ -47,6 +49,7 @@ export function ignite(room: Room, t: Traveller) {
     return t.note('Clear the ground ahead')
   room.war.burners.push({ x, y, z, at: room.time + fuse })
   j.marks.splice(j.marks.indexOf('burner'), 1)
+  ensureActive(j, equipment(t.found))
   t.note('Stone burner armed   ·   Turn away or take cover')
   room.dirty = true
 }

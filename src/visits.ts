@@ -4,6 +4,8 @@ const places = [
   [
     'Campaign',
     [
+      ['war-arrival', 'A new traveller'],
+      ['war-fountain', 'Sietch drinking water'],
       ['war-skyline', 'The skyline'],
       ['war-valley', 'Arrakeen from the west road'],
       ['war-market', 'Atreides market'],
