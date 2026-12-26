@@ -108,6 +108,19 @@ function rotation(
   }
 }
 
+// The occupation roster also needs the current crew of an unobserved
+// harvester. Evaluate the same saved rotation without building a hull.
+export function deployment(site: Basin, seed: number) {
+  const timeOffset = site.x === -173 ? 0 : Math.abs(cellSeed(seed, site.x, site.z)) % haulCycle
+  const suffix = site.x === -173 ? '' : '/' + Math.round(site.x) + ',' + Math.round(site.z)
+  return {
+    timeOffset,
+    suffix,
+    shift: (j: Journey, time: number, occupied: number, victory: number) =>
+      rotation(j, 'crawler' + suffix, timeOffset, time, occupied, victory),
+  }
+}
+
 // One transform for the moving collision hulls, crew audio and render rig.
 export function machinery(
   site: Basin,
@@ -117,8 +130,7 @@ export function machinery(
   victory = () => j.war?.victory ?? Infinity,
 ) {
   const boxes: Block[] = []
-  const timeOffset = site.x === -173 ? 0 : Math.abs(cellSeed(terrain.seed, site.x, site.z)) % haulCycle
-  const suffix = site.x === -173 ? '' : '/' + Math.round(site.x) + ',' + Math.round(site.z)
+  const { timeOffset, suffix, shift: crew } = deployment(site, terrain.seed)
   const engine = {
     site,
     offset: timeOffset,
@@ -190,7 +202,7 @@ export function machinery(
       marks = j.marks.length
       takeover = occupied()
       peace = victory()
-      shift = rotation(j, 'crawler' + suffix, timeOffset, seconds, takeover, peace)
+      shift = crew(j, seconds, takeover, peace)
       engine.id = truck.id = shift.id
       aircraft.id = shift.id.replace('crawler', 'carrier')
       engine.arrival = shift.arrival

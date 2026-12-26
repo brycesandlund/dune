@@ -1,10 +1,13 @@
 import { inSouth, south } from './campaign/atlas.ts'
 import { cellSeed, clamp, smooth, mix } from './geography.ts'
 
-// One rotation per hour of active play. Hours on the dial are 24 equal
+// One rotation per half hour of active play. Hours on the dial are 24 equal
 // divisions of a local day, independent of the length of an Earth hour.
-export const DAY = 3600
-export const START = 0.65 * DAY
+export const DAY = 1800
+export const START = DAY / 4
+export function openingTime(seed: number) {
+  return START + ((cellSeed(seed, 963, 47) >>> 0) % ((10 * DAY) / 24))
+}
 const tau = Math.PI * 2
 const latitude = ((23 + 26 / 60) * Math.PI) / 180
 const s = Math.sin(latitude),
@@ -26,7 +29,7 @@ function orbit(angle: number, declination = 0): Direction {
 const sunrise = DAY / 4,
   sunset = (3 * DAY) / 4
 
-// The first afternoon belongs to Day 1. The count changes with the
+// The first sunrise belongs to Day 1. The count changes with the
 // sun crossing the horizon, not at midnight or on a client reconnect.
 export const dayAtDawn = (seconds: number) => 1 + Math.floor((seconds - sunrise) / DAY)
 

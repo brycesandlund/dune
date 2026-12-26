@@ -1,4 +1,4 @@
-import { groups } from './campaign/resistance.ts'
+import { groups, enemyPositions } from './campaign/resistance.ts'
 import { occupied, enlisted, speaker, prefect, writ } from './campaign/house.ts'
 import type { Thread } from '../server/parley.ts'
 import { practiceProvider, practiceVoice } from './online/practice.ts'
@@ -13,8 +13,9 @@ import {
   standard,
   councilLost,
 } from './campaign/state.ts'
-import { trail, inSouth } from './campaign/atlas.ts'
-import { supply, type Stock } from './provisions.ts'
+import { needsRefit, flaskCount } from './stores.ts'
+import { council, trail, inSouth } from './campaign/atlas.ts'
+import { rackSupply, supply, type Stock } from './provisions.ts'
 import { rackId, type Action } from './online/protocol.ts'
 import type { Defence } from './defence.ts'
 import {
@@ -36,6 +37,7 @@ import { bearingLabel } from './fieldTools.ts'
 import type { Equipment } from './sites.ts'
 import {
   has,
+  mapped,
   released,
   hitsAircraft,
   releaseReserve,
@@ -45,7 +47,7 @@ import {
   type Journey,
   type Skill,
 } from './journey.ts'
-import { camp, supplies, burrows, city, under, chamber, pad, type Supply } from './landmarks.ts'
+import { crewCamp, supplies, burrows, city, under, chamber, pad, type Supply } from './landmarks.ts'
 import { respond, compel, greeting, type Partner, type Lesson } from './people/lessons.ts'
 import type { Person, Point } from './people/patrol.ts'
 import type { Player } from './player.ts'
@@ -242,13 +244,29 @@ export function field(
       add(row, 'small', Math.round(Math.hypot(a, b)) + ' m  ·  ' + bearingLabel(heading))
     }
     sheet.scrollTop = 0
+    const beacons = account?.ledger.beacons
+    if (beacons?.length) {
+      title('Rescue  ·  E to revive')
+      for (const b of beacons) {
+        if (inSouth(b) !== inSouth(p)) {
+          route(
+            b.name + (inSouth(b) ? '  ·  South Pass' : '  ·  Return north'),
+            inSouth(p) ? council : trail,
+          )
+        } else {
+          route(b.name, b)
+          const hall = chamber(b.x, b.z)
+          if (hall && chamber(p.x, p.z) !== hall) route(hall.name + ' entrance', under(hall, 0, -148))
+        }
+      }
+    }
     // Don't direct a thirsty traveller into a cliff or spoil the hidden vault.
     const inside = chamber(p.x, p.z)
     const water = flags?.()
       .filter((q) => !q.item)
       .flatMap((site) => {
         const hall = chamber(site.x, site.z)
-        if (hall?.vault && hall !== inside && !has(j, 'vault')) return []
+        if (hall && hall !== inside && !mapped(j, hall)) return []
         const gate = hall && hall !== inside ? under(hall, 0, -148) : site
         const distance =
           Math.hypot(p.x - gate.x, p.z - gate.z) + Math.hypot(site.x - gate.x, site.z - gate.z)
@@ -257,7 +275,7 @@ export function field(
       .sort((a, b) => a.distance - b.distance)[0]
     if (water && lockers) {
       const { count } = supply(lockers, water.site.id, true)
-      title('Water')
+      title('Water  ·  ' + flaskCount(j))
       const label = water.gate === water.site ? 'Orange flag' : water.hall?.name + ' entrance'
       route(label + '  ·  ' + count + (count === 1 ? ' flask' : ' flasks'), water.gate)
     }
@@ -277,8 +295,7 @@ export function field(
               ? 'Victory. No one remains to oppose the House.'
               : 'Arrakis has fallen to House Harkonnen.',
           )
-        else if (state === 'free')
-          add(out, 'p', 'The southern army has taken Arrakeen. Your House has lost the north.')
+        else if (state === 'free') add(out, 'p', 'Arrakeen is free. Your House has lost the north.')
         else {
           add(
             out,
@@ -320,19 +337,41 @@ export function field(
               : 'Bring down the siege ship or take the palace to save the sietch.',
           )
         }
-        route(goal.name, goal.point)
+        if (goal.name === burrows[0].name && !mapped(j, burrows[0])) {
+          route('Tabr foothills', under(burrows[0], -113, -235))
+          add(
+            out,
+            'p',
+            'Look for a narrow break in the rock along the southern face. Passages are charted once you enter.',
+          )
+        } else route(goal.name, goal.point)
         const description = {
           peace:
             'The Atreides hold the city and the spice fields. Prepare for the crossing before the next siege.',
           invasion: 'The fleet has broken through. Bring a siege laser or rockets to the eastern gate.',
           occupation: councilLost(w)
-            ? 'There is no army left to call. Protect the surviving Fremen from the siege fleet.'
-            : 'Destroy harvesters and carriers to delay the next siege. Ride a worm through the southern storm to rally the tribes.',
+            ? 'The council has fallen. Defeat every remaining occupier to free the north.'
+            : 'Rally the tribes beyond the storm or eliminate every Harkonnen and Sardaukar. Wreck their harvesters to delay the sieges.',
           liberation:
             'Advance with your troops. Press E at each desert standard to give the next order.',
-          free: 'The tribes hold Arrakeen and the northern spice fields.',
+          free:
+            w.rallyAt === undefined
+              ? 'The occupation is over. No further troops will land.'
+              : 'The tribes hold Arrakeen and the northern spice fields.',
         }
         add(out, 'p', inSouth(p) ? councilGuide(w, t, j) : goal.task + '   ·   ' + description[state])
+        if (state === 'occupation' && w.garrison && !inSouth(p)) {
+          const g = w.garrison
+          title('Occupation   /   Day ' + g.day)
+          add(out, 'p', g.harkonnen + ' Harkonnen   ·   ' + g.sardaukar + ' Sardaukar')
+          add(
+            out,
+            'p',
+            'Each bearing leads to a surviving position. More troops arrive at dawn. Check the harvester decks and watch for incoming transports.',
+          )
+          for (const unit of enemyPositions(w, p, account?.latest.actors))
+            route(unit.name + '   ·   ' + unit.count + ' left', unit)
+        }
         if (occupied(w, t) && !w.prefectLost && !inSouth(p)) {
           route('Prefect Ordan   /   The Trial', prefect)
           add(
@@ -359,6 +398,7 @@ export function field(
           (has(j, 'ride') || lastHooks(w)) &&
           !councilLost(w) &&
           !w.rallyAt &&
+          w.victory === undefined &&
           !p.mounted
         ) {
           if (goal.point !== trail) route('South pass', trail)
@@ -374,31 +414,51 @@ export function field(
       title('Landmarks')
       route('Broken tower', { x: 226, z: -252 })
       route('Ornithopter', j.flight ?? pad, true)
+      const scouts = (j.hangars ?? []).flatMap((bay, i) =>
+        bay.flight && !bay.flight.piloted && (j.damage?.['dock' + (i + 1) + '.0'] ?? 0) < 100
+          ? [bay.flight]
+          : [],
+      )
+      const dist = (point: Point) => Math.hypot(p.x - point.x, p.z - point.z)
+      if (scouts.length) route('Nearest city ornithopter', scouts.sort((a, b) => dist(a) - dist(b))[0])
       route('Spice field', { x: -124, z: 274 })
       if (j.war) {
         const range = (q: Point) => Math.hypot(p.x - q.x, p.z - q.z)
         const stores = terrain.sites
-          .flatMap(camp)
+          .flatMap((b) => crewCamp(b, lockers?.provisions ?? 1))
           .filter(
             (q) =>
-              (!lockers || supply(lockers, rackId(q)).count > 0) &&
+              (!lockers || rackSupply(lockers, rackId(q), q.id, has(j, q.id)).count > 0) &&
               (j.damage?.[rackId(q) + '.0'] ?? 0) < 100 &&
               !struck(released(j), q.x, q.z, scarOf(j)),
           )
-        for (const id of ['extractor', 'burner', 'suspensor'] as const) {
-          if (has(j, id)) continue
+        for (const id of [
+          'extractor',
+          'burner',
+          'suspensor',
+          'maula',
+          'lasgun',
+          'launcher',
+          'cutter',
+        ] as const) {
+          const owns = has(j, id)
+          if (owns ? !needsRefit(j, id) : Object.hasOwn(weapons, id)) continue
           const store = stores.filter((q) => q.id === id).sort((a, b) => range(a) - range(b))[0]
-          if (store) route(supplies[id], store)
+          if (store)
+            route(
+              !owns ? supplies[id] : id === 'suspensor' ? 'Harness fuel' : supplies[id] + ' ammo',
+              store,
+            )
         }
       }
       for (const [i, b] of burrows.entries())
-        if (!b.vault)
+        if (!b.vault && mapped(j, b))
           route(
             b.name + (j.war?.lost.includes(i) ? '   ·   Fallen' : ''),
             i === 0 ? northGate : under(b, 0, -148),
           )
       route('Arrakeen', { x: city.x + 520, z: city.z })
-      if (has(j, 'vault')) route('Family reserve', reserveGate)
+      if (mapped(j, burrows[2])) route('Family reserve', reserveGate)
     }
     title('Equipment')
     const items = (Object.keys(supplies) as Supply[]).filter(
@@ -426,7 +486,7 @@ export function field(
     add(
       out,
       'p',
-      'Travel by night. Orange flags hold water. Refill under the blue lamp on your left as you enter a sietch. Use E to talk or collect supplies.',
+      'Find water at settlements, works and the survey ridge. Press E at an orange flag to pack up to three flasks. You drink automatically at 72% water. Blue lamps in sietches refill your water and flasks. Use R to reload and return to matching cases for more ammo or fuel.',
     )
     if (has(j, 'step'))
       add(out, 'p', 'Hold X to break your rhythm. Jumping and shields still draw worms.')
@@ -442,17 +502,6 @@ export function field(
       }
     }
   }
-  function notice(provider?: string) {
-    $('voiceNotice').hidden = !provider
-    if (provider)
-      $('voiceNotice').textContent =
-        'Sent to ' +
-        provider +
-        (partner === 'memory' ? '  ·  Read-only game source' : '') +
-        (!account || account.visit || account.practice
-          ? '  ·  Unsaved visit'
-          : '  ·  Saved with this traveller')
-  }
   function talk(person?: Person) {
     if (visible()) return
     // Standalone field diagnostics have no Room. Prefer the same
@@ -461,9 +510,7 @@ export function field(
       reader = practiceProvider()
         .then(async (provider) => {
           previewProvider = provider
-          if (provider) {
-            if (visible() && partner === 'memory') notice(provider)
-          } else {
+          if (!provider) {
             const r = await fetch('/api/dialogue', {
               method: 'HEAD',
               cache: 'no-store',
@@ -484,13 +531,6 @@ export function field(
     words.value = ''
     const named = person ? speaker(person.post) : 'memory'
     form.classList.toggle('in-person', !!person)
-    notice(
-      named && account?.dialogue
-        ? (account.provider ?? 'hosted AI')
-        : !person
-          ? previewProvider
-          : undefined,
-    )
     words.placeholder = named
       ? 'Speak freely…'
       : partner === 'guard' && !person?.allied
@@ -555,7 +595,6 @@ export function field(
       }
     }
     const deliver = (response: Lesson) => {
-      if (response.fallback) line('Dialogue service unavailable   ·   Local reply', 'lesson')
       if (response.order) {
         if (!send && person) compel(person, response.order)
         return line(response.words, 'lesson')
@@ -589,7 +628,6 @@ export function field(
         if (!send) award(j, learn)
         if (learn === 'ride') {
           if (!send) draw(j, 'hooks')
-          line('Maker hooks drawn  ·  Q for next item', 'lesson')
         } else line(skills[learn] + ' learned', 'lesson')
         save()
       }
@@ -598,7 +636,7 @@ export function field(
       if (!local || partner !== 'memory') return
       const node = threads.get(key)!.at(-1)!
       waiting = { node, fallback: response.words }
-      node.textContent = '…'
+      node.textContent = '...'
       void fetch('/api/dialogue', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -615,7 +653,7 @@ export function field(
         (!person && (account?.dialogue || previewProvider)) ||
         (person && speaker(person.post) && account?.dialogue && !/^v\s*:/i.test(raw))
       ) {
-        status.textContent = person ? person.label + ' is listening' : 'Searching ancestral memory…'
+        status.textContent = '...'
         status.hidden = false
         form.setAttribute('aria-busy', 'true')
       }

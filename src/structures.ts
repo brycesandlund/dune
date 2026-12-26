@@ -392,7 +392,7 @@ export class District {
           at,
           size,
           duration: unit.duration,
-          airframe: unit.id === 'dock.0',
+          airframe: unit.id.startsWith('dock'),
         })
       }
     }

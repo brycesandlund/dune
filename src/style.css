@@ -22,6 +22,11 @@ body {
   overflow: hidden;
   user-select: none;
 }
+/* Keep keyboard focus on the play surface without Chromium's blue ring.
+   Interactive menu buttons retain their visible keyboard focus. */
+#world:focus {
+  outline: none;
+}
 #world,
 #menu,
 #veil,
@@ -31,6 +36,38 @@ body {
   width: 100%;
   height: 100%;
   touch-action: none;
+}
+#humanNames {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+#humanNames span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0 0.65em 0.05em;
+  white-space: nowrap;
+  font-size: clamp(12px, 0.88vw, 15px);
+  font-weight: 520;
+  letter-spacing: 0.045em;
+  text-shadow:
+    0 1px 3px #130800,
+    0 0 4px #190f09;
+  background: linear-gradient(90deg, transparent, #160f0a57 22% 78%, transparent);
+  will-change: transform;
+}
+#humanNames .companion {
+  color: #b3ecfc;
+}
+#humanNames .companion::before {
+  content: '◆  ';
+  font-size: 0.65em;
+  vertical-align: 0.14em;
+}
+#humanNames .teacher {
+  color: #ffdc9d;
 }
 #menu {
   animation: appear 0.55s ease-out;
@@ -238,7 +275,7 @@ body.testing #diagnostics svg {
   transform: translateX(-50%);
   text-align: center;
   width: max-content;
-  max-width: 92vw;
+  max-width: min(92vw, max(210px, 100vw - clamp(354px, 41vh, 550px)));
   white-space: pre-wrap;
   font-size: 15px;
   letter-spacing: 0.045em;
@@ -1038,6 +1075,105 @@ body:not(.play) :is(.instrument, #paracompass) {
 #horizon[data-event='sunrise'] .direction {
   transform: translateY(11px) scaleY(-1);
 }
+#flasks {
+  width: clamp(44px, 6.5vh, 73px);
+  overflow: visible;
+  stroke: #fff4dfbd;
+  stroke-width: 1.6;
+  fill: #19130f40;
+  filter: drop-shadow(0 1px 2px #0d131bc9);
+}
+#flasks .full {
+  fill: #86cff4;
+  stroke: #e4f7ff;
+}
+body:not(.play) #flasks,
+body:not(.play) #stores,
+body:is(.engulfed, .in-trial, .inRite, .ended) #stores,
+body:has(:is(#talk, #field, #scope, #inventory, #tuning):not([hidden])) #stores {
+  display: none;
+}
+#stores {
+  position: fixed;
+  pointer-events: none;
+  bottom: 5vh;
+  right: max(24px, 3.2vw);
+  display: grid;
+  justify-items: end;
+  gap: 0.74em;
+  color: var(--paper);
+  font-size: clamp(13px, 1.55vh, 17px);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-shadow:
+    0 1px 2px #090704,
+    0 1px 4px #090704,
+    0 0 6px #1a1008c9;
+}
+body:has(#paracompass:not([hidden])) #stores {
+  bottom: calc(5vh + clamp(152px, 21.5vh, 248px) + 1em);
+}
+#rounds,
+#fuel {
+  display: flex;
+  position: relative;
+  align-items: baseline;
+  gap: 0.5em;
+  padding-bottom: 0.38em;
+  border-bottom: 2px solid #1b140d80;
+}
+#stores strong {
+  font-size: 1.48em;
+  line-height: 1;
+  font-weight: 400;
+}
+#stores svg {
+  align-self: center;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  width: 1.38em;
+  filter: drop-shadow(0 1px 2px #190c04);
+}
+#rounds::after,
+#fuel::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 2px;
+  transform: scaleX(var(--level));
+  transform-origin: left;
+  background: currentColor;
+  box-shadow: 0 1px 3px #210e08aa;
+}
+#spare {
+  margin-left: 0.34em;
+}
+#fuel {
+  font-size: 0.93em;
+}
+#fuel.engaged {
+  color: #bdeeff;
+}
+#stores .low,
+#reloadStatus {
+  color: #ffd095;
+}
+#reloadStatus {
+  font-size: 0.86em;
+  letter-spacing: 0.1em;
+}
+@media (max-width: 680px), (max-height: 530px) {
+  #stores {
+    right: 14px;
+    font-size: 11px;
+  }
+  body:has(#paracompass:not([hidden])) #stores {
+    bottom: calc(5vh + clamp(108px, 32vw, 140px) + 0.8em);
+  }
+}
 #hydration {
   position: absolute;
   left: calc(100% + 0.8em);
@@ -1078,12 +1214,74 @@ body:not(.play) :is(.instrument, #paracompass) {
   color: #ffe8bf;
   pointer-events: none;
 }
+body:has(#mapHabitat:not([hidden])) #stores {
+  margin-bottom: 28px;
+}
+#mapHabitat {
+  position: absolute;
+  bottom: 103%;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #ffdcac;
+  padding: 5px 9px;
+  white-space: nowrap;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  background: #321910c9;
+  border-bottom: 1px solid #ff9262;
+}
 #mapWindow {
   position: absolute;
   inset: 7%;
   border-radius: 50%;
   overflow: hidden;
   background: black;
+}
+#distress {
+  display: flex;
+  gap: 0.45em;
+  align-items: center;
+  color: #ffcdc1;
+}
+#distress svg:first-child {
+  fill: #df5039;
+  stroke: #fff3da;
+}
+#rescuePins {
+  position: absolute;
+  inset: 0;
+}
+#rescuePins i {
+  position: absolute;
+  font-size: clamp(12px, 1.7vh, 18px);
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  margin: -0.5em;
+  background: #a52421;
+  box-shadow:
+    0 0 0 1px #fff2dd,
+    0 1px 5px 1px #140607;
+}
+#rescuePins i::before {
+  content: '';
+  display: block;
+  position: absolute;
+  inset: 15%;
+  background:
+    linear-gradient(#fff4df, #fff4df) center/30% 100% no-repeat,
+    linear-gradient(#fff4df, #fff4df) center/100% 30% no-repeat;
+}
+#rescuePins i.edge::after {
+  content: '';
+  position: absolute;
+  top: -0.38em;
+  left: 0.22em;
+  border: 0.28em solid transparent;
+  border-top: 0;
+  border-bottom: 0.3em solid #ffb399;
+  transform-origin: 50% 0.88em;
+  transform: rotate(var(--toward));
 }
 #chart {
   position: absolute;
@@ -1129,12 +1327,17 @@ body:not(.play) :is(.instrument, #paracompass) {
   height: 14%;
   inset: 43%;
 }
-@media (max-width: 960px) {
+@media (max-width: 1400px) {
   body:has(#paracompass:not([hidden]), #hydration:not([hidden])) #hint {
     max-width: calc(100vw - clamp(410px, 52vh, 600px));
   }
 }
 @media (max-width: 680px), (max-height: 530px) {
+  #mapHabitat {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    padding: 4px 5px;
+  }
   #paracompass {
     width: clamp(108px, 32vw, 140px);
     right: 14px;
@@ -1143,10 +1346,10 @@ body:not(.play) :is(.instrument, #paracompass) {
     left: calc(100% + 0.35em);
     font-size: 14px;
   }
-  body:has(#paracompass:not([hidden]), #hydration:not([hidden])) #hint {
+  body:has(#paracompass:not([hidden]), #hydration:not([hidden]), #stores > div:not([hidden])) #hint {
     /* Keep the top clear for the day and campaign objective. Fit hints
        between the instruments, or just above them on narrow screens. */
-    bottom: calc(5vh + 192px);
+    bottom: calc(5vh + 244px);
     max-width: 86vw;
     font-size: 12px;
     padding: 8px 12px;

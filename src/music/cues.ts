@@ -15,19 +15,16 @@ export const cues = {
     cue(113, 1, 50, -1), // Stranded
     cue(315, 4, 160, 10), // All Will Find Him
     cue(201, 139, 306, 9), // Beginnings Are Such Delicate Times
-    cue(115, 0, 39, -1), // The Fall
     cue(224, 80, 236, 6), // Only I Will Remain
     cue(209, 1, 76, 0), // Each Man Is a Little War
     cue(105, 99, 145, 6), // The One
-    cue(116, 184, 256, 6), // Holy War
-    cue(314, 2, 76, 4), // The Last Temptation (I Am the Enemy)
   ],
   night: [
+    cue(205, 19, 152, 3),
+    cue(315, 4, 136, 6),
     cue(110, 2, 144, 1), // Night on Arrakis
-    cue(303, 0, 73, 3), // The Conspirators
     cue(103, 55, 180, 6), // Bene Gesserit
     cue(109, 68, 128, 11), // Visions of Chani
-    cue(301, 0, 93, -4), // Muad’Dib
     cue(302, 2, 142, 8), // The Ocean
     cue(121, 45, 204, -1), // Stillsuits
     cue(202, 11, 88, 1), // Eclipse
@@ -42,6 +39,7 @@ export const cues = {
     cue(213, 4, 73, 2), // Never Lose Me
   ],
   occupation: [
+    cue(116, 184, 256, 6), // Holy War
     cue(303, 8, 153, -5), // The Conspirators
     cue(118, 5, 160, -5), // Premonition
     cue(308, 0, 73, 4), // A Face Dancer
@@ -63,6 +61,7 @@ export const cues = {
     cue(304, 15, 130, 1), // The Emperor
   ],
   south: [
+    cue(301, 0, 93, -4), // Muad’Dib
     cue(316, 46, 147, -8), // Desert Chant (from Dune Part Three)
     cue(218, 6, 181, 0), // Southern Messiah
     cue(301, 3, 92, -4), // Muad’Dib
@@ -89,6 +88,7 @@ export const cues = {
     cue(312, 5, 87, -8), // Worm Battle
   ],
   patrol: [
+    cue(303, 0, 73, 3), // The Conspirators
     cue(303, 72, 170, -5), // The Conspirators
     cue(309, 89, 176, -3), // How to Free the Fremen
     cue(308, 46, 131, -7), // A Face Dancer
@@ -180,14 +180,15 @@ export const cues = {
     cue(103, 132, 218, 1), // Bene Gesserit
   ],
   vision: [
+    cue(104, 45, 119, 2), // Gom Jabbar
     cue(204, 119.5, 174, -8, 124), // Water of Life
     cue(215, 53, 91, -5, 58.6), // Paul Drinks
     cue(104, 102, 117, -1, 108), // Gom Jabbar
   ],
   spice: [
+    cue(201, 140, 271, 6),
     cue(211, 2, 36, -4), // Spice
     cue(109, 149, 204, -1), // Visions of Chani
-    cue(104, 45, 119, 2), // Gom Jabbar
   ],
   arena: [
     cue(210, 3, 168, -4), // Harkonnen Arena
@@ -206,6 +207,8 @@ export const cues = {
     cue(304, 281, 360, -5, 304.65), // The Emperor
   ],
   loss: [
+    cue(314, 2, 76, 4), // The Last Temptation (I Am the Enemy)
+    cue(115, 0, 39, -1), // The Fall
     cue(314, 334, 380, 6), // The Last Temptation (I Am the Enemy)
     cue(313, 220, 345, 6), // For Our Children
     cue(215, 25, 104, -4), // Paul Drinks

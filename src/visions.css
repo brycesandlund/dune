@@ -1,0 +1,199 @@
+/* The live desert stays visible at the edge of each glimpse. The stone
+   burner and other physical effects remain above it in the same stack. */
+#prescience {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  color: #ffefda;
+  background: radial-gradient(ellipse 76% 66%, transparent 40%, #cf732342 76%, #140f1c93), #150f19a8;
+  animation: prescience 5.9s ease-in-out both;
+}
+.glimpse,
+.glimpse video,
+.glimpse::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.glimpse {
+  background: center / cover no-repeat;
+  mask-image: radial-gradient(ellipse 76% 73%, #000 31%, #000f 48%, #000a 78%, transparent 103%);
+}
+.glimpse video {
+  object-fit: cover;
+}
+.glimpse::after {
+  content: '';
+  background:
+    radial-gradient(ellipse at 50% 47%, transparent 38%, #07152b66 79%, #060817aa),
+    linear-gradient(175deg, #ffba521f 12%, transparent 53%, #180e18a6 97%);
+}
+#prescience::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse, #ffd395bf 9%, #ffbb6326 72%);
+  animation: spiceGlow 5.9s ease-in-out both;
+  z-index: 1;
+}
+.insight {
+  position: absolute;
+  bottom: 13%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  text-transform: uppercase;
+  text-shadow:
+    0 2px 12px #130c17,
+    0 0 36px #100810;
+  animation: insight 5.9s ease-in-out both;
+}
+.insight svg {
+  display: block;
+  width: clamp(112px, 10vw, 172px);
+  margin: 0 auto 0.7em;
+  color: #a5e3f9;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.35;
+  filter: drop-shadow(0 0 10px #3aa8ed) drop-shadow(0 3px 5px #100715);
+}
+.insight span {
+  padding-left: 0.3em;
+  font:
+    400 clamp(10px, 1.05vw, 15px) 'IBM Plex Mono',
+    monospace;
+  letter-spacing: 0.3em;
+}
+.insight strong {
+  display: block;
+  margin-top: 0.1em;
+  padding-left: 0.24em;
+  font-size: clamp(18px, min(4vw, 5.2vh), 52px);
+  font-weight: 390;
+  line-height: 1.28;
+  letter-spacing: 0.24em;
+}
+#wakeVision {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 3.6%;
+  transform: translateX(-50%);
+  text-shadow: 0 1px 6px #120a01;
+  pointer-events: auto;
+  padding: 0.7em;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  opacity: 0.82;
+}
+#meal {
+  position: fixed;
+  left: 50%;
+  top: 34%;
+  translate: -50% -50%;
+  min-height: 58px;
+  gap: 1em;
+  background: linear-gradient(100deg, #18131ad9, #29180cd9);
+  border-block: 1px solid #efba746b;
+  padding: 0.8em 1.4em;
+  text-align: left;
+  white-space: nowrap;
+  box-shadow: 0 3px 26px #1d0b0d33;
+  animation: appear 0.35s both;
+}
+#meal svg {
+  width: 32px;
+  height: 32px;
+  color: #efbb79;
+}
+#meal small {
+  display: block;
+  margin-bottom: 0.16em;
+  color: #efbb79;
+  font-size: 0.8em;
+}
+#meal strong {
+  display: block;
+  font-size: 1.25em;
+  font-weight: 450;
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+#meal strong::first-letter {
+  text-transform: uppercase;
+}
+#meal span:last-child {
+  margin-left: 0.5em;
+  padding-left: 1.3em;
+  border-left: 1px solid #ffc98057;
+}
+:is(#meal, #wakeVision) kbd {
+  font:
+    500 12px 'IBM Plex Mono',
+    monospace;
+  padding: 2px 5px;
+  border: 1px solid #fff4dfad;
+  border-radius: 3px;
+  margin-right: 0.6em;
+}
+@media (pointer: coarse) {
+  :is(#meal, #wakeVision) kbd {
+    display: none;
+  }
+}
+@media (max-width: 500px), (max-height: 540px) {
+  #meal {
+    font-size: 11px;
+    padding: 0.7em 1em;
+    gap: 0.65em;
+    top: 30%;
+  }
+  #meal svg {
+    display: none;
+  }
+  .insight {
+    bottom: 17%;
+  }
+}
+body:not(.play) :is(#meal, #prescience) {
+  display: none;
+}
+body.dreaming
+  :is(#daybreak, #vitals, #paracompass, #stores, #collect, #hint, #dot, #armed, #scope, #rifle) {
+  visibility: hidden;
+}
+@keyframes prescience {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  16%,
+  80% {
+    opacity: 0.96;
+  }
+}
+@keyframes spiceGlow {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  24%,
+  76% {
+    opacity: 0;
+  }
+}
+@keyframes insight {
+  0%,
+  16%,
+  96%,
+  100% {
+    opacity: 0;
+  }
+  32%,
+  74% {
+    opacity: 1;
+  }
+}

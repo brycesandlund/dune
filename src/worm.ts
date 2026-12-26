@@ -210,8 +210,8 @@ const sizeFactor = (radius: number) => clamp((radius - 9) / 66)
 const approachDistance = (size: number, variation: number) =>
   555 + 1730 * size ** 1.32 + variation * (136 + 200 * size)
 
-function radiusRoll(random: () => number) {
-  const band = random()
+function radiusRoll(random: () => number, strength = 1) {
+  const band = random() ** (1 / strength)
   return band < 0.1
     ? 9 + random() * 5
     : band < 0.28
@@ -223,10 +223,10 @@ function radiusRoll(random: () => number) {
           : 75 + (maxWormRadius - 75) * random() ** 1.4
 }
 
-function profile(random: () => number, diameter?: number, forRiding = false) {
+function profile(random: () => number, diameter?: number, forRiding = false, strength = 1) {
   const r =
     diameter === undefined
-      ? radiusRoll(random)
+      ? radiusRoll(random, strength)
       : mix(Math.max(9, diameter * 0.42), Math.min(maxWormRadius, diameter * 0.58), random())
   const size = sizeFactor(r)
   const below = random() < 0.27 + 0.13 * size && !forRiding
@@ -442,9 +442,9 @@ export class Worm {
     if (!this.start(ground, target, undefined, diameter, lure, forRiding))
       return 'No clear sand route · Check behind you or try another bearing'
   }
-  summon(ground: Ground, p: Traveller, preview?: Encounter) {
+  summon(ground: Ground, p: Traveller, preview?: Encounter, strength = 1) {
     if (this.caught || this.state.charges.length >= maxWorms) return false
-    return this.start(ground, p, preview)
+    return this.start(ground, p, preview, undefined, undefined, false, strength)
   }
   private start(
     ground: Ground,
@@ -453,6 +453,7 @@ export class Worm {
     diameter?: number,
     lure?: Lure,
     forRiding = false,
+    strength = 1,
   ) {
     const state = this.state
     const rng = rand(cellSeed(this.seed ^ 3791, state.count, 7))
@@ -463,7 +464,7 @@ export class Worm {
       speed,
       seconds,
       distance: desired,
-    } = preview ? encounters[preview] : profile(rng, diameter, forRiding)
+    } = preview ? encounters[preview] : profile(rng, diameter, forRiding, strength)
     let best = -Infinity
     let bearing = p.yaw,
       distance = 0,
@@ -580,9 +581,8 @@ export class Worm {
     // Only spending a full charge of movement resets the pressure.
     // At capacity the next footfall can draw a worm as soon as one leaves.
     if (state.pressure >= 1 && delta > 0 && charges.length < maxWorms) {
-      state.pressure = 0
       const source = cutter?.(0)
-      this.summon(ground, source ? { ...p, ...source } : p)
+      state.pressure = this.summon(ground, source ? { ...p, ...source } : p) ? 0 : 0.84
     }
   }
 }
@@ -626,7 +626,12 @@ export function advanceCharge(
   // Only fresh vibrations redirect the charge. The last few seconds
   // are ballistic, so flanking and slipping quietly away both work.
   if (!w.locked && !fixed) {
+    // Lose the trail of footsteps shortly before committing to a strike.
+    // Keep machinery audible and preserve the timing of the actual attack.
+    const lastTrack = lockRange(w) / w.speed + 2.5
     const footsteps =
+      w.remaining / w.speed > lastTrack &&
+      (w.strikeAt === undefined || w.strikeAt - w.age > lastTrack) &&
       !p.airborne &&
       bed &&
       !bed.rock &&

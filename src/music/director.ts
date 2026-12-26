@@ -37,7 +37,6 @@ export type Situation = Field | Call
 function underFire({ player: p, battle: b, flight: f }: Field) {
   return (
     b.hot > 0 ||
-    b.injury > 0.02 ||
     f.threat > 0.15 ||
     b.flashes.some(
       (h) => h.kind !== 'order' && (h.mine || rangeTo(p, h.to) < 42 || rangeTo(p, h.from) < 64),
@@ -80,6 +79,7 @@ export class MusicDirector {
   private last?: Call
   private since = 0
   private combatUntil = 0
+  private lastInjury?: number
   private awakenUntil = 0
   private priorDrink = 0
   private pending?: Scene
@@ -99,7 +99,13 @@ export class MusicDirector {
       // still takes over immediately, as does relief from dehydration.
       const quietBefore = quiet.has(last.scene)
       const warning = last.scene === 'thirst' || last.scene === 'critical'
-      const settle = quietBefore ? 5 : warning ? 2.5 : 11
+      const settle = quietBefore
+        ? 5
+        : warning
+          ? 2.5
+          : last.scene === 'combat' || last.scene === 'dogfight'
+            ? 5
+            : 11
       if (now - this.pendingSince < settle || (quietBefore && now - this.since < 28))
         return { scene: last.scene, event: last.event }
     }
@@ -112,7 +118,9 @@ export class MusicDirector {
   private field(s: Field, now: number): Call {
     const { player: p, war: w, time: t, rate, ritual } = s
     const current = this.last?.scene
-    if (underFire(s)) this.combatUntil = now + 9
+    const hit = this.lastInjury !== undefined && s.battle.injury > this.lastInjury + 0.01
+    this.lastInjury = s.battle.injury
+    if (hit || underFire(s)) this.combatUntil = now + 7
     if (ritual.active && ritual.drink >= 4.47 && this.priorDrink < 4.47) this.awakenUntil = now + 23
     this.priorDrink = ritual.active ? ritual.drink : 0
     if (now < this.awakenUntil) return { scene: 'awaken' }

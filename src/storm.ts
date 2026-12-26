@@ -38,3 +38,20 @@ export function stormExposure({ front, width, height }: ReturnType<typeof stormA
     smooth(clamp(1 - distance / (depth < 0 ? 2500 : 540))) * (1 - 0.54 * smooth(clamp(depth / width)))
   return { wind, rumble }
 }
+
+// World time drives a slowly changing background and intermittent dust surges.
+// The envelope vanishes at both ends of each window, including on reconnect.
+export function dustWeather(seed: number, seconds: number) {
+  const band = Math.floor(seconds / 240)
+  const at = seconds - band * 240
+  const roll = (key: number) => (cellSeed(seed, band, key) >>> 0) / 4294967296
+  const start = 10 + roll(470) * 75
+  const duration = 65 + roll(471) * 78
+  const phase = clamp((at - start) / duration)
+  const peak = roll(472) < 0.27 ? 0 : 0.35 + 0.47 * roll(473)
+  const background = 0.12 + 0.04 * Math.sin(seconds * 0.025 + (seed % 61))
+  return (
+    background +
+    peak * smooth(Math.min(1, phase * 3, (1 - phase) * 3)) * (0.94 + 0.06 * Math.cos(at * 0.13))
+  )
+}

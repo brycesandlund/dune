@@ -2,7 +2,14 @@ import { cover, distance, toward, type Battlefield } from './combat.ts'
 import type { Direction } from './cycle.ts'
 import type { HandItem } from './journey.ts'
 
-export type Drop = { id: string; item: HandItem; x: number; z: number; yaw: number }
+export type Drop = {
+  id: string
+  item: HandItem
+  ammo?: import('./stores.ts').Ammo
+  x: number
+  z: number
+  yaw: number
+}
 type Carrier = Direction & { yaw: number }
 type Ground = { floor(x: number, z: number): number }
 

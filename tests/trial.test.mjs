@@ -359,7 +359,7 @@ test('a wounded prefect remembers the attacker after they put the pistol away', 
   assert.equal(t.trial, undefined)
 })
 
-test('a rival can still learn to ride after losing Hadir, but cannot summon a lost council', () => {
+test('a rival can still learn to ride after losing Stilgar, but cannot summon a lost council', () => {
   const { r, t } = setup()
   const q = r.join('free', 'woman', 1000)
   r.war.petition = true

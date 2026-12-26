@@ -4,7 +4,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 // Keep host-only practice available without a session. Other browsers
-// must have a live, joined game socket on the same device.
+// need a live game socket for the library. Only the opening track can
+// play in the lobby with a valid traveller cookie.
 function allowed(req, connected) {
   const { host, origin } = req.headers
   const site = req.headers['sec-fetch-site']
@@ -17,7 +18,7 @@ function allowed(req, connected) {
   )
 }
 
-async function catalog(root) {
+export async function catalog(root = process.env.ERG_MUSIC_ROOT ?? join(homedir(), 'Downloads')) {
   const files = new Map()
   if (!root || root === 'off') return files
   const entries = (path) => readdir(path, { withFileTypes: true }).catch(() => [])
@@ -91,14 +92,18 @@ export function localMusic(
           JSON.stringify(Object.fromEntries(Array.from(library, ([id, f]) => [id, f.title]))),
         )
       }
+      const opening = req.url === '/api/music/lobby'
       const id = /^\/api\/music\/(\d{3})(?:\?from=(\d{1,7}))?$/.exec(req.url)
-      const track = id && library?.get(Number(id[1]))
+      const fromMs = opening ? 28000 : Number(id?.[2] ?? 0)
+      const track = opening
+        ? (library?.get(205) ?? library?.get(102) ?? library?.get(315))
+        : id && library?.get(Number(id[1]))
       if (!track || !(await lstat(track.path)).isFile()) return fail(404)
       file = await open(track.path, 'r')
       const { size: total, mtimeMs: modified } = await file.stat()
       if (!total) return fail(404)
       let offset = 0
-      if (Number(id[2]) > 0) {
+      if (fromMs > 0) {
         // Expose the requested suffix as its own seekable media resource.
         // Byte ranges are relative to that stream, including Safari probes.
         if (track.size !== total || track.modified !== modified) {
@@ -107,7 +112,7 @@ export function localMusic(
           track.index = file.readFile().then(frameIndex)
         }
         const seek = await track.index
-        offset = seek?.(Number(id[2]))
+        offset = seek?.(fromMs)
         if (offset === undefined || offset >= total) return fail(416)
       }
       const size = total - offset

@@ -13,6 +13,9 @@ import { crossing, south, sura, trail } from '../src/campaign/atlas.ts'
 import { crosswind, lean } from '../src/riding.ts'
 import { columnCry, squadCenter } from '../src/campaign/acoustics.ts'
 import { wildlife } from '../src/campaign/fauna.ts'
+import { pedestrians } from '../src/campaign/population.ts'
+import { figure } from '../src/campaign/march.ts'
+import { mapped } from '../src/journey.ts'
 import { newWar } from '../src/campaign/state.ts'
 
 test('wildlife occurs in sparse pockets with all three species still discoverable', () => {
@@ -51,7 +54,7 @@ test('the world counts dawns across midnight and long sessions', () => {
   }
 })
 
-test('new arrivals share a water landmark on open sand, far from harvesters and gear', () => {
+test('new arrivals share a distant survey pennant on open sand, far from harvesters', () => {
   for (const seed of [0, 1, 2, 7109, 8701]) {
     const r = new Room(seed)
     r.random = rand(seed + 13)
@@ -61,7 +64,7 @@ test('new arrivals share a water landmark on open sand, far from harvesters and 
       assert.equal(r.field.ground.conditions(p.x, p.z).rock, false)
       assert.deepEqual(found, [])
       const distance = (q) => Math.hypot(p.x - q.x, p.z - q.z)
-      assert.ok(distance(landmark) <= 101)
+      assert.ok(distance(landmark) >= 83 && distance(landmark) <= 139)
       assert.ok(
         basinsIn(seed, p.x, p.z, 2200, noiseSeed(seed)).every((q) => distance(q) > (q.rich ? 800 : 400)),
       )
@@ -70,27 +73,67 @@ test('new arrivals share a water landmark on open sand, far from harvesters and 
   }
 })
 
-test('extra survey flags have independent water IDs and do not grant instruments', () => {
+test('quiet nights thin the streets and southern camp with identical crowds on every client', () => {
+  const war = newWar(123)
+  for (const town of [city, south]) {
+    const walkers = (time) => {
+      const out = []
+      pedestrians(war, time, { ...town, y: 9 }, { active: false }, (q, d, stride) => {
+        if (stride) out.push(q.id)
+      })
+      return out
+    }
+    const day = walkers(DAY / 2),
+      night = walkers(0)
+    assert.ok(day.length >= 60)
+    assert.ok(night.length > 0 && night.length < day.length * 0.42)
+    assert.deepEqual(night, walkers(0))
+  }
+})
+
+test('the close crowd model keeps the same cloth, body and animation joints', () => {
+  for (const side of [undefined, 'hawk', 'legion', 'iron', 'tribes']) {
+    for (let id = 0; id < (side === 'tribes' ? 3 : side ? 1 : 8); id++) {
+      const street = figure(id, side, true)
+      const close = figure(id, side, true, true)
+      const count = street.positions.findIndex((v, i) => close.positions[i] !== v)
+      // Main outfit triangles precede the head and its trim.
+      assert.ok(count > street.positions.length * 0.7)
+      assert.equal(count % 3, 0)
+      for (let i = 0; i < (count / 3) * 4; i++) assert.equal(close.colors[i], street.colors[i])
+      assert.ok(close.positions.length > street.positions.length)
+    }
+  }
+})
+
+test('only entering a passage charts it in that traveller’s notes', () => {
+  const r = new Room(7109)
+  const a = r.join('a', 'woman', 0),
+    b = r.join('b', 'man', 0)
+  for (const hall of burrows) {
+    const p = under(hall, 2, -52)
+    Object.assign(a.p, p, { y: r.field.floor(p.x, p.z) + 200, airborne: true })
+    r.tick(40)
+    assert.ok(!mapped(a.j, hall))
+    Object.assign(a.p, p, { y: r.field.floor(p.x, p.z), airborne: false, vy: 0 })
+    r.tick(80)
+    assert.ok(mapped(a.j, hall))
+    assert.ok(!mapped(b.j, hall))
+  }
+})
+
+test('no free water on open desert survey flags', () => {
   const ids = new Set()
-  let extra = 0
   for (let x = 1; x <= 20; x++)
     for (let z = 0; z < 20; z++) {
       const posts = district(7109, x, z)
-      assert.equal(posts.filter((p) => p.item).length, 1)
-      for (const p of posts) {
-        assert.ok(!ids.has(p.id))
-        ids.add(p.id)
-      }
-      if (posts.length === 3) {
-        const flag = posts[2]
-        const gear = equipment([flag.id])
-        assert.ok(gear.thermometer)
-        assert.equal(Object.values(gear).filter(Boolean).length, 1)
-        assert.ok(posts.slice(0, 2).every((p) => Math.hypot(p.x - flag.x, p.z - flag.z) > 90))
-        extra++
-      }
+      assert.equal(posts.length, 1)
+      const [post] = posts
+      assert.ok(post.item)
+      assert.ok(!ids.has(post.id))
+      assert.equal(equipment([post.id]).thermometer, false)
+      ids.add(post.id)
     }
-  assert.ok(extra > 240 && extra < 320)
 })
 
 test('refills require a real, intact sietch fountain and can be repeated without the ritual', () => {

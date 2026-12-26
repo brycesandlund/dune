@@ -1,12 +1,18 @@
 import { ridgeHeight } from './terrain.ts'
 import { cellSeed, rand } from './geography.ts'
 
+// Use the same grid to stream flags and to look them up on the host.
+export const surveySpacing = 560
+
 // One full survey post per district. The old central ridge is now a
 // destination, with its original post and five separately recoverable tools.
 export function station(seed: number, i: number, j: number) {
   const rng = rand(cellSeed(seed ^ 5892, i, j))
   if (i === 0 && j === 0) return { x: 8 + Math.round(6 * rng()), z: 122 + Math.round(8 * rng()) }
-  return { x: i * 440 + Math.round(rng() * 260 - 130), z: j * 440 + Math.round(rng() * 260 - 130) }
+  return {
+    x: i * surveySpacing + Math.round(rng() * 260 - 130),
+    z: j * surveySpacing + Math.round(rng() * 260 - 130),
+  }
 }
 export const reserve = 0.28
 
@@ -82,25 +88,8 @@ export function district(seed: number, i: number, j: number): Site[] {
   const post = { id: i + ',' + j, ...station(seed, i, j) }
   const rng = rand(cellSeed(seed ^ 0x39127, i, j))
   if (!i && !j) return [post, ...ridgeCaches(seed, post, rng)]
-  // A single outlying cache gives travelers another chance to find gear.
+  // Outlying survey pennants mark a single instrument. Water belongs at
+  // the staffed ridge, settlements and industrial stores, never random dunes.
   const item = instruments[Math.floor(rng() * instruments.length)]
-  const x = 440 * i + (rng() < 0.5 ? -1 : 1) * Math.round(165 + 30 * rng())
-  const z = 440 * j + Math.round(340 * rng() - 170)
-  const sites: Site[] = [post, { id: item + ':' + post.id, item, x, z }]
-  // Some districts have a second water survey. Pick the emptiest
-  // quadrant, keeping a margin from the next district and its supplies.
-  if (rng() < 0.7) {
-    let best = 0
-    for (const s of [-1, 1])
-      for (const d of [-1, 1]) {
-        const a = i * 440 + s * Math.round(111 + 48 * rng())
-        const b = j * 440 + d * Math.round(111 + 48 * rng())
-        const gap = Math.min(Math.hypot(a - post.x, b - post.z), Math.hypot(a - x, b - z))
-        if (gap > best) {
-          best = gap
-          sites[2] = { id: post.id + ',water', x: a, z: b }
-        }
-      }
-  }
-  return sites
+  return [{ ...post, id: item + ':' + post.id, item }]
 }

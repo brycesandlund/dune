@@ -50,7 +50,7 @@ export const talkRange = 3.25
 export function respond(role: Partner, raw: string, j: Journey, prior = ''): Lesson {
   const voice = /^v\s*:\s*(.*)/i.exec(raw.trim())
   if (!voice) return role === 'guard' ? { words: 'Leave this area.' } : answer(role, raw, j, prior)
-  if (!has(j, 'voice')) return { words: 'You cannot find the register. Seek Sister Elya.' }
+  if (!has(j, 'voice')) return { words: 'You cannot find the register. Seek Sister Jessica.' }
   if (role === 'memory') return { words: 'There is nobody here to hear you.' }
   if (!['scout', 'artisan', 'keeper', 'guard'].includes(role))
     return { words: 'Your teacher hears the change in your breath and resists.' }
@@ -146,7 +146,7 @@ export function answer(role: Partner, raw: string, j: Journey, prior = ''): Less
         ? 'Your training will let you change the poison. Drink only when you are ready to hear the dead.'
         : role === 'adept'
           ? 'That water will kill you. Learn the Voice from me before you approach the basin.'
-          : 'That water is poison. Ask Sister Elya about the Voice before you approach the basin.',
+          : 'That water is poison. Ask Sister Jessica about the Voice before you approach the basin.',
     )
   if (
     ask(/water|thirst|heat|dry|\bsuit\b|stillsuit|\bhot\b|drink/) &&
@@ -183,11 +183,14 @@ export function answer(role: Partner, raw: string, j: Journey, prior = ''): Less
     return say(
       'There is an ornithopter by the broken tower. E gets you aboard. Space lifts you. Hold C to descend, then stop before you step out. Watch for the gunship over the spice field.',
     )
-  if (role === 'keeper' && ask(/teachers?|tabr|training|hadir|elya/))
+  if (role === 'keeper' && ask(/teachers?|tabr|training|hadir|stilgar|elya|jessica/))
     return say(
-      'Our teachers live at Sietch Tabr. Sister Elya trains the Voice on the left of the great hall. On the right, Hadir shows riders how to set the hooks.',
+      'Our teachers live at Sietch Tabr. Sister Jessica trains the Voice on the left of the great hall. On the right, Stilgar shows riders how to set the hooks.',
     )
-  if (role === 'artisan' && (ask(/captain|guide|varro|market|palace|keep|trade/) || combat || nukes))
+  if (
+    role === 'artisan' &&
+    (ask(/captain|guide|varro|gurney|market|palace|keep|trade/) || combat || nukes)
+  )
     return say(
       'Walk toward the palace doors. Turn left before the gates. The captain trains in the blue court by the crossed blades.',
     )
@@ -223,7 +226,12 @@ export function answer(role: Partner, raw: string, j: Journey, prior = ''): Less
       'blade',
       'Let your opponent step into the cut. Slow at the shield, then drive through. Your blade will reach farther and do more damage in close quarters.',
     )
-  if (ask(/sietch|home|village|friend|fremen|cave|safe|shelter|elya/) && !voice && !ride && !nukes)
+  if (
+    ask(/sietch|home|village|friend|fremen|cave|safe|shelter|elya|jessica/) &&
+    !voice &&
+    !ride &&
+    !nukes
+  )
     return say(
       'Look for twin lights in the mountains east of the crawler, beyond the dunes. The passage goes down. Tab will show you both canyon entrances.',
     )
@@ -231,18 +239,18 @@ export function answer(role: Partner, raw: string, j: Journey, prior = ''): Less
     return say(
       'The crawler cuts across open spice. When the carrier lowers its cables, get clear. Its tracks bring worms.',
     )
-  if (nukes || combat || ask(/varro|marshal/))
+  if (nukes || combat || ask(/varro|gurney|marshal/))
     return say(
-      'Captain Varro drilled us in the courtyard at Arrakeen. Look for him by the foot of the palace.',
+      'Captain Gurney drilled us in the courtyard at Arrakeen. Look for him by the foot of the palace.',
     )
-  if ((ride && !sand) || ask(/hadir/))
-    return say('Ask Hadir at Sietch Tabr about the hooks. You will need more than courage.')
-  if (sand || ask(/nima/))
-    return say('Nima teaches the walk. Look by the wreck, or find the handbook near its nose.')
-  if (voice) return say('Sister Elya at Sietch Tabr can teach you the register of command.')
+  if ((ride && !sand) || ask(/hadir|stilgar/))
+    return say('Ask Stilgar at Sietch Tabr about the hooks. You will need more than courage.')
+  if (sand || ask(/nima|chani/))
+    return say('Chani teaches the walk. Look by the wreck, or find the handbook near its nose.')
+  if (voice) return say('Sister Jessica at Sietch Tabr can teach you the register of command.')
   if (ask(/worm|thump|drum|shield/))
     return say(
-      'Move to stone when you hear the sand boom. Lower your shield, even standing still. Ask Nima at the wreck how to move quietly.',
+      'Move to stone when you hear the sand boom. Lower your shield, even standing still. Ask Chani at the wreck how to move quietly.',
     )
   if (ask(/where|refinery|wreck|direction|yard|tower|lost/))
     return say(
@@ -251,10 +259,10 @@ export function answer(role: Partner, raw: string, j: Journey, prior = ''): Less
   if (ask(/your name|who are you|what do (?:they|people) call you/))
     return chat(
       {
-        guide: 'Nima. I keep watch for couriers at the old tower.',
-        rider: 'Hadir. I set my first hooks before I could lift a full water bag.',
-        adept: 'I am Sister Elya. In this hall we learn the Voice.',
-        marshal: 'Captain Varro. I keep the blades sharp and the old stories sharper.',
+        guide: 'Chani. I keep watch for couriers at the old tower.',
+        rider: 'Stilgar. I set my first hooks before I could lift a full water bag.',
+        adept: 'I am Sister Jessica. In this hall we learn the Voice.',
+        marshal: 'Captain Gurney. I keep the blades sharp and the old stories sharper.',
         artisan: 'I sell cloth under the striped awnings in Arrakeen.',
         keeper: 'I keep the keys to the great cistern.',
         scout: 'I watch the broken tower and the passes below it.',

@@ -101,6 +101,9 @@
   }
 }
 
+#situation.decided:not([hidden]) ~ #daybreak {
+  visibility: hidden;
+}
 #situation.decided {
   top: 17vh;
   max-width: 96vw;

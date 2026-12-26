@@ -1,5 +1,5 @@
 import { insideValley } from './plateau.ts'
-import { Flight } from './flight.ts'
+import { Flight, landingPads } from './flight.ts'
 import { shields } from './works/shields.ts'
 import { hangar } from './works/wings.ts'
 import { scarOf, wavefront, scarRadius, relayDuration } from './strikes.ts'
@@ -30,7 +30,7 @@ import farFragment from './shaders/horizon.glsl?raw'
 import { wormRenderer, flow, terrainWorms, terrainLight, dustFields } from './wormRenderer.ts'
 import wake from './shaders/wake.glsl?raw'
 import { stations } from './stations.ts'
-import type { stormAt } from './storm.ts'
+import { dustWeather, type stormAt } from './storm.ts'
 import postVertex from './shaders/station.vert.glsl?raw'
 import postFragment from './shaders/station.glsl?raw'
 import { projection, type Light } from './shadow.ts'
@@ -139,6 +139,9 @@ export async function createWorld(
   outfit = 28,
 ) {
   const scene = new Scene(engine)
+  // Gameplay owns the canvas. Babylon's default pointerdown handler cancels
+  // native mouse events whenever the browser is outside pointer lock.
+  scene.detachControl()
   let current = projection(skyState.key)
   const source = await openTerrain(
     scene,
@@ -214,6 +217,7 @@ export async function createWorld(
     'pulse',
     'skyLight',
     'sandstorm',
+    'weatherDust',
     'extraction',
     'downdraft',
     'hall',
@@ -551,8 +555,9 @@ export async function createWorld(
   const fieldLife = new FieldLife(terrain.seed, works)
   const campaign = campaignView(scene, machinery, journey, terrain, works, grain, air, fieldLife)
   const lockers = new Lockers(terrain, works)
-  const flight = new Flight(journey, terrain)
-  const aircraft = hangar(scene, works, flight)
+  const fleet = landingPads.map((_, i) => new Flight(journey, terrain, i))
+  const flight = fleet[0]
+  const aircraft = hangar(scene, works, fleet)
   const fields = shields(scene, grain, aircraft.patrol, flight)
   const company = new Company(terrain, works, journey)
   const lit = [sand, ripples, prints, clothes, post, machinery]
@@ -751,6 +756,7 @@ export async function createWorld(
         hall.set(b.x, b.level, b.z, b.turn * (b.vault ? 2 : 1))
     }
     const sheltered = shelter(camera.position.x, camera.position.y, camera.position.z)
+    const weatherDust = dustWeather(terrain.seed, seconds)
     storm.set(weather.front, weather.width, seconds, weather.height)
     dust.setFloat('altitude', sheltered > 0.01 ? 900 : camera.position.y - groundLevel)
     if (Math.abs(focus.x - south.x) < 1900 && Math.abs(focus.y - south.z) < 1900)
@@ -797,6 +803,7 @@ export async function createWorld(
       mat.setVector4('extraction', extraction)
       mat.setVector4('downdraft', downwash)
       mat.setVector4('sandstorm', storm)
+      mat.setFloat('weatherDust', weatherDust)
       mat.setVector3('eye', camera.position)
       mat.setVector2('screenSize', screen)
       mat.setVector3('sun', sun)
@@ -811,7 +818,7 @@ export async function createWorld(
     worms.illuminate(sun, camera.position, wind, gust, groundLevel)
     lockers.update(camera.position, journey)
     company.render(seconds, camera.position, 1.08 / camera.fov)
-    aircraft.update(seconds, camera.rotation.x)
+    aircraft.update(seconds, camera.rotation.x, camera.position)
 
     works.done()
     fields.pose(body.isEnabled())
@@ -830,6 +837,7 @@ export async function createWorld(
     lockers,
     fieldLife,
     flight,
+    fleet,
     fields,
     burst,
     worms,

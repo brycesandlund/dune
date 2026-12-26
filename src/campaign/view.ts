@@ -120,15 +120,15 @@ export function campaignView(
         fx.blaze(hit, now, i, 10 + 3 * (i % 3))
       } else if (!overrun(w, t, i)) {
         const team = fleetId === 2 ? 'tribes' : fleetId === 1 ? 'iron' : 'hawk'
-        for (let k = 1; k <= 2; k++) {
+        for (let k = 1; k < post.length; k++) {
           const q = post[k]
           if (works.fixture(defenceId(fleetId, i, k), q, q.a, q.b, q.h))
             fleet[team].put(q.x, q.y + 1.68, q.z, Math.PI * 0.48, 0.92)
         }
       }
     }
-    if (!c.active) return
     if (w.victory !== undefined) {
+      if (t - w.victory > 25) return
       // Three chevrons bank across the court, clearing the roof of the
       // palace and departing above the gate. No combat after surrender.
       const elapsed = t - w.victory
@@ -149,6 +149,7 @@ export function campaignView(
         }
       return
     }
+    if (!c.active) return
     for (let i = 0; i < aircraftCount; i++) {
       const f = flightLine(c, i)
       if (!f) continue

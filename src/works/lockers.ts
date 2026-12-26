@@ -1,11 +1,12 @@
 import type { Drop } from '../drops.ts'
 import { hookHead } from './hooks.ts'
-import { supply } from '../provisions.ts'
+import { isGun, needsRefit } from '../stores.ts'
+import { rackSupply } from '../provisions.ts'
 import { rackId } from '../online/protocol.ts'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Direction } from '../cycle.ts'
 import { has, type HandTool, type Journey } from '../journey.ts'
-import { buriedLoot, camp, chamber, type Find, type Supply } from '../landmarks.ts'
+import { buriedLoot, crewCamp, chamber, type Find, type Supply } from '../landmarks.ts'
 import { type Weapon, weapons } from '../arms.ts'
 import type { Terrain } from '../terrain.ts'
 import { blade } from '../arms.ts'
@@ -70,6 +71,25 @@ function rack(gear: Supply) {
   }
   m.post(iron, 0.638, 0.758, 0.415, 0.024, 1.485)
   m.post(gear === 'handbook' ? mint : amber, 0.638, 1.98, 0.415, 0.025, 0.29, 8)
+  return m
+}
+// Leave the refill pack on the lower shelf after the equipment is gone.
+function refillPack(fuel: boolean) {
+  const m = new Model()
+  if (fuel) {
+    for (const side of sides) {
+      const x = side * 0.109
+      m.post(steel, x, 0.21, 0, 0.091, 0.388, 12)
+      m.post(brass, x, 0.418, 0, 0.052, 0.047, 8)
+      for (const y of [0.08, 0.32]) m.post(rubber, x, y, 0, 0.096, 0.036, 12)
+      m.box(mint, x, 0.201, -0.09, 0.02, 0.135, 0.007)
+    }
+  } else {
+    m.box(steel, 0, 0.129, 0, 0.56, 0.248, 0.286, 0.017)
+    m.box(iron, 0, 0.26, 0, 0.58, 0.045, 0.302, 0.009)
+    for (const s of sides) m.box(brass, s * 0.195, 0.197, -0.15, 0.05, 0.138, 0.029)
+    for (let i = -1; i <= 1; i++) m.box(amber, i * 0.042, 0.142, -0.144, 0.019, 0.086, 0.005)
+  }
   return m
 }
 function hangingSuit() {
@@ -293,6 +313,7 @@ function lit(model: Model, slot: number) {
 interface Locker extends Find {
   base: Mesh
   gear: Mesh
+  pack?: Mesh
 }
 export class Lockers {
   drops: Drop[] = []
@@ -327,11 +348,13 @@ export class Lockers {
   provisions = 1
   spent = new Set<string>()
   private available(l: Locker, j: Journey) {
-    return !has(j, l.id) && supply(this, rackId(l)).count > 0
+    if (has(j, l.id)) return needsRefit(j, l.id) && rackSupply(this, rackId(l), l.id, true).count > 0
+    return rackSupply(this, rackId(l), l.id).count > 0
   }
   private nearby = new Map<string, Locker>()
   private terrain: Terrain
   private works: Works
+  private lastParty = 0
   private lastX = Infinity
   private lastZ = Infinity
   constructor(terrain: Terrain, works: Works) {
@@ -340,11 +363,15 @@ export class Lockers {
   }
   update(eye: Direction, j: Journey) {
     this.updateDrops(eye)
-    if (Math.hypot(this.lastX - eye.x, this.lastZ - eye.z) > 30) {
+    if (this.lastParty !== this.provisions || Math.hypot(this.lastX - eye.x, this.lastZ - eye.z) > 30) {
+      this.lastParty = this.provisions
       this.lastX = eye.x
       this.lastZ = eye.z
       const wanted = new Set<string>()
-      for (const item of [...this.terrain.sites.flatMap(camp), ...buriedLoot()]) {
+      for (const item of [
+        ...this.terrain.sites.flatMap((b) => crewCamp(b, this.provisions)),
+        ...buriedLoot(),
+      ]) {
         if (Math.hypot(eye.x - item.x, eye.z - item.z) > 340) continue
         const key = item.id + item.x + ',' + item.z
         wanted.add(key)
@@ -371,7 +398,14 @@ export class Lockers {
             gear.rotation.z = 0.035
           } else gear.scaling.setAll(0.798)
         }
-        this.nearby.set(key, { ...item, gear, base })
+        let pack: Mesh | undefined
+        if (isGun(id) || id === 'suspensor') {
+          const fuel = id === 'suspensor'
+          pack = this.works.instance(fuel ? 'fuel cells' : 'ammo pack', () => lit(refillPack(fuel), 1))
+          pack.parent = base
+          pack.position.set(0, 0.873, -0.208)
+        }
+        this.nearby.set(key, { ...item, gear, base, pack })
       }
       for (const [id, l] of this.nearby)
         if (!wanted.has(id)) {
@@ -390,7 +424,12 @@ export class Lockers {
         l.base.rotation.y,
       )
       l.base.setEnabled(live)
-      l.gear.setEnabled(live && this.available(l, j))
+      const taken = has(j, l.id)
+      l.gear.setEnabled(live && !taken && this.available(l, j))
+      if (l.pack) {
+        l.pack.setEnabled(live && taken && rackSupply(this, rackId(l), l.id, true).count > 0)
+        this.works.casters.push(l.pack)
+      }
       this.works.casters.push(l.base, l.gear)
     }
   }

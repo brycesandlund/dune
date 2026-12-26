@@ -3,7 +3,7 @@ import { clamp, mix, smooth } from './geography.ts'
 import { released, type Journey } from './journey.ts'
 import { struck, scarOf } from './strikes.ts'
 import type { Player } from './player.ts'
-import { burrows, pad, canyonWidth, slopeFloor, vaultHeight } from './landmarks.ts'
+import { burrows, city, pad, canyonWidth, slopeFloor, vaultHeight } from './landmarks.ts'
 import { cover, distance, toward, type Battle, type Hull } from './combat.ts'
 import type { Direction } from './cycle.ts'
 import type { Terrain } from './terrain.ts'
@@ -17,6 +17,32 @@ export interface Airframe extends Direction {
   yaw: number
   piloted: boolean
 }
+export const landingPads = [
+  pad,
+  { x: city.x + 50, z: city.z - 65, yaw: 1.36 },
+  { x: city.x + 52, z: city.z + 80, yaw: 1.85 },
+  { x: city.x + 270, z: city.z + 25, yaw: Math.PI },
+  { x: city.x + 440, z: city.z - 25, yaw: 0 },
+]
+export const stations = [
+  { role: 'Pilot', x: 0, z: 0, look: 0 },
+  { role: 'Gunner', x: -0.67, z: -0.86, look: 0 },
+  { role: 'Bombardier', x: 0.67, z: -0.86, look: 0 },
+  { role: 'Navigator', x: -0.73, z: -2, look: 0 },
+  { role: 'Engineer', x: 0.73, z: -2, look: 0 },
+  { role: 'Port gunner', x: -1.22, z: -3.33, look: -Math.PI / 2 },
+  { role: 'Starboard gunner', x: 1.22, z: -3.33, look: Math.PI / 2 },
+]
+export type WingWeapon = 'lasgun' | 'launcher'
+export function stationGun(index: number, selected: WingWeapon): WingWeapon | undefined {
+  if (index === 0) return selected
+  if (index === 2) return 'launcher'
+  if (index === 1 || index === 5 || index === 6) return 'lasgun'
+}
+export function closestCraft(fleet: Flight[], p: Player) {
+  return fleet.find((f) => f.active) ?? fleet.find((f) => f.nearby(p)) ?? fleet[0]
+}
+
 type Ground = Pick<Terrain, 'sample' | 'canopy'>
 export function flightFloor(terrain: Ground, x: number, z: number) {
   const h = terrain.sample(x, z)
@@ -86,10 +112,28 @@ export class Flight {
   private cooldown = 0
   private attack = 0
   private shot = 0
-  constructor(j: Journey, ground: Ground) {
+  readonly home: typeof pad
+  readonly dockId: string
+  readonly stores: Pick<Journey, 'flight' | 'ordnance'>
+  crew: (string | null)[] = stations.map(() => null)
+  localSeat = 0
+  waypoint?: Direction & { until: number }
+  serviceAt = 0
+  get count() {
+    return this.crew.filter(Boolean).length
+  }
+  get stopped() {
+    return this.above <= 0.45 && Math.hypot(this.power * boost, this.climb) <= 3.5
+  }
+  constructor(j: Journey, ground: Ground, index = 0) {
     this.terrain = ground
     this.j = j
-    this.ship = j.flight ? { ...j.flight } : { ...pad, y: ground.sample(pad.x, pad.z), piloted: false }
+    this.dockId = index ? 'dock' + index : 'dock'
+    const home = (this.home = landingPads[index])
+    this.stores = index ? ((j.hangars ??= [])[index - 1] ??= {}) : j
+    this.ship = this.stores.flight
+      ? { ...this.stores.flight }
+      : { ...home, y: ground.sample(home.x, home.z), piloted: false }
     this.blades = Number(this.ship.piloted)
     this.alignDock()
   }
@@ -98,16 +142,16 @@ export class Flight {
     return this.ship.piloted && !this.remote
   }
   get wrecked() {
-    return this.j.marks.includes('wreck/scout') || this.broken
+    return (this.dockId === 'dock' && this.j.marks.includes('wreck/scout')) || this.broken
   }
   get broken() {
-    return (this.j.damage?.['dock.0'] ?? 0) >= 100
+    return (this.j.damage?.[this.dockId + '.0'] ?? 0) >= 100
   }
   get consumed() {
-    return this.j.damage?.['dock.0'] === 101
+    return this.j.damage?.[this.dockId + '.0'] === 101
   }
   nearby(p: Player) {
-    if (this.ship.piloted || this.wrecked || p.free || p.airborne || p.mounted) return false
+    if (!this.stopped || this.wrecked || p.free || p.airborne || p.mounted || p.floating) return false
     return distance(p, this.ship) < 5.47
   }
   // A parked craft keeps its saved landing spot. Its gear and collision
@@ -134,27 +178,66 @@ export class Flight {
     p.vx = p.vz = p.roll = p.bob = p.sprint = 0
     p.footing.reset()
     this.above = Math.max(0, this.ship.y - flightFloor(this.terrain, p.x, p.z))
-    this.j.flight = this.ship
+    this.stores.flight = this.ship
     this.ship.piloted = true
     this.j.shield = false
   }
-  exit(p: Player, trace: Battle['world']['trace']) {
+  // Keep passengers in the cabin reference frame. Mouse look remains
+  // independent of the pilot and weapon rays start at the correct seat.
+  passenger(p: Player, index: number, pilot: Player, boarding = false) {
+    const loc = stations[index],
+      s = this.ship
+    const sn = Math.sin(s.yaw),
+      cs = Math.cos(s.yaw)
+    if (boarding) {
+      p.yaw = s.yaw + loc.look
+      p.pitch = 0.044
+      p.mounted = true
+      p.airborne = false
+      p.eye = 1.7
+      p.footing.reset()
+    }
+    p.x = s.x + loc.x * cs + loc.z * sn
+    p.z = s.z + loc.z * cs - loc.x * sn
+    p.y = s.y + seat - p.eye + this.bank * loc.x - this.pitch * loc.z
+    p.vx = pilot.vx
+    p.vz = pilot.vz
+    p.sprint = pilot.sprint
+    p.roll = pilot.roll
+    p.bob = pilot.bob
+  }
+  exit(
+    p: Player,
+    trace: Battle['world']['trace'],
+    keepFlying = false,
+    index = 0,
+    occupied?: (x: number, z: number) => boolean,
+  ) {
     if (this.above > 0.45 || Math.hypot(p.vx, p.vz, this.climb) > 3.5)
       return 'Slow down and use C to land'
     const s = this.ship
-    for (const a of [1.57, -1.57, 0]) {
+    const doors = [1.57, -1.57, 1.16, -1.16, 1.98, -1.98, 0, 0.74, -0.74, 2.36, -2.36]
+    let fallback: number | undefined
+    for (let k = 0; k <= doors.length; k++) {
+      if (k === doors.length && fallback === undefined) break
+      const a = k === doors.length ? fallback! : doors[(k + index) % doors.length]
       const v = { x: Math.sin(s.yaw + a), y: 0, z: Math.cos(s.yaw + a) }
       if (trace({ x: s.x, y: s.y + 1, z: s.z }, v, 5.92) < 5.88) continue
       const x = s.x + v.x * 4.46,
         z = s.z + v.z * 4.46
       const at = this.terrain.sample(x, z)
       if (Math.abs(at - s.y) > 1.33 || Math.abs(at - flightFloor(this.terrain, x, z)) > 1) continue
-      s.piloted = p.mounted = false
-      this.j.flight = { ...s }
+      if (k < doors.length && occupied?.(x, z)) {
+        fallback ??= a
+        continue
+      }
+      p.mounted = false
+      s.piloted = keepFlying
+      this.stores.flight = keepFlying ? s : { ...s }
       p.x = x
       p.z = z
       p.y = at
-      this.pitch = this.climb = this.bank = this.blades = this.turnRate = this.power = 0
+      if (!keepFlying) this.pitch = this.climb = this.bank = this.blades = this.turnRate = this.power = 0
       p.vx = p.vz = p.roll = p.sprint = 0
       p.pitch = 0.055
       this.alignDock()
@@ -240,6 +323,7 @@ export class Flight {
     active: boolean,
     sortie?: { x: number; z: number; active: boolean },
     airborneTarget = this.active,
+    targetPower = this.power,
   ) {
     const ship = this.sentry
     const lost = Number(
@@ -278,7 +362,7 @@ export class Flight {
     this.threat = clamp(this.threat + dt * (seen ? 0.33 : -0.67))
     if (this.threat < 1 || !seen || this.cooldown > 0) return
     this.shot++
-    const hit = !airborneTarget ? this.shot % 2 === 0 : this.power < 0.6 || this.shot % 3 === 0
+    const hit = !airborneTarget ? this.shot % 2 === 0 : targetPower < 0.6 || this.shot % 3 === 0
     if (!hit) {
       target.x -= 6
       target.y -= 4

@@ -6,6 +6,11 @@ import {
   timeLabel,
   type Survival,
 } from './cycle.ts'
+import type { Beacon } from './online/protocol.ts'
+import { inSouth } from './campaign/atlas.ts'
+import { isGun, magazine, ammunition, type Reload } from './stores.ts'
+import { has, type Journey } from './journey.ts'
+import { reserve } from './sites.ts'
 import type { Equipment } from './sites.ts'
 import type { Player } from './player.ts'
 import { gauges } from './gauges.ts'
@@ -98,7 +103,75 @@ function selectGauge(index: number) {
   level = water.querySelector<SVGPathElement>('.level')!
 }
 
-export function hud(life: Survival, player: Player, gear: Equipment, motion: number) {
+const flasks = byId('flasks')
+const fuel = byId('fuel')
+const rounds = byId('rounds')
+const reloadStatus = byId('reloadStatus')
+
+const distress = byId('distress')
+const bearing = byId('distressBearing')
+export function rescueHud(p: Player, beacons: Beacon[]) {
+  distress.hidden = !beacons.length
+  if (!beacons.length) return
+  let nearest: Beacon | undefined
+  let distance = Infinity
+  for (const b of beacons) {
+    if (inSouth(b) !== inSouth(p)) continue
+    const d = Math.hypot(b.x - p.x, b.y - p.y, b.z - p.z)
+    if (d < distance) {
+      nearest = b
+      distance = d
+    }
+  }
+  bearing.style.display = nearest ? '' : 'none'
+  if (!nearest) return text('distressRange', 'Rescue · Tab')
+  const dy = nearest.y - p.y
+  const height = distance < 40 && Math.abs(dy) > 3 ? (dy > 0 ? ' above' : ' below') : ''
+  text('distressRange', Math.round(distance) + ' m' + height)
+  bearing.style.transform = 'rotate(' + (Math.atan2(nearest.x - p.x, nearest.z - p.z) - p.yaw) + 'rad)'
+}
+
+export function storesHud(j: Journey, player: Player, reload?: Reload, mounted?: 'launcher' | 'lasgun') {
+  const count = j.flasks ?? 0
+  if (flasks.dataset.count !== String(count)) {
+    flasks.dataset.count = String(count)
+    flasks.setAttribute('aria-label', count + ' of 3 spare flasks')
+    flasks.querySelectorAll('use').forEach((node, i) => node.classList.toggle('full', i < count))
+  }
+  fuel.hidden = player.mounted || !has(j, 'suspensor')
+  if (!fuel.hidden) {
+    const value = j.fuel ?? 1
+    text('charge', Math.ceil(value * 100) + '%')
+    fuel.classList.toggle('low', value <= 0.2)
+    fuel.classList.toggle('engaged', player.floating)
+    fuel.style.setProperty('--level', String(value))
+  }
+  const gun = mounted ?? (player.mounted ? undefined : j.equipped)
+  const air = !!mounted
+  rounds.hidden = !isGun(gun)
+  let status = ''
+  if (isGun(gun)) {
+    const { loaded, spare } = ammunition(air ? j.ordnance : j.ammo, gun, air)
+    const { size } = magazine(gun, air)
+    text('loaded', String(loaded))
+    text('clipSize', '/ ' + size)
+    text('spare', '+ ' + spare)
+    rounds.classList.toggle('low', !loaded || (size > 1 && loaded <= size * 0.25))
+    const busy = reload && reload.air === air
+    const level = busy ? 1 - reload.left / magazine(reload.gun, air).seconds : loaded / size
+    rounds.style.setProperty('--level', String(level))
+    if (busy)
+      status =
+        'Reloading' + (reload.gun !== gun ? (reload.gun === 'launcher' ? ' rockets' : ' laser') : '')
+    else if (!loaded && !spare) status = air ? 'Rearm at pad' : 'Out of ammo'
+    else if (!loaded) status = 'R  ·  Reload'
+    else if (!spare) status = 'Last magazine'
+  }
+  reloadStatus.hidden = !status
+  text('reloadStatus', status)
+}
+
+export function hud(life: Survival, player: Player, gear: Equipment, motion: number, stored = 0) {
   const { time, water: fill, critical } = life
   const tilt =
     motion * (Math.sin(time * 2.4) * 0.48 + Math.sin(player.phase * Math.PI) * player.strideWeight * 1.7)
@@ -125,7 +198,7 @@ export function hud(life: Survival, player: Player, gear: Equipment, motion: num
   if (gear.hydration) {
     const rate = player.free ? 0 : life.rate
     text('remaining', fill > 0 && fill < 0.001 ? '<0.1%' : (100 * fill).toFixed(1) + '%')
-    text('estimate', hydrationEstimate(fill, rate))
+    text('estimate', hydrationEstimate(fill + stored * reserve, rate))
     text('loss', (rate ? '−' : '') + (rate * 6000).toFixed(2) + '%/min')
     hydration.classList.toggle('low', fill < 0.15)
   }

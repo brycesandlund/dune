@@ -99,6 +99,7 @@ export function wormRenderer(
           'solar',
           'skyLight',
           'sandstorm',
+          'weatherDust',
           'screenSize',
           'groundLevel',
           'surgeSlot',

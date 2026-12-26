@@ -117,7 +117,7 @@ export function fieldSound(j: Journey, w: War, listener: Listener, t: number, pr
     }
   }
   const c = battleClock(w, t)
-  if (c.active && w.victory !== undefined && rangeTo(p, city) < 3150) {
+  if (w.victory !== undefined && t - w.victory < 25 && rangeTo(p, city) < 3150) {
     const elapsed = t - w.victory
     const envelope = smooth(clamp(elapsed / 3.3)) * smooth(clamp((25 - elapsed) / 6))
     for (let wing = 0; wing < 3; wing++) {

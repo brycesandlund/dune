@@ -69,6 +69,7 @@ export class Soundscape {
   private effects!: GainNode
   private bus!: GainNode
   private terraces?: TerraceSound
+  shared?: () => import('./online/protocol.ts').SharedScore | null
   private soundtrack?: Soundtrack
   private musicLevel = 0
   private mourning = false
@@ -83,14 +84,14 @@ export class Soundscape {
   }
   score(state: Situation, duck = false) {
     this.mourning = false
-    if (this.playing && this.volume) this.soundtrack?.update(state, duck)
+    if (this.playing && this.volume) this.soundtrack?.update(state, duck, this.shared?.())
   }
   // Keep rotating elegies for as long as the player is waiting. Effects
   // are muted separately and a revival releases both streams.
   farewell(downed: boolean) {
     if (!this.mourning) return
     if (!downed) return this.pauseScore()
-    this.soundtrack?.update({ scene: 'loss' })
+    this.soundtrack?.update({ scene: 'loss' }, false, this.shared?.())
   }
   pauseScore() {
     this.soundtrack?.pause(this.mourning)
@@ -163,6 +164,7 @@ export class Soundscape {
   }
   private build() {
     const ctx = (this.ctx = new AudioContext())
+    this.recordings.prepareShots(ctx)
     this.bus = ctx.createGain()
     this.master = ctx.createGain()
     this.master.gain.value = 0
@@ -954,21 +956,40 @@ export class Soundscape {
       }
     }
   }
-  wings(flight: Flight, listener: Listener) {
+  wings(flight: Flight, listener: Listener, fleet: Flight[] = [flight]) {
     if (!this.ctx || !this.playing || !this.volume) return
-    const s = flight.sentry,
+    const s = fleet[0].sentry,
       { position, rotation } = listener
     const dx = s.x - position.x,
       dz = s.z - position.z
     const d = Math.max(6, Math.hypot(dx, dz, s.y - position.y))
-    if (!this.rotorPair && !flight.active && (!s.live || d > 470)) return
+    let nearest: Flight | undefined,
+      range = 470
+    if (!flight.active)
+      for (const f of fleet) {
+        if (!f.ship.piloted || !f.blades) continue
+        const dist = Math.hypot(f.ship.x - position.x, f.ship.y - position.y, f.ship.z - position.z)
+        if (dist < range) {
+          nearest = f
+          range = dist
+        }
+      }
+    if (!this.rotorPair && !flight.active && !nearest && (!s.live || d > 470)) return
     const [local, other] = (this.rotorPair ??= [this.wingBank(), this.wingBank()])
     const heading = (dx * Math.cos(rotation.y) - dz * Math.sin(rotation.y)) / d
     const close = -(dx * Math.sin(s.yaw) + dz * Math.cos(s.yaw)) / d
     const power = flight.active
       ? flight.blades * (0.44 + 0.218 * flight.power + 0.064 * Math.abs(flight.climb / 20))
       : 0
-    local(power, flight.bank * 0.5, 0.64 + 0.36 * flight.blades + 0.27 * flight.power)
+    if (nearest) {
+      const x = nearest.ship.x - position.x,
+        z = nearest.ship.z - position.z
+      const pan = (x * Math.cos(rotation.y) - z * Math.sin(rotation.y)) / Math.max(5, range)
+      const gain =
+        (nearest.blades * (0.45 + 0.32 * nearest.power) * smooth(clamp(1 - range / 470))) /
+        (1 + (range / 83) ** 1.74)
+      local(gain, pan, 0.74 + 0.26 * nearest.blades + 0.24 * nearest.power)
+    } else local(power, flight.bank * 0.5, 0.64 + 0.36 * flight.blades + 0.27 * flight.power)
     other(
       s.live ? (1.23 * smooth(clamp(1 - d / 520))) / (1 + (d / 92) ** 1.72) : 0,
       heading,
@@ -1020,6 +1041,37 @@ export class Soundscape {
     if (this.ctx && this.playing) void this.recordings.pickup(this.ctx, this.bus, kind)
   }
 
+  // A breath of grit opens out across the stereo field and recedes.
+  // Route through the effects bus, leaving the current score uninterrupted.
+  vision() {
+    const ctx = this.ctx
+    if (!ctx || !this.playing || !this.volume) return
+    const t = ctx.currentTime
+    for (const side of [-1, 1]) {
+      const dust = ctx.createBufferSource()
+      dust.buffer = this.buffer
+      dust.loop = true
+      const filter = ctx.createBiquadFilter()
+      filter.type = 'bandpass'
+      filter.Q.value = 3.6
+      filter.frequency.setValueAtTime(1800 + 270 * side, t)
+      filter.frequency.exponentialRampToValueAtTime(230 + 20 * side, t + 1.5)
+      filter.frequency.exponentialRampToValueAtTime(610, t + 5.3)
+      const gain = ctx.createGain()
+      gain.gain.setValueAtTime(0, t)
+      gain.gain.linearRampToValueAtTime(0.41, t + 0.67)
+      gain.gain.exponentialRampToValueAtTime(0.06, t + 2.9)
+      gain.gain.linearRampToValueAtTime(0.19, t + 4.6)
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 5.8)
+      const pan = ctx.createStereoPanner()
+      pan.pan.setValueAtTime(0, t)
+      pan.pan.linearRampToValueAtTime(side * 0.93, t + 1.45)
+      pan.pan.linearRampToValueAtTime(0, t + 5.6)
+      dust.connect(filter).connect(gain).connect(pan).connect(this.bus)
+      dust.start(t, side > 0 ? 0.91 : 0)
+      dust.stop(t + 5.8)
+    }
+  }
   alarm(count: number, flash: boolean) {
     const ctx = this.ctx
     if (!ctx || !this.playing || !this.volume) return
@@ -1167,7 +1219,11 @@ export class Soundscape {
     const pan = ctx.createStereoPanner()
     pan.pan.value = Math.sin(bearing) * Math.min(0.91, distance * 0.3)
     pan.connect(this.bus)
-    const gain = arrived ? 0.69 : (f.mine ? 0.74 : power) / (1 + distance / (blast ? 72 : 25))
+    const gun = k === 'maula' || k === 'lasgun' || k === 'launcher' || k === 'cutter'
+    const gain = arrived
+      ? 0.69
+      : (f.mine ? (gun ? 1.12 : 0.74) : power) / (1 + distance / (blast ? 72 : gun ? 39 : 25))
+    if (gun) this.recordings.discharge(ctx, pan, k, t, distance, gain)
     const band = (
       hz: number,
       to: number,
@@ -1328,7 +1384,12 @@ export class Soundscape {
       band(423, 2310, 1.12, 0.616, 0.47)
       band(2300, 1670, 3, 0.042, 0.22, true, 0.14)
     } else {
-      const scale = k === 'maula' ? 0.39 : 1
+      if (k === 'maula') {
+        band(255, 88, 0.85, 0.28, 0.18, true)
+        band(4500, 1240, 1.5, 0.86, 0.095)
+        band(2340, 970, 3.3, 0.5, 0.066, false, 0.092)
+      }
+      const scale = k === 'maula' ? 0.59 : 1
       band(231, 59, 1.28, 1.65 * scale, 0.53 * scale)
       band(157, 59, 1, 0.161 * scale, 0.55 * scale, true)
       band(2473, 610, 0.83, 0.376, 0.216)

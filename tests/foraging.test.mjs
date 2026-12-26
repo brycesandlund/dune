@@ -97,17 +97,22 @@ test('survey instruments, full reservoirs and individually replenishing water co
   assert.equal(t.life.water, 1)
   const drink = () => act(r, t, { kind: 'take', id: water.id })
   drink()
-  drink()
-  assert.equal(r.spent.size, 0)
+  assert.equal(t.j.flasks, 1)
+  assert.equal(t.life.water, 1)
+  assert.equal(r.spent.size, 1)
   assert.ok(equipment(t.found).thermometer)
   t.life.water = 0.12
-  for (let i = 3; i > 0; i--) {
+  r.tick(40)
+  assert.equal(t.j.flasks, 0)
+  assert.ok(Math.abs(t.life.water - 0.4) < 0.001)
+  r.time += 12
+  for (let i = 2; i > 0; i--) {
     assert.equal(supply(r, water.id, true).count, i)
     drink()
     r.time += 12
   }
   assert.equal(supply(r, water.id, true).count, 0)
-  assert.ok(Math.abs(t.life.water - 0.96) < 1e-8)
+  assert.ok(Math.abs(t.life.water - 0.96) < 0.001)
   drink()
   assert.ok(t.life.water < 0.97)
   r.time += 144
@@ -328,6 +333,7 @@ for (const [where, x, z] of [
     draw(t.j, 'lasgun')
     act(r, t, { kind: 'fire' })
     assert.ok(r.fieldLife.state.bodies[target.id])
+    assert.ok(Object.keys(t.j.alarms).length > 0, 'defenders respond to an attack on the crowd')
     place(r, t, target.x, target.z + 1)
     for (let i = 2; i <= 21; i++) r.tick(40 * i)
     r.fieldLife.visit(t.p, 10, (q) => assert.notEqual(q.id, target.id))
@@ -386,6 +392,7 @@ for (const heavy of [false, true]) {
 
 test('an airborne target remains hittable for the render delay, never through cover or after the buffer expires', () => {
   const { r, t } = fixture()
+  r.time = START // Fixed hawk trajectory for the lag compensation check.
   place(r, t, 1800, -560)
   r.tick(40)
   const original = r.fieldLife.wildlife.visible.get('sky/5,-1')

@@ -89,16 +89,19 @@ export function procession(make: Pool, escort: Batch, flags: Record<Banner, Batc
     const arrival = win >= 0 ? win : banner === 'Harkonnen' ? time - w.occupied : 100
     const unfurl = 0.012 + 0.988 * smooth(clamp(arrival / 3.95))
     const t = time * 1.31
-    batch.put(city.x - 34, cityLevel + 32, city.z, 0, 1, 0, 0, t, unfurl)
+    if (!life.destroyed(city.x - 34, city.z))
+      batch.put(city.x - 34, cityLevel + 32, city.z, 0, 1, 0, 0, t, unfurl)
     for (const s of sides) {
-      batch.put(city.x - 16, cityLevel + 38, city.z + s * 26, 0, 0.674, 0, 0, t + 2 * s, unfurl)
-      batch.put(city.x + 546, cityLevel + 73, city.z + s * 42, 0, 1.87, 0, 0, t + s * 0.57, unfurl)
+      if (!life.destroyed(city.x - 16, city.z + s * 26))
+        batch.put(city.x - 16, cityLevel + 38, city.z + s * 26, 0, 0.674, 0, 0, t + 2 * s, unfurl)
+      if (!life.destroyed(city.x + 546, city.z + s * 42))
+        batch.put(city.x + 546, cityLevel + 73, city.z + s * 42, 0, 1.87, 0, 0, t + s * 0.57, unfurl)
     }
     if (win < 0 || dx > 580 || Math.abs(dz) > 459) return
     for (const s of sides)
       for (let i = 0; i < 24; i++) {
         const { id, x, z, yaw: angle, scale, advance } = escortAt(win, s, i)
-        if (life.state.bodies[id]) continue
+        if (life.state.bodies[id] || life.destroyed(x, z)) continue
         const lift = win - 5 - i * 0.23
         const salute = smooth(clamp(lift / 0.64)) * smooth(clamp((17 - lift) / 4))
         const step = (advance > 0 && advance < 1 ? 1 : 0.043) * Math.sin(time * 8.23 + 0.87 * i)

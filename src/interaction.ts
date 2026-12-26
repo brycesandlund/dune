@@ -1,6 +1,7 @@
 import { remainsName, yields } from './campaign/fieldLife.ts'
 import { opposes } from './campaign/house.ts'
 import { talkHeight, talkRange } from './people/lessons.ts'
+import { fillAtWell, maxFlasks, refit, refitId, needsRefit } from './stores.ts'
 import { rackId, type Action as Command } from './online/protocol.ts'
 import type { createWorld } from './world.ts'
 import {
@@ -126,10 +127,24 @@ export function interaction(
     const item = world.lockers.contact(p, j)
     if (item)
       return {
-        label: 'Recover ' + supplies[item.id],
+        label: has(j, item.id)
+          ? item.id === 'suspensor'
+            ? 'Refuel harness'
+            : 'Restock ' + supplies[item.id]
+          : 'Recover ' + supplies[item.id],
         run: () => {
           if (send) return send({ kind: 'take', id: rackId(item) })
+          if (has(j, item.id)) {
+            if (!needsRefit(j, item.id)) return
+            refit(j, item.id)
+            world.lockers.spent.add(refitId(rackId(item)))
+            pickup('clasp')
+            save()
+            message(item.id === 'suspensor' ? 'Harness refueled' : 'Reserve full')
+            return
+          }
           if (!award(j, item.id)) return
+          world.lockers.spent.add(rackId(item))
           pickup('clasp')
           let hint = ''
           if (item.id === 'stillsuit') {
@@ -151,17 +166,19 @@ export function interaction(
         },
       }
     for (const b of burrows) {
-      // E refills the flask to full on every visit. The blue lamp at
-      // the left of the entrance marks the safe drinking fountain.
-      if (life.water < 0.995 && drinkingWater(p, b) && !world.works.ruinedSection(b, fountain.section))
+      if (
+        (life.water < 0.995 || (j.flasks ?? 0) < maxFlasks) &&
+        drinkingWater(p, b) &&
+        !world.works.ruinedSection(b, fountain.section)
+      )
         return {
-          label: 'Refill drinking water',
+          label: 'Drink and fill all flasks',
           run: () => {
             if (send) return send({ kind: 'refill' })
-            life.water = 1
+            fillAtWell(j, life)
             pickup('flask')
             save()
-            message('Water full')
+            message('Water and flasks full')
           },
         }
       if (b.vault || has(j, 'memory') || world.works.ruinedDais(b)) continue

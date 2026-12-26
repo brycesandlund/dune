@@ -1,3 +1,4 @@
+import { flaskCount } from './stores.ts'
 import { has, inHand, type HandItem, type Journey } from './journey.ts'
 import { loadout, passiveKit, switchable } from './loadout.ts'
 import type { Equipment } from './sites.ts'
@@ -36,9 +37,10 @@ export function inventory(j: Journey, kit: Equipment, p: Player, shared: boolean
   const rows = loadout(j, kit, shared)
   const active = inHand(j)
   const enabled = switchable(p)
-  const worn = passiveKit(j, kit)
+  const worn = [flaskCount(j), ...passiveKit(j, kit)]
   if (has(j, 'shield')) worn.push('Shield belt  [H]  ' + (j.shield ? 'on' : 'off'))
-  if (shared && has(j, 'suspensor')) worn.push('Suspensor  [V]  ' + (p.floating ? 'on' : 'off'))
+  if (shared && has(j, 'suspensor'))
+    worn.push('Suspensor  [V]  ' + Math.ceil((j.fuel ?? 1) * 100) + '% fuel')
   const state = JSON.stringify([rows, active, enabled, worn, p.airborne])
   if (list.dataset.state === state) return
   list.dataset.state = state

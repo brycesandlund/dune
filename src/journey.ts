@@ -41,6 +41,13 @@ export interface Journey {
   // an entry. One strike is enough to reconstruct its entire footprint.
   damage?: Record<string, number>
   releasedAt?: number
+  alarms?: import('./people/alarm.ts').Alarms
+  flasks?: number
+  fuel?: number
+  ammo?: import('./stores.ts').Armory
+  // One store per airframe. The first aircraft retains its original save keys.
+  hangars?: { flight?: Airframe; ordnance?: import('./stores.ts').Armory }[]
+  ordnance?: import('./stores.ts').Armory
   equipped?: Weapon
   tool?: HandTool
   // A rider from an older checkpoint already owns the pair from the lesson.
@@ -55,6 +62,12 @@ export function newJourney(): Journey {
 export function has(j: Journey, what: Reward) {
   return j.marks.includes(what) || (what === 'step' && j.marks.includes('handbook'))
 }
+// Each traveller charts their own entrances. Knowing the reserve
+// bearings is the only shortcut to marking an unvisited gallery.
+export function mapped(j: Journey, hall: (typeof burrows)[number]) {
+  return j.marks.includes('passage/' + burrows.indexOf(hall)) || (hall.vault && has(j, 'vault'))
+}
+
 export function ownsHooks(j: Journey) {
   return j.hookPair ?? has(j, 'ride')
 }
@@ -107,7 +120,8 @@ export function validDamage(before: Journey['damage'], next: Journey['damage']) 
   for (const k of Object.keys(next)) {
     // Extra suffixes are cleared piles of masonry on a large city lot.
     if (next[k] === 101 && /^[abw]\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(k)) continue
-    if (!/^(?:camp|pass|dock|[abgwf]\d{1,3}|[ypsl]-?\d{1,7},-?\d{1,7})\.\d{1,3}$/.test(k)) return false
+    if (!/^(?:camp|pass|dock\d?|[abgwf]\d{1,3}|[ypsl]-?\d{1,7},-?\d{1,7})\.\d{1,3}$/.test(k))
+      return false
     if (!Number.isSafeInteger(next[k]) || next[k] < 1 || next[k] > 101) return false
   }
   return true

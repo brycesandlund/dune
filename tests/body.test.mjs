@@ -4,7 +4,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { bootOrigin, Pose, sides } from '../src/pose.ts'
 import { Robe } from '../src/robe.ts'
 import { displayJacket, travelClothes } from '../src/outfit.ts'
-import { Player } from '../src/player.ts'
+import { Player, SPRINT_SPEED } from '../src/player.ts'
 import { footfall } from '../src/gait.ts'
 
 const flat = { sample: () => 0 }
@@ -181,7 +181,7 @@ test('the drape stays joined through strides and crouches on a slope', () => {
 test('walk and sprint keep cadence consistent and move the arms opposite the boots', () => {
   for (const sprint of [false, true]) {
     const keys = new Set(sprint ? ['KeyW', 'ShiftLeft'] : ['KeyW'])
-    const speed = sprint ? 6.6 : 3.05
+    const speed = sprint ? SPRINT_SPEED : 3.05
     const pose = new Pose()
     for (const rate of [24, 60, 120]) {
       const p = new Player(flat)
@@ -190,11 +190,11 @@ test('walk and sprint keep cadence consistent and move the arms opposite the boo
       for (let frame = 0; frame < 2 * rate; frame++) {
         p.move(1 / rate, keys, (...hit) => hits.push(hit), 0)
       }
-      close(p.phase, (2 * speed) / (sprint ? 1.81 : 1.13))
+      close(p.phase, (2 * speed) / (sprint ? 1.9 : 1.13))
       close(p.bob, 0)
       assert.equal(hits.length, Math.floor(p.phase))
       for (let i = 1; i < hits.length; i++) {
-        close(hits[i][1] - hits[i - 1][1], sprint ? 1.81 : 1.13)
+        close(hits[i][1] - hits[i - 1][1], sprint ? 1.9 : 1.13)
       }
       for (const phase of [0, 1]) {
         p.phase = phase
@@ -266,5 +266,17 @@ test('an upright trained sandwalk breaks up footfalls without changing crossing 
     assert.ok(regular.times < 0.05 && regular.strides < 0.001)
     assert.ok(broken.times > 0.52 && broken.strides > 0.35)
     assert.ok(Math.abs(regular.distance - broken.distance) < 0.3)
+  }
+})
+
+test('trained sprint preserves the irregular gait and nearly full running pace', () => {
+  for (const hz of [25, 60, 120]) {
+    const p = new Player(flat)
+    p.yaw = 0
+    const start = p.z
+    const keys = new Set(['ShiftLeft', 'KeyX', 'KeyW'])
+    for (let i = 0; i < 10 * hz; i++) p.move(1 / hz, keys, () => {}, 1, 1, 1, true)
+    assert.ok(p.z - start > 71 && p.z - start < 79)
+    assert.ok(p.shuffle > 0.99 && p.phase < 50)
   }
 })

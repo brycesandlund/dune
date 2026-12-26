@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { basinsIn, noiseSeed, floorHeight } from '../src/geography.ts'
-import { camp } from '../src/landmarks.ts'
+import { weapons } from '../src/arms.ts'
+import { rackId } from '../src/online/protocol.ts'
+import { crewCamp } from '../src/landmarks.ts'
 import { guardPost } from '../src/people/patrol.ts'
 import { atBasin } from '../src/works/operation.ts'
 import { resolve, obstruction } from '../src/works/space.ts'
@@ -14,6 +16,26 @@ const nearest = (kind) =>
 function works(site) {
   return { site, boxes: industrialFloor(site.level, site.yard), reach: 200 }
 }
+
+test('each extra traveller opens a different case before any duplicate weapon, without moving old racks', () => {
+  for (const b of basinsIn(7109, 0, 0, 4000, noise)) {
+    let previous = []
+    for (let players = 1; players <= 16; players++) {
+      const camp = crewCamp(b, players)
+      if (previous.length) {
+        assert.deepEqual(camp.slice(0, -1), previous)
+        assert.equal(new Set(camp.map(rackId)).size, camp.length)
+      }
+      const guns = camp.filter((p) => p.id in weapons).map((p) => p.id)
+      const count = ['maula', 'sword', 'lasgun', 'launcher', 'cutter'].map(
+        (id) => guns.filter((g) => g === id).length,
+      )
+      assert.equal(guns.length, (b.rich ? 2 : 3) + players - 1)
+      assert.ok(Math.max(...count) - Math.min(...count) <= 1)
+      previous = camp
+    }
+  }
+})
 
 test('the original works, stripped wind traps and wrecked freight fan stream independently', () => {
   assert.equal(nearest('tower').x, 224)
@@ -33,7 +55,7 @@ test('the original works, stripped wind traps and wrecked freight fan stream ind
 test('on every abandoned site the cases and resting positions are clear of steel', () => {
   for (const s of sites) {
     const yard = works(s)
-    for (const point of [...camp(s), ...guardPost(s).flatMap((p) => [p, ...p.route])]) {
+    for (const point of [...crewCamp(s, 16), ...guardPost(s).flatMap((p) => [p, ...p.route])]) {
       const q = { ...point, y: floorHeight(noise, point.x, point.z, s) }
       assert.equal(resolve(q, yard, 0.42), false, s.yard + ' ' + JSON.stringify(point))
     }

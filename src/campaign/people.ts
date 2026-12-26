@@ -37,7 +37,7 @@ export function footTraffic(r: { span: number; angle: number; pace: number; phas
 
 // Real, interactive sentries and residents. Large distant foot traffic
 // uses the same streets but needs no socket or skeleton of its own.
-export function garrison(p: Place, add: (post: Posting) => void) {
+export function garrison(p: Place | undefined, add: (post: Posting) => void) {
   const post = (
     id: string,
     x: number,
@@ -47,7 +47,7 @@ export function garrison(p: Place, add: (post: Posting) => void) {
     walk: number,
     role: Posting['role'] = 'guard',
   ) => {
-    if (rangeTo({ x, z }, p) > 1150) return
+    if (p && rangeTo({ x, z }, p) > 1150) return
     add({
       id,
       x,
@@ -64,7 +64,7 @@ export function garrison(p: Place, add: (post: Posting) => void) {
       weapon: id.startsWith('tribe/') ? (k % 7 ? 'crysknife' : 'maula') : k % 3 ? 'lasgun' : 'maula',
     })
   }
-  if (rangeTo(p, city) < 1800) {
+  if (!p || rangeTo(p, city) < 1800) {
     for (let i = 0; i < 18; i++) {
       const s = i % 2 ? -1 : 1
       post(
@@ -79,11 +79,11 @@ export function garrison(p: Place, add: (post: Posting) => void) {
   }
   for (const b of boroughs) {
     const x = city.x + b.x,
-      z = city.z + b.z + (b.j < 0 ? 177.5 : -177.5)
-    if (rangeTo(p, { x, z }) > 1050) continue
+      z = city.z + b.z + (b.j < 0 ? 175.2 : -175.2)
+    if (p && rangeTo(p, { x, z }) > 1050) continue
     post('ward/' + b.key, x - 74, z, b.i % 4, 1, 146)
   }
-  if (rangeTo(p, south) < 1120) {
+  if (p && rangeTo(p, south) < 1120) {
     const roll = rand(cellSeed(397, 1, 42))
     for (let i = 0; i < 32; i++) {
       const a = i * 0.81
@@ -101,8 +101,57 @@ export function garrison(p: Place, add: (post: Posting) => void) {
     }
   }
 }
+// Relief columns occupy different points on the actual street grid.
+// They spread from the old court to the far wards. The shift is part of
+// the ID so yesterday's dead cannot consume today's reinforcements.
+const housePosts: Posting[] = []
+garrison(undefined, (p) => housePosts.push(p))
+export const cityGuards: readonly Posting[] = housePosts
+export function streetName(p: Place) {
+  return p.x > city.x - 140
+    ? 'Eastern gate'
+    : p.x < city.x - 1680
+      ? 'Western wards'
+      : p.z < city.z
+        ? 'Northern wards'
+        : 'Southern wards'
+}
+const avenues = cityGuards.filter((p) => p.id.startsWith('ward/'))
+export function reliefSize(day: number) {
+  // Four reinforcements per street at full occupation. After the streets fill,
+  // fresh arrivals replace losses at dawn and hunt players in mobile squads.
+  return day < 1 ? 0 : Math.min(avenues.length * 4, 12 + (day - 1) * (10 + day * 2))
+}
+export function reliefPost(day: number, slot: number): Posting {
+  const rank = Math.floor(slot / avenues.length)
+  const anchor = avenues[(slot * 17) % avenues.length]
+  const side = rank % 2 ? -1 : 1
+  const x = anchor.x + 18 + rank * 29
+  const z = anchor.z + side * 1.7
+  const veteran = slot % 4 === 0
+  return {
+    id: 'relief/' + day + '/' + slot,
+    role: 'guard',
+    variant: slot % 4,
+    weapon: veteran && slot % 8 === 0 ? 'sword' : slot % 3 === 1 ? 'maula' : 'lasgun',
+    sardaukar: veteran,
+    x,
+    z,
+    yaw: side * 1.57,
+    route: [
+      { x: x + side * 24, z },
+      { x, z },
+    ],
+  }
+}
 export function dropPost(w: War | undefined, id: string): Posting | undefined {
   if (id === 'prefect') return trialPost
+  if (id.startsWith('relief/')) {
+    const [, day, slot] = id.split('/').map(Number)
+    if (Number.isSafeInteger(day) && Number.isSafeInteger(slot) && slot >= 0 && slot < reliefSize(day))
+      return reliefPost(day, slot)
+    return
+  }
   if (id.startsWith('remnant/')) return remnant.find((p) => p.id === id)
   if (!w || !id.startsWith('lance/')) return
   const [, n, k] = id.split('/')
@@ -134,6 +183,7 @@ export function friendly(w: War | undefined, t: number, post: Posting) {
   return post.id.startsWith('remnant/') || !isGuard(post) || !hostile(w, t) || relieved(w, t, post)
 }
 export function deployed(w: War, id: string) {
+  if (id.startsWith('relief/')) return !!w.garrison && id.startsWith('relief/' + w.garrison.day + '/')
   if (id.startsWith('lance/')) {
     const carrier = 'drop-' + id.split('/')[1]
     return !w.victory && w.patrols.some((p) => p.id === carrier)

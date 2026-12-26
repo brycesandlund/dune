@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import WebSocket from 'ws'
+import { openingTime } from '../src/cycle.ts'
 import { multiplayer } from '../server/hub.mjs'
 import { meeting } from '../server/meeting.ts'
 import { trial } from '../src/trial/duel.ts'
@@ -13,11 +14,11 @@ import { openStore } from '../server/store.mjs'
 import { PROTOCOL, decodeFrame, GRACE_MS, REVIVE_MS } from '../src/online/protocol.ts'
 
 const timeout = () => AbortSignal.timeout(4000)
-async function host(t, filename = ':memory:', start = 100, voices = null) {
+async function host(t, filename = ':memory:', start = 100, voices = null, single = false) {
   let now = start
   const store = openStore(filename)
   const server = createServer((req, res) => game.accounts(req, res, () => res.writeHead(404).end()))
-  const game = multiplayer(server, { store, voices, automatic: false, clock: () => now })
+  const game = multiplayer(server, { store, voices, single, automatic: false, clock: () => now })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const origin = 'http://127.0.0.1:' + server.address().port
@@ -44,10 +45,10 @@ async function host(t, filename = ':memory:', start = 100, voices = null) {
       cookie: r.headers.get('set-cookie')?.split(';')[0] ?? cookie,
     }
   }
-  async function enter(cookie, seed, sex = 'woman', details = {}) {
+  async function enter(cookie, seed, sex = 'woman', details = {}, autoStart = true) {
     const ws = new WebSocket(url, { headers: { Origin: origin, Cookie: cookie } })
     clients.add(ws)
-    const first = next(ws)
+    const first = next(ws, autoStart)
     await once(ws, 'open', { signal: timeout() })
     ws.send(JSON.stringify({ type: 'join', protocol: PROTOCOL, seed, sex, ...details }))
     const packet = await first
@@ -72,8 +73,26 @@ async function host(t, filename = ':memory:', start = 100, voices = null) {
   }
 }
 const previous = new WeakMap()
-async function next(ws) {
-  const [raw] = await once(ws, 'message', { signal: timeout() })
+async function next(ws, autoStart = false) {
+  let started = false
+  const raw = await new Promise((resolve, reject) => {
+    const signal = timeout()
+    const receive = (data) => {
+      const packet = JSON.parse(data.toString())
+      if (autoStart && packet.type === 'gathering') {
+        if (packet.host && !started) ws.send(JSON.stringify({ type: 'start' }))
+        started ||= packet.host
+        return
+      }
+      ws.off('message', receive)
+      resolve(data)
+    }
+    signal.addEventListener('abort', () => {
+      ws.off('message', receive)
+      reject(signal.reason)
+    })
+    ws.on('message', receive)
+  })
   const p = JSON.parse(raw.toString())
   if (p.type === 'joined') previous.set(ws, (p.frame = decodeFrame(p.frame)))
   if (p.type === 'frame') {
@@ -88,6 +107,324 @@ async function disconnect({ ws, serverSocket }) {
   ws.close()
   await closed
 }
+
+test('a rescuer connecting just before a heartbeat still gets time to join', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const h = await host(t)
+  const { cookie } = await h.visit()
+  const open = async () => {
+    const ws = new WebSocket(h.url, { headers: { Origin: h.origin, Cookie: cookie } })
+    await once(ws, 'open', { signal: timeout() })
+    return ws
+  }
+  const rescuer = await open(),
+    idle = await open()
+  const idleClosed = once(idle, 'close', { signal: timeout() })
+  const advance = (ms) => {
+    h.advance(ms)
+    t.mock.timers.tick(ms)
+  }
+  // The global timer can fire only milliseconds after the handshake.
+  t.mock.timers.tick(4999)
+  advance(1)
+  const joined = next(rescuer)
+  rescuer.send(JSON.stringify({ type: 'join', protocol: PROTOCOL, seed: 72, sex: 'woman' }))
+  assert.equal((await joined).type, 'gathering')
+  const ready = next(rescuer)
+  rescuer.send(JSON.stringify({ type: 'start' }))
+  assert.equal((await ready).type, 'joined')
+  advance(5000)
+  await idleClosed
+  assert.equal(rescuer.readyState, WebSocket.OPEN)
+  rescuer.close()
+})
+
+test('a gathering has no world or clock, transfers the start button and admits the whole party at the same hour', async (t) => {
+  const h = await host(t)
+  const [a, b, c, d] = await Promise.all(Array.from({ length: 4 }, () => h.visit()))
+  const wait = (who, seed = 607) => h.enter(who.cookie, seed, 'man', {}, false)
+  const first = await wait(a)
+  assert.deepEqual(first.packet, { type: 'gathering', host: true, count: 1 })
+  const arrival = next(first.ws)
+  const second = await wait(b)
+  assert.deepEqual(second.packet, { type: 'gathering', host: false, count: 2 })
+  assert.equal((await arrival).count, 2)
+  const other = await wait(d, 608)
+  assert.equal(other.packet.count, 1)
+  h.advance(120000)
+  assert.equal(h.game.worlds.size, 0)
+  assert.equal(h.store.exists(607), false)
+  assert.equal((await h.visit(a.cookie)).data.worlds.length, 0)
+  const audio = (url, cookie) => h.game.connected({ url, headers: { cookie } })
+  assert.equal(audio('/api/music/lobby', a.cookie), true)
+  assert.equal(audio('/api/music/lobby', ''), false)
+  assert.equal(audio('/api/music/205', b.cookie), false)
+  const promoted = next(second.ws)
+  first.ws.close()
+  assert.deepEqual(await promoted, { type: 'gathering', host: true, count: 1 })
+  const roster = next(second.ws)
+  const third = await wait(c)
+  assert.equal((await roster).count, 2)
+  const begin = Promise.all([next(second.ws), next(third.ws)])
+  second.ws.send(JSON.stringify({ type: 'start' }))
+  for (const joined of await begin) {
+    assert.equal(joined.type, 'joined')
+    assert.equal(joined.frame.time, openingTime(607))
+  }
+  assert.equal(h.room(607).party.size, 2)
+  assert.ok(h.store.exists(607))
+  assert.ok(!h.store.exists(608))
+  assert.equal((await wait(a)).packet.type, 'joined')
+  assert.equal(audio('/api/music/205', b.cookie), true)
+})
+
+test('one local world survives restart, rejects stale links and rolls over once on a wipe', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'single-world-'))
+  const file = join(dir, 'one.db')
+  try {
+    const h = await host(t, file, 100, null, true)
+    const a = await h.visit(),
+      b = await h.visit()
+    const seed = a.data.current
+    assert.equal(b.data.current, seed)
+    const c = await h.enter(a.cookie, seed)
+    const d = await h.enter(b.cookie, seed)
+    const nextWorld = (cookie, next) => h.visit(cookie, '/new', { next })
+    assert.equal((await nextWorld(a.cookie, seed + 1)).status, 409)
+    const room = h.room(seed)
+    for (const p of room.party.values()) room.down(p, 'combat', 100)
+    const frame = next(c.ws),
+      second = next(d.ws)
+    h.advance(80)
+    const dest = (await frame).nextSeed
+    assert.ok(dest && dest === (await second).nextSeed)
+    const swapped = next(d.ws)
+    const responses = await Promise.all([nextWorld(a.cookie, dest), nextWorld(b.cookie, dest)])
+    assert.deepEqual(
+      responses.map((x) => x.status),
+      [200, 200],
+    )
+    assert.equal((await swapped).nextSeed, dest)
+    assert.equal(h.room(seed), undefined)
+    assert.equal((await h.enter(a.cookie, seed)).packet.type, 'error')
+    assert.equal(h.store.exists(dest), false)
+    h.stop()
+    const reboot = await host(t, file, 800, null, true)
+    const profile = await reboot.visit(a.cookie)
+    assert.deepEqual(profile.data, { current: dest, worlds: [] })
+    reboot.stop()
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a wiped party can regroup in one fresh lobby without starting it or forfeiting rescue', async (t) => {
+  const h = await host(t)
+  const origin = 407
+  const accounts = await Promise.all([h.visit(), h.visit(), h.visit()])
+  const group = await Promise.all(accounts.map(({ cookie }) => h.enter(cookie, origin)))
+  const room = h.room(origin)
+  const players = Array.from(room.party.values())
+  async function tick(ms = 80) {
+    const frames = Promise.all(group.map((client) => next(client.ws)))
+    h.advance(ms)
+    return frames
+  }
+  room.down(players[0], 'combat', 100)
+  room.down(players[1], 'thirst', 100)
+  assert.ok((await tick()).every((f) => f.nextSeed === undefined))
+  room.down(players[2], 'worm', 180)
+  const wipe = await tick()
+  const dest = wipe[0].nextSeed
+  assert.ok(Number.isInteger(dest) && dest !== origin)
+  assert.ok(wipe.every((f) => f.nextSeed === dest && f.self.down))
+  assert.equal(h.store.exists(dest), false)
+  assert.ok((await tick()).every((f) => f.nextSeed === dest))
+
+  const first = group.shift()
+  await disconnect(first)
+  const wait = ({ cookie }) => h.enter(cookie, dest, 'woman', {}, false)
+  const leader = await wait(accounts[0])
+  assert.deepEqual(leader.packet, { type: 'gathering', host: true, count: 1 })
+  assert.ok((await tick()).every((f) => f.nextSeed === dest))
+  const arrival = next(leader.ws)
+  const guest = await wait(accounts[1])
+  assert.equal((await arrival).count, 2)
+  assert.equal(guest.packet.host, false)
+  assert.equal(h.store.exists(dest), false)
+  const joined = Promise.all([next(leader.ws), next(guest.ws)])
+  leader.ws.send(JSON.stringify({ type: 'start' }))
+  for (const f of await joined) {
+    assert.equal(f.seed, dest)
+    assert.equal(f.frame.time, openingTime(dest))
+    assert.equal(f.frame.self.down, undefined)
+    assert.equal(f.frame.nextSeed, undefined)
+  }
+  // The final player can still follow after the new host starts.
+  assert.ok((await tick()).every((f) => f.nextSeed === dest))
+  const late = await wait(accounts[2])
+  assert.equal(late.packet.type, 'joined')
+  assert.equal(h.room(dest).party.size, 3)
+  assert.equal(players[0].down.left, REVIVE_MS - 240)
+  const rescue = await h.enter(accounts[0].cookie, origin)
+  assert.equal(rescue.packet.identity.id, first.packet.identity.id)
+  assert.equal(rescue.packet.frame.self.down.left, players[0].down.left)
+  assert.equal(rescue.packet.frame.nextSeed, dest)
+  // A living rescuer on the original seed clears the offer for everyone.
+  const helper = await h.enter((await h.visit()).cookie, origin)
+  assert.equal(helper.packet.frame.nextSeed, undefined)
+  assert.ok((await tick()).every((f) => f.nextSeed === undefined))
+})
+
+test('an expired life can follow the party when the last survivor falls later', async (t) => {
+  const h = await host(t)
+  const { cookie } = await h.visit()
+  const early = await h.enter(cookie, 121)
+  const survivor = await h.enter((await h.visit()).cookie, 121)
+  const room = h.room(121)
+  const [a, b] = room.party.values()
+  room.down(a, 'combat', 100)
+  const expired = next(early.ws)
+  const live = next(survivor.ws)
+  h.advance(REVIVE_MS)
+  assert.deepEqual(await expired, { type: 'expired' })
+  assert.equal((await live).nextSeed, undefined)
+  assert.equal(room.party.size, 1)
+  assert.equal((await h.visit(cookie)).data.worlds.length, 0)
+  assert.equal(h.game.connected({ headers: { cookie } }), false)
+  room.down(b, 'worm', 100 + REVIVE_MS)
+  const follow = next(early.ws)
+  const final = next(survivor.ws)
+  const end = once(early.ws, 'close', { signal: timeout() })
+  h.advance(80)
+  const { nextSeed } = await final
+  assert.ok(nextSeed)
+  assert.deepEqual(await follow, { type: 'regroup', nextSeed })
+  await end
+  assert.equal(room.party.size, 1)
+  assert.equal(h.store.exists(nextSeed), false)
+})
+
+test('a disconnected survivor does not block a fresh invitation and a reconnect restores the rescue window', async (t) => {
+  const h = await host(t)
+  const { cookie } = await h.visit()
+  const survivor = await h.enter(cookie, 570)
+  const stranded = await h.enter((await h.visit()).cookie, 570)
+  const room = h.room(570)
+  const [, p] = room.party.values()
+  room.down(p, 'worm', 100)
+  await disconnect(survivor)
+  const frame = next(stranded.ws)
+  h.advance(80)
+  assert.ok((await frame).nextSeed)
+  await h.enter(cookie, 570)
+  const back = next(stranded.ws)
+  h.advance(80)
+  assert.equal((await back).nextSeed, undefined)
+  assert.ok(p.down)
+})
+
+test('waiting out revival or reloading the server keeps the same regroup seed', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dune-regroup-'))
+  const file = join(dir, 'desert.sqlite')
+  try {
+    const h = await host(t, file)
+    const { cookie } = await h.visit()
+    const first = await h.enter(cookie, 705)
+    const room = h.room(705)
+    room.down(room.party.values().next().value, 'thirst', 100)
+    const frame = next(first.ws)
+    h.advance(80)
+    const { nextSeed } = await frame
+    assert.ok(nextSeed)
+    h.stop()
+    const again = await host(t, file, 1500)
+    const joined = await again.enter(cookie, 705)
+    assert.equal(joined.packet.frame.nextSeed, nextSeed)
+    const expires = next(joined.ws)
+    again.advance(REVIVE_MS)
+    assert.deepEqual(await expires, { type: 'expired', nextSeed })
+    assert.equal(again.store.exists(nextSeed), false)
+    const fresh = await again.enter(cookie, 705)
+    assert.equal(fresh.packet.frame.nextSeed, undefined)
+    again.stop()
+  } finally {
+    await rm(dir, { force: true, recursive: true })
+  }
+})
+
+test('a guest cannot launch a new world and cancelling leaves the seed unused', async (t) => {
+  const h = await host(t)
+  const a = await h.enter((await h.visit()).cookie, 712, 'man', {}, false)
+  const more = next(a.ws)
+  const b = await h.enter((await h.visit()).cookie, 712, 'woman', {}, false)
+  assert.equal((await more).count, 2)
+  const denied = next(b.ws),
+    fewer = next(a.ws)
+  b.ws.send(JSON.stringify({ type: 'start' }))
+  assert.match((await denied).message, /only the host/i)
+  assert.deepEqual(await fewer, { type: 'gathering', host: true, count: 1 })
+  const closed = once(a.ws, 'close', { signal: timeout() })
+  a.ws.close()
+  await closed
+  assert.equal(h.game.worlds.size, 0)
+  assert.equal(h.store.exists(712), false)
+  const c = await h.enter((await h.visit()).cookie, 712, 'woman', {}, false)
+  assert.deepEqual(c.packet, { type: 'gathering', host: true, count: 1 })
+})
+
+test('one full crew, an eighth walker and a second pilot share aircraft snapshots over real sockets', async (t) => {
+  const h = await host(t),
+    seed = 123456
+  const clients = await Promise.all(
+    Array.from({ length: 9 }, async () => h.enter((await h.visit()).cookie, seed)),
+  )
+  const room = h.room(seed)
+  const crew = clients.map((c) =>
+    [...room.party.values()].find((q) => q.identity.id === c.packet.identity.id),
+  )
+  async function act(i, seq, actions, mask = 0) {
+    const { ws } = clients[i]
+    const pong = once(ws, 'pong', { signal: timeout() })
+    ws.send(JSON.stringify({ type: 'input', seq, mask, yaw: 0, pitch: 0, aboard: seq > 1, actions }))
+    ws.ping()
+    await pong
+  }
+  const frames = () => {
+    const all = Promise.all(clients.map((c) => next(c.ws)))
+    h.advance(80)
+    return all
+  }
+  for (const [i, q] of crew.entries()) {
+    const s = room.field.fleet[i === 8 ? 1 : 0].ship
+    Object.assign(q.p, { x: s.x + 3.8, y: s.y, z: s.z, airborne: false })
+    await act(i, 1, [{ kind: 'mount' }])
+  }
+  const first = await frames()
+  const ids = [...room.party.values()]
+    .filter((q) => q.craft === room.field.plane)
+    .map((q) => q.identity.id)
+  assert.equal(ids.length, 7)
+  assert.equal(crew.filter((q) => !q.craft).length, 1)
+  for (const frame of first) {
+    assert.deepEqual(frame.plane.crew, ids)
+    assert.equal(frame.airfield[0].driver, crew[8].identity.id)
+    assert.equal(frame.airfield.length, 4)
+  }
+  const index = (seat) => crew.findIndex((q) => q.craft === room.field.plane && q.seat === seat)
+  await act(index(3), 2, [{ kind: 'fire' }])
+  await act(index(1), 2, [{ kind: 'fire' }])
+  const second = await frames()
+  for (const [i, frame] of second.entries()) {
+    if (crew[i].craft === room.field.plane) {
+      assert.ok(frame.plane.waypoint)
+      assert.equal(frame.self.ordnance.lasgun.loaded, 35)
+    } else {
+      assert.equal(frame.plane.waypoint, undefined)
+      assert.equal(frame.self.ordnance, undefined)
+    }
+  }
+})
 
 test('an outdated tab gets a refresh notice before the host opens a world', async (t) => {
   const h = await host(t)
@@ -132,7 +469,7 @@ test('real WebSockets create one shared seed, isolate other seeds and unload emp
     assert.equal(frame.ledger?.provisions ?? start, slots)
     assert.equal(!!frame.ledger, start !== slots)
   }
-  assert.equal(one.players[0].name, undefined)
+  assert.equal(one.players[0].name, right.packet.identity.name)
   assert.ok(!JSON.stringify(one).includes(a.cookie.split('=')[1]))
   assert.equal((await h.visit(a.cookie)).data.worlds.length, 1)
   await disconnect(right)
@@ -453,7 +790,11 @@ test('fatal arena result sends the Trial expiry event, then removes only that li
   u.trial.age = 3.4
   const ended = next(ws)
   h.advance(80)
-  assert.deepEqual(await ended, { type: 'expired', trial: true })
+  const expired = await ended
+  assert.equal(expired.type, 'expired')
+  assert.equal(expired.trial, true)
+  assert.ok(Number.isInteger(expired.nextSeed))
+  assert.equal(h.store.exists(expired.nextSeed), false)
   assert.equal((await h.visit(cookie)).data.worlds.length, 0)
   assert.equal(h.room(63), undefined)
 })

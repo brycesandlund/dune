@@ -1,3 +1,6 @@
+import { PartyScore } from './score.ts'
+import { catalog } from './music.mjs'
+import { randomInt } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
 import { meeting } from './meeting.ts'
 import { dialogue } from './voices.mjs'
@@ -93,10 +96,14 @@ async function rehearsal(req, res, voices) {
   }
 }
 
-function accounts(store, worlds, voices) {
+function accounts(store, worlds, voices, local) {
   return async (req, res, next) => {
     if (req.url === '/api/rehearsal') return rehearsal(req, res, voices)
-    if (!['/api/traveller', '/api/traveller/key', '/api/traveller/recover'].includes(req.url))
+    if (
+      !['/api/traveller', '/api/traveller/key', '/api/traveller/recover', '/api/traveller/new'].includes(
+        req.url,
+      )
+    )
       return next()
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
@@ -133,14 +140,19 @@ function accounts(store, worlds, voices) {
           if (!owner) return reply(401)
           return reply(200, { key: store.key(owner) })
         }
-        const code = JSON.parse(raw)?.key
+        const data = JSON.parse(raw)
+        if (req.url.endsWith('/new')) {
+          if (!local || !owner || !local.advance(data?.next)) return reply(409)
+          return reply(200, {})
+        }
+        const code = data?.key
         const recovery = typeof code === 'string' && store.recover(code)
         if (!recovery) return reply(400)
         owner = identify(recovery)
       }
       // A traveller can return to the lobby before the next checkpoint.
       // Never round their remaining revival time back up to the last save.
-      const entries = store.list(owner)
+      const entries = store.list(owner).filter((w) => !local || w.seed === local.seed)
       for (const entry of entries) {
         const live = worlds.get(entry.seed)?.room.party.get(owner)
         if (live) {
@@ -148,7 +160,7 @@ function accounts(store, worlds, voices) {
           entry.left = live.down?.left ?? 0
         }
       }
-      reply(200, { worlds: entries })
+      reply(200, { worlds: entries, current: local?.seed })
     } catch (error) {
       if (error instanceof SyntaxError) return reply(400)
       console.error('Account store failed', error)
@@ -159,15 +171,65 @@ function accounts(store, worlds, voices) {
 
 export function multiplayer(
   server,
-  { store = openStore(), clock = Date.now, automatic = true, voices = dialogue() } = {},
+  { store = openStore(), clock = Date.now, automatic = true, single = false, voices = dialogue() } = {},
 ) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096, perMessageDeflate: false })
   const worlds = new Map()
+  // A pending invitation is just a group of sockets. No world, character,
+  // lease or simulation time exists until its first traveller confirms.
+  const gatherings = new Map()
+  const tracks = new Map()
+  if (single)
+    void catalog().then((files) => {
+      for (const [id, f] of files) tracks.set(id, f.title)
+    })
+  function freshSeed() {
+    let seed
+    do {
+      seed = randomInt(100000, 1000000)
+    } while (
+      worlds.has(seed) ||
+      gatherings.has(seed) ||
+      store.exists(seed) ||
+      Array.from(worlds.values()).some((h) => h.room.nextSeed === seed)
+    )
+    return seed
+  }
+  const local = single
+    ? {
+        seed: store.currentWorld(freshSeed()),
+        advance(next) {
+          if (!Number.isInteger(next)) return false
+          if (next === this.seed) return true
+          const host = worlds.get(this.seed)
+          if (next !== (host ? host.room.nextSeed : store.destination(this.seed))) return false
+          if (host) {
+            for (const owner of host.peers.keys()) host.room.leave(owner, clock())
+            save(host, clock(), true)
+            worlds.delete(this.seed)
+            for (const { ws } of host.peers.values()) {
+              send(ws, { type: 'regroup', nextSeed: next })
+              ws.close(4002, 'Next world')
+            }
+            host.peers.clear()
+          }
+          store.replaceWorld(next)
+          this.seed = next
+          return true
+        },
+      }
+    : undefined
+  function announce(group) {
+    const first = group.keys().next().value
+    for (const [id, { ws }] of group)
+      send(ws, { type: 'gathering', host: first === id, count: group.size })
+  }
   const sessions = new WeakMap()
   const devices = new WeakMap()
   function connected(req) {
     const token = cookie(req)
     if (!token || closed) return false
+    if (req.url === '/api/music/lobby') return !!store.owner(token)
     for (const ws of sockets.clients) {
       if (ws.joined && ws.readyState === WebSocket.OPEN && devices.get(ws) === token) return true
     }
@@ -182,15 +244,53 @@ export function multiplayer(
     } else store.commit(host.room, now, unload)
     host.saved = now
   }
-  function retire(host) {
-    for (const [owner, data] of host.room.departures) {
+  // One invitation per party wipe. This only chooses an unused address.
+  // Moving is optional and the destination still needs a host to start it.
+  function regroup({ room, visit, retired }) {
+    if (visit) return
+    let down = false
+    for (const t of room.party.values()) {
+      if (!t.online) continue
+      if (!t.down && t.trial?.stage !== 'dead') {
+        if (room.nextSeed !== undefined) {
+          room.nextSeed = undefined
+          room.dirty = true
+        }
+        return
+      }
+      down = true
+    }
+    if (room.nextSeed !== undefined) return
+    // The final life can expire in the same step as the last casualty.
+    if (!down && !retired.size && !Array.from(room.departures.values()).includes(null)) return
+    room.nextSeed = freshSeed()
+    room.dirty = true
+  }
+  function retire({ room, peers, retired, visit }) {
+    const { nextSeed } = room
+    // A traveller may have lost their life before the final survivor fell.
+    // Keep the end screen eligible without keeping a body or a player slot.
+    if (nextSeed !== undefined && retired.size) {
+      for (const ws of retired.values()) {
+        send(ws, { type: 'regroup', nextSeed })
+        ws.close(4002, 'Life ended')
+      }
+      retired.clear()
+    }
+    for (const [owner, data] of room.departures) {
       if (data) continue
-      const trial = host.room.trialLosses.delete(owner)
-      const peer = host.peers.get(owner)
+      const trial = room.trialLosses.delete(owner)
+      const peer = peers.get(owner)
       if (!peer) continue
-      host.peers.delete(owner)
-      send(peer.ws, { type: 'expired', trial: trial || undefined })
-      peer.ws.close(4002, 'Life ended')
+      peers.delete(owner)
+      const { ws } = peer
+      send(ws, { type: 'expired', trial: trial || undefined, nextSeed })
+      if (visit || nextSeed !== undefined) ws.close(4002, 'Life ended')
+      else {
+        ws.joined = false
+        ws.waiting = true
+        retired.set(owner, ws)
+      }
     }
   }
   function tick(now = clock()) {
@@ -209,6 +309,7 @@ export function multiplayer(
           if (!room.party.size) break
         }
         if (host.next <= now) host.next = now + tickMs
+        regroup(host)
         retire(host)
         if (!room.party.size) {
           save(host, now, true)
@@ -217,6 +318,7 @@ export function multiplayer(
         }
         if (room.dirty || now - host.saved >= 2000) save(host, now)
         if (!broadcast) continue
+        const score = host.score?.sample(room, now / 1000, tracks)
         for (const [owner, { ws, cursor }] of peers) {
           const t = room.party.get(owner)
           if (!t || ws.readyState !== WebSocket.OPEN) continue
@@ -225,27 +327,36 @@ export function multiplayer(
             continue
           }
           if (ws.bufferedAmount > 96 * 1024) continue
-          send(ws, cursor.frame(room, t))
+          send(ws, { ...cursor.frame(room, t), score })
           for (const event of t.notes.splice(0)) send(ws, event)
         }
       } catch (error) {
         console.error('World paused', seed, error)
         worlds.delete(seed)
         for (const { ws } of peers.values()) reject(ws, 'World paused. Rejoin in a moment.')
+        for (const ws of host.retired.values()) ws.close(4002, 'Life ended')
       }
     }
   }
-  function connect(ws, owner, local) {
-    let host, traveller
+  function connect(ws, owner, isLoopback) {
+    let host, traveller, waiting
     let count = 0,
       start = clock()
     ws.seen = start
     ws.on('pong', () => {
-      ws.seen = clock()
+      if (ws.joined || ws.waiting) ws.seen = clock()
     })
     ws.on('error', () => ws.terminate())
     ws.on('close', () => {
-      if (closed || !host || host.peers.get(owner)?.ws !== ws) return
+      if (closed) return
+      if (waiting?.group.get(owner)?.ws === ws) {
+        const { group, seed } = waiting
+        group.delete(owner)
+        if (!group.size) gatherings.delete(seed)
+        else announce(group)
+      }
+      if (host?.retired.get(owner) === ws) host.retired.delete(owner)
+      if (!host || host.peers.get(owner)?.ws !== ws) return
       host.peers.delete(owner)
       host.room.leave(owner, clock())
       if (host.visit) worlds.delete(host.visit)
@@ -263,6 +374,19 @@ export function multiplayer(
         packet = JSON.parse(raw.toString())
       } catch {
         return reject(ws, 'Unreadable packet')
+      }
+      if (waiting) {
+        const { group, seed } = waiting
+        if (
+          packet?.type !== 'start' ||
+          group.get(owner)?.ws !== ws ||
+          group.keys().next().value !== owner
+        )
+          return reject(ws, 'Only the host can start this world.')
+        gatherings.delete(seed)
+        for (const q of group.values()) if (q.ws.readyState === WebSocket.OPEN) q.admit(now)
+        group.clear()
+        return
       }
       if (host) {
         if (host.peers.get(owner)?.ws !== ws) return
@@ -283,10 +407,32 @@ export function multiplayer(
         return reject(ws, 'Choose a valid world seed and traveller.')
       if (packet.protocol !== PROTOCOL)
         return reject(ws, 'Dune World has been updated. Refresh this tab to play the latest version.')
+      if (local && packet.visit === undefined && seed !== local.seed)
+        return reject(ws, 'The party moved to a new world. Refresh to join.')
+      if (packet.visit === undefined && !worlds.has(seed) && !store.exists(seed)) {
+        if (packet.resume !== undefined) return reject(ws, 'World unavailable.')
+        const group = gatherings.get(seed) ?? new Map()
+        if (!group.has(owner) && group.size >= CAPACITY) return reject(ws, 'This world is full.')
+        const old = group.get(owner)
+        if (old) reject(old.ws, 'This traveller continued on another device.')
+        waiting = { group, seed }
+        ws.waiting = true
+        gatherings.set(seed, group)
+        group.set(owner, { ws, admit: (at) => admit(packet, at) })
+        announce(group)
+        return
+      }
+      admit(packet, now)
+    })
+    function admit(packet, now) {
+      const { seed, sex } = packet
+      waiting = undefined
+      ws.waiting = false
+      ws.seen = now
       try {
         if (
           packet.visit !== undefined &&
-          (!local || !meetings.includes(packet.visit) || packet.resume !== undefined)
+          (!isLoopback || !meetings.includes(packet.visit) || packet.resume !== undefined)
         )
           return reject(ws, 'Unknown visit.')
         const visit = packet.visit ? Symbol(packet.visit) : undefined
@@ -298,12 +444,22 @@ export function multiplayer(
           // Changing providers or restarting without keys must never bypass
           // the southern leader. She has an authored fallback for outages.
           room.war.petition = true
-          entry = { room, visit, peers: new Map(), next: now + tickMs, saved: now, frame: 0 }
+          entry = {
+            room,
+            visit,
+            score: single && !visit ? new PartyScore() : undefined,
+            peers: new Map(),
+            retired: new Map(),
+            next: now + tickMs,
+            saved: now,
+            frame: 0,
+          }
           worlds.set(key, entry)
         }
         const { room, peers } = entry
         room.expire(now)
         if (room.departures.size) {
+          regroup(entry)
           retire(entry)
           save(entry, now)
         }
@@ -322,6 +478,8 @@ export function multiplayer(
           if (active && sessions.has(active) && sessions.get(active) !== packet.session)
             return reject(ws, 'This traveller continued on another device.')
         }
+        entry.retired.get(owner)?.close(4002, 'New life started')
+        entry.retired.delete(owner)
         traveller = room.join(
           owner,
           sex,
@@ -330,6 +488,7 @@ export function multiplayer(
           active || saved || visit ? undefined : store.names(seed),
         )
         if (visit) meeting(room, traveller, packet.visit)
+        regroup(entry)
         sessions.set(traveller, packet.session)
         const prior = peers.get(owner)
         const cursor = new Snapshot()
@@ -362,7 +521,7 @@ export function multiplayer(
         console.error('Could not open world', seed, error)
         reject(ws, 'This world is unavailable. Please try again shortly.')
       }
-    })
+    }
   }
   function upgrade(req, socket, head) {
     if (req.url !== path) return
@@ -381,7 +540,13 @@ export function multiplayer(
   const ping = setInterval(() => {
     const now = clock()
     for (const ws of sockets.clients) {
-      if (now - ws.seen > 12000 || !ws.joined) {
+      // A global heartbeat can fall between a successful upgrade and the
+      // client's first message. Give each socket a full join interval.
+      if (!ws.joined && !ws.waiting) {
+        if (now - ws.seen >= 5000) ws.terminate()
+        continue
+      }
+      if (now - ws.seen > 12000) {
         ws.terminate()
         continue
       }
@@ -403,10 +568,11 @@ export function multiplayer(
         save(host, clock(), true)
       }
     } finally {
+      gatherings.clear()
       worlds.clear()
       store.close()
     }
   }
   server.once('close', close)
-  return { accounts: accounts(store, worlds, voices), connected, close, worlds, tick }
+  return { accounts: accounts(store, worlds, voices, local), connected, close, worlds, tick }
 }

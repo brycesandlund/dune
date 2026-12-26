@@ -225,6 +225,18 @@ const gatePier = (s: number) => (s < 0 ? 68 : 69)
 const wing = (s: number) => (s < 0 ? 10 : 35)
 const relicBay = (s: number, x: number, z: number) =>
   wing(s) + 10 + (x === 8 ? 0 : 3) + Math.round((z + 20) / 21)
+// Half-buried spurs overlap the lintel in silhouette. Keep the low
+// central cleft open through both the stone and its collapse volumes.
+function outcrop(b: Burrow, side: number) {
+  const rng = rand(b.z + (side < 0 ? 291 : 611))
+  const toe = side === b.turn ? -155 : -148
+  return [
+    { x: side * 9.4, z: -135, w: 12.7, d: 17, h: 35 + rng() * 4 },
+    { x: side * 6.2, z: -142, w: 8.3, d: 9.4, h: 30 + rng() * 3 },
+    { x: side * 4.5, z: toe, w: 5.7, d: 9.8, h: 23.6 + rng() * 4 },
+    { x: side * 9, z: toe - 3, w: 6.7, d: 6.2, h: 22.5 + rng() * 2 },
+  ]
+}
 export function precinct(b: Burrow) {
   const { solid, boxes, section } = foundation(b.level)
   for (const s of sides) {
@@ -246,9 +258,7 @@ export function precinct(b: Burrow) {
       solid(s * 21, z, 5.5, 6, 34)
     }
     section(null, gatePier(s))
-    solid(s * 7, -133, 5.8, 9, 37, 12, slopeFloor(b, -133) - b.level)
-    solid(s * 9, -152, 0.48, 0.48, 36, 17)
-    solid(s * 5.48, -141, 2.3, 1, 30.6, 21.8)
+    for (const { x, z, w, d, h } of outcrop(b, s)) solid(x, z, w, d, h, 14, slopeFloor(b, z) - b.level)
     if (b.vault) {
       for (const x of [8, 18])
         for (const z of [-20, 1, 21]) {
@@ -258,7 +268,7 @@ export function precinct(b: Burrow) {
     }
   }
   section(null, 70)
-  solid(0, -136, 19, 11, 32.85, 29.15, slopeFloor(b, -136) - b.level).bearings = sides.map(gatePier)
+  solid(0, -136, 19, 11, 33.2, 25.7, slopeFloor(b, -136) - b.level).bearings = sides.map(gatePier)
   for (let j = 0; j < 8; j++) {
     const z = -134 + j * 12
     const y = slopeFloor(b, z) - b.level
@@ -337,30 +347,66 @@ export function gallery(b: Burrow) {
         [y + 9, x * 0.64, z, 2.81, 2.11, 0.45],
       )
       m.box(steel, x * 0.77, y + 3.85, z, 0.38, 1.89, 1.31, 0.1)
-      m.box(glow, x * 0.74, y + 3.81, z, 0.16, 1.37, 0.31)
-      lantern(m, s * 3.6, y + 0.21, z - 1.12, glow)
+      if (j > 1) {
+        m.box(glow, x * 0.74, y + 3.81, z, 0.16, 1.37, 0.31)
+        lantern(m, s * 3.6, y + 0.21, z - 1.12, glow)
+      }
     }
     m.box(metal ? iron : earth, 0, y + 7.9, z, 9, 1.3, 2.1, 0.3)
     m.box(metal ? brass : ochre, 0, y + 7.22, z, 7.3, 0.16, 2.24)
   }
   m.section(70)
-  m.box(metal ? steel : earth, 0, 31, -136, 19, 3.7, 11, 1)
+  m.hull(
+    basalt,
+    [25.7, -0.9, -136, 16, 10, 1.6],
+    [27, 0, -136, 19, 12, 1.8],
+    [33.2, 1.2, -133, 17, 10, 2.2],
+  )
+  // Break the straight edge above the door into sloping bedding planes.
+  const rockRoll = rand(b.x + 1247)
+  for (let i = -3; i <= 3; i++) {
+    const x = i * 2.3,
+      y = 25.4 + rockRoll() * 1.6
+    m.hull(
+      shade(basalt, 0.87 + 0.22 * rockRoll()),
+      [y, x, -140, 3.2, 3.6, 0.7],
+      [y + 3.3, x + 0.4, -140.3, 4.3, 4, 1],
+      [31 + 3 * rockRoll(), x + 1.5, -139.3, 3, 3.7, 0.8],
+    )
+  }
   for (const s of sides) {
     m.section(gatePier(s))
-    m.hull(
-      metal ? iron : ochre,
-      [16, 9.7 * s, -134, 12, 14, 1.6],
-      [28, 8.5 * s, -134, 9, 13, 0.86],
-      [37, 9 * s, -133, 6, 9, 0.76],
-    )
-    m.box(earth, 5.48 * s, 26.2, -141, 2.3, 8.8, 1, 0.28)
-    m.box(glow, s * 5.01, 26.7, -141.5, 0.33, 6.17, 0.31)
-    m.post(iron, s * 9, 17, -152, 0.179, 19)
-    m.post(glow, s * 9, 35, -152, 0.245, 1.2)
-    m.place([9 * s, 34.82, -152], [0, -s * 0.23, 0], () => {
-      for (let j = 0; j < 6; j++)
-        m.box(drape, s * (0.35 + 0.64 * j), -1 - 0.066 * j, Math.sin(j) * 0.353, 0.75, 2.1, 0.132)
-    })
+    for (const { x, z, w, d, h } of outcrop(b, s)) {
+      const lean = s * (0.5 + 0.1 * w)
+      m.hull(
+        shade(basalt, 0.8 + 0.27 * rockRoll()),
+        [14, x, z, w, d, w * 0.19],
+        [21, x, z, w, d, w * 0.14],
+        [h - 1.1, x + lean * 0.6, z + 0.5, w * 0.88, d * 0.78, w * 0.21],
+        [h, x + lean, z + 0.82, w * 0.49, d * 0.48, w * 0.12],
+      )
+      for (let i = 0; i < 4; i++) {
+        const y = 21.15 + ((h - 21.2) * (i + rockRoll() * 0.61)) / 4
+        const f = (y - 21) / (h - 21)
+        m.hull(
+          shade(basalt, 0.78 + 0.26 * rockRoll()),
+          [y, x + lean * f, z, w * (1.04 - 0.26 * f), d * (1.02 - 0.3 * f), w * 0.2],
+          [
+            y + 0.14 + rockRoll() * 0.21,
+            x + lean * f + 0.16 * s,
+            z + 0.13,
+            w * (0.99 - 0.35 * f),
+            d * (0.98 - 0.28 * f),
+            w * 0.17,
+          ],
+        )
+      }
+    }
+    if (s === b.turn) {
+      // A palm-sized trail mark is visible once you're inside the cleft.
+      m.box(ochre, 2.035 * s, 22.2, -142, 0.16, 0.41, 0.12)
+      m.box(caliche, 2.01 * s, 22.29, -142, 0.25, 0.056, 0.32)
+    }
     for (let j = -1; j <= 1; j++) {
       m.section(wing(s) + 5 + j)
       const z = j * 21,

@@ -4,9 +4,9 @@ import { DAY, START, Survival, airTemperature, heavens, timeLabel, waterRate } f
 import { projection } from '../src/shadow.ts'
 import { Terrain, N, STEP } from '../src/terrain.ts'
 
-test('one active hour gives two equal half-days with independent lunar orbits', () => {
-  assert.equal(DAY, 3600)
-  assert.equal(timeLabel(START), '15:36')
+test('half an active hour gives two equal half-days with independent lunar orbits', () => {
+  assert.equal(DAY, 1800)
+  assert.equal(timeLabel(START), '06:00')
   assert.equal(timeLabel(DAY), '00:00')
   let daylight = 0
   for (let t = 0.5; t < DAY; t++) {
@@ -16,7 +16,7 @@ test('one active hour gives two equal half-days with independent lunar orbits', 
     for (const d of [sun, sky.first.dir, sky.second.dir, sky.key])
       assert.ok(Math.abs(Math.hypot(d.x, d.y, d.z) - 1) < 1e-10)
   }
-  assert.equal(daylight, 1800)
+  assert.equal(daylight, 900)
   const a = heavens(0, 4),
     b = heavens(DAY, 4)
   assert.ok(Math.abs(a.solar.y - b.solar.y) < 1e-9)
@@ -78,7 +78,7 @@ test('daily highs vary with the saved calendar and stay continuous across midnig
   assert.notEqual(airTemperature(at(14), 0), airTemperature(at(14), 55))
 })
 
-test('with a stillsuit, a full daylight walk needs a refill and nighttime travel costs about 26 percent', () => {
+test('with a stillsuit, a daylight walk costs about half a tank and the night about 13 percent', () => {
   // Walk from sunrise through the next dawn with no shelter or jumps.
   for (const calendar of [0, 55, 352]) {
     const loss = [0, 0]
@@ -87,16 +87,17 @@ test('with a stillsuit, a full daylight walk needs a refill and nighttime travel
       const sun = Math.sqrt(Math.max(0, sky.solar.y))
       loss[Number(sky.sunUp)] += waterRate(airTemperature(t, calendar), sun, 3.05, true)
     }
-    assert.ok(loss[1] > 1.01 && loss[1] < 1.03)
-    assert.ok(loss[0] > 0.26 && loss[0] < 0.27)
+    assert.ok(loss[1] > 0.505 && loss[1] < 0.515)
+    assert.ok(loss[0] > 0.13 && loss[0] < 0.135)
   }
   assert.ok(waterRate(60, 1, 3.05) > waterRate(56, 1, 3.05))
 })
 
 test('lagged air temperature, shelter, exercise and jumps affect survival', () => {
-  assert.ok(airTemperature(2100) > airTemperature(1800))
-  assert.ok(airTemperature(750) < airTemperature(900))
+  assert.ok(airTemperature(1050) > airTemperature(900))
+  assert.ok(airTemperature(375) < airTemperature(450))
   const life = new Survival()
+  life.time = DAY / 2
   const sky = heavens(life.time, life.calendar)
   life.sample(sky.solar, 1, 3.05)
   const walk = life.rate
@@ -140,6 +141,7 @@ test('terrain occluder and player shade agree across all quadrants and scan dire
 test('an exposed crossing now demands water, especially at a sprint', () => {
   const life = new Survival()
   life.calendar = 0
+  life.time = DAY / 2
   for (let i = 0; i < 360; i++) {
     life.sample(heavens(life.time, 0).solar, 1, 3.05)
     life.advance(1)
@@ -153,4 +155,11 @@ test('an exposed crossing now demands water, especially at a sprint', () => {
   life.sample({ x: 0, y: 1, z: 0 }, 1, 3.05)
   assert.equal(life.rate, waterRate(life.air, 1, 3.05, true))
   assert.ok(life.rate < walk * 0.5)
+})
+
+import { openingTime } from '../src/cycle.ts'
+test('fresh seeds vary the hour of arrival within the first daylight period', () => {
+  const times = Array.from({ length: 100 }, (_, seed) => openingTime(seed))
+  assert.ok(new Set(times).size > 70)
+  for (const time of times) assert.ok(time >= DAY / 4 && time < (DAY * 16) / 24)
 })

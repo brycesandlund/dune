@@ -21,6 +21,7 @@ const types = {
   '.webp': 'image/webp',
   '.jpg': 'image/jpeg',
   '.mp3': 'audio/mpeg',
+  '.mp4': 'video/mp4',
   '.ogg': 'audio/ogg',
   '.wav': 'audio/wav',
   '.json': 'application/json',
@@ -59,7 +60,7 @@ const server = createServer((req, res) => {
   res.setHeader('Referrer-Policy', 'same-origin')
   music(req, res, () => game.accounts(req, res, () => voice(req, res, () => serve(req, res))))
 })
-const game = multiplayer(server)
+const game = multiplayer(server, { single: true })
 const music = localMusic(undefined, game.connected)
 server.on('upgrade', (req, socket) => {
   if (req.url !== '/api/world') socket.destroy()

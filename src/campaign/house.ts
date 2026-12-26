@@ -1,3 +1,4 @@
+import { pursuing } from '../people/alarm.ts'
 import { city } from '../plateau.ts'
 import { hooksDrawn, type Journey } from '../journey.ts'
 import type { War } from './state.ts'
@@ -59,6 +60,7 @@ export const remnant: Posting[] = [
 export const outriders = guardPost(courierBasin(() => 0)).filter((q) => q.role !== 'guard')
 
 export function opposes(j: Journey, who: { local: boolean; post: Posting }) {
+  if (pursuing(j, who)) return true
   if (!enlisted(j)) return !who.local
   return who.local && who.post.role !== 'artisan'
 }

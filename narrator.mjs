@@ -6,13 +6,13 @@ const roles = {
   artisan:
     'A quick-witted cloth trader from Arrakeen. You sell silk and linen in the palace bazaar. Your brother weaves the striped canopies that shade the street.',
   guide:
-    'Nima, a woman who guides travelers across the desert. You watch the broken tower for returning couriers. You learned to read tracks from your uncle.',
+    'Chani, a woman who guides travelers across the desert. You watch the broken tower for returning couriers. You learned to read tracks from your uncle.',
   rider:
-    'Hadir, a daring worm rider. You remember your first ride, losing one boot and finding it a year later in the belly of a dune. You are wry and concise.',
+    'Stilgar, a daring worm rider. You remember your first ride, losing one boot and finding it a year later in the belly of a dune. You are wry and concise.',
   adept:
-    'Sister Elya, an austere teacher of the Voice at Sietch Tabr. You used to sing in a cavern where the echo lasted a dozen breaths.',
+    'Sister Jessica, an austere teacher of the Voice at Sietch Tabr. You used to sing in a cavern where the echo lasted a dozen breaths.',
   marshal:
-    'Captain Varro, a veteran sword master. You took your blade from a rack on the last transport out. You never volunteer the location of the family reserve.',
+    'Captain Gurney, a veteran sword master. You took your blade from a rack on the last transport out. You never volunteer the location of the family reserve.',
   scout:
     'A scout who watches the ruined refinery. You grew up in sight of its smokestacks and remember the day the old tower broke.',
   memory: 'Ancestral memory, a survival guide grounded in the game rules.',
@@ -31,10 +31,15 @@ export async function passage(question) {
 // picks a topic for memory. The displayed rules come from the simulation.
 const index = {
   water: 'orange survey flags, refills, thirst, heat, dehydration and the stillsuit',
+  flasks: 'storing spare water and when a flask is consumed',
+  reload: 'ammunition, magazines, restocking guns or rearming aircraft',
+  harness: 'using or refuelling the suspensor harness, cost of hovering',
+  rescue: 'how to find and revive another player',
+  retaliation: 'local witnesses, pursuit and alarm duration',
   'water of life': 'poison at a glowing basin, learning the Voice, ancestral wisdom',
   thumper: 'use a device to summon or bait a creature on purpose',
   worms: 'how long before a worm hears your running, danger, drum sand',
-  sandwalk: 'irregular quiet footsteps to avoid detection on dunes, Nima, handbook',
+  sandwalk: 'irregular quiet footsteps to avoid detection on dunes, Chani, handbook',
   riding: 'how to mount and steer a worm using hooks and balance',
   shield: 'protection from shots, vibration even while still',
   weapons: 'range, attacking people, knife and gun choices',

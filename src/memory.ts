@@ -1,5 +1,7 @@
 import { yields } from './campaign/fieldLife.ts'
+import { SPRINT_SPEED } from './player.ts'
 import { boost } from './flight.ts'
+import { maxFlasks } from './stores.ts'
 import { reserve } from './sites.ts'
 import { waterRate, DAY, PEAK_AIR } from './cycle.ts'
 import { weapons } from './arms.ts'
@@ -9,6 +11,28 @@ import { maxWorms, disturbance } from './worm.ts'
 // references select source snippets for the hosted and local readers.
 export function recall(line: string) {
   const asks = (t: RegExp) => t.test(line.toLowerCase())
+  if (
+    asks(
+      /\bvisions?\b|prescien|spiced? (food|bread|meal|lentils|dates)|food.*sietch|keeper.*(offer|food)/,
+    )
+  )
+    return {
+      source: 'spice.ts',
+      symbol: 'function disturbance',
+      words:
+        'Stand on spice where a storm, a worm, low wings, a harvester or a blast lifts sand. In a sietch, linger near a water keeper. Press B to accept food or to leave a vision. Time keeps moving while you see it.',
+    }
+  if (
+    asks(
+      /garrison|reinforcements?|sardaukar|last occupier|win (without|the war)|liberat|defeat.*harkonnen|free.*arrakeen/,
+    )
+  )
+    return {
+      source: 'campaign/people.ts',
+      symbol: 'function reliefSize',
+      words:
+        'During occupation, you can free the north without calling the tribes. Clear every garrison, field crew and patrol, including troops still aboard transports. Tab shows remaining positions. Atomics can clear several at once. More troops land at dawn.',
+    }
   if (
     asks(
       /\bsura\b|rally|recruit|southern (elder|leader|council)|fundamentalists?|oath|bring.*north|tribes?|\barmy\b/,
@@ -31,6 +55,47 @@ export function recall(line: string) {
       words:
         'Press I to see your inventory. Q cycles to the next item. G drops what you hold, and anyone nearby can pick it up with E. Worn gear works automatically.',
     }
+  if (asks(/reviv|rescue|downed (?:player|traveller|friend)|resuscitat/))
+    return {
+      source: 'online/protocol.ts',
+      symbol: 'const REVIVE_MS',
+      words:
+        'Follow the rescue cross on the paracompass, or press Tab for a bearing. Get within three metres with a clear view and press E. A fallen traveller has thirty minutes of connected time to be revived.',
+    }
+  if (asks(/suspens|harness|fuel/))
+    return {
+      source: 'stores.ts',
+      symbol: 'function burnFuel',
+      words:
+        'Toggle the harness with V. A full tank lasts about two minutes in level flight. Hovering costs fuel too. Climbing and boosting burn it faster. Press Tab for a stocked harness case, then E to refuel there.',
+    }
+  if (asks(/reload|ammo|ammunition|magazines?|\bclips?\b/))
+    return {
+      source: 'stores.ts',
+      symbol: 'const magazines',
+      words:
+        'Press R to reload early. An empty gun reloads itself while you have rounds in reserve. Press Tab to find a matching weapon case and E to restock. Land at an intact pad and have everyone disembark to rearm the aircraft.',
+    }
+  if (
+    asks(/alarm|retaliat|(?:locals|people|guards|villagers|npcs).*(?:angry|pursu|chas|after me|attack)/)
+  )
+    return {
+      source: 'people/alarm.ts',
+      symbol: 'function alertWitnesses',
+      words:
+        'Hurt someone and up to six nearby defenders can come after you. Keep clear for seventy-five seconds. Further attacks can renew the alarm.',
+    }
+  if (asks(/flasks?/) && !asks(/ritual|water of life|basin/))
+    return {
+      source: 'stores.ts',
+      symbol: 'function drinkStored',
+      words:
+        'Press E at an orange flag to pack up to ' +
+        maxFlasks +
+        ' flasks. You drink one automatically at ' +
+        Math.round((1 - reserve) * 100) +
+        '% water. Press E by the blue lamp inside a sietch to fill your reservoir and every flask.',
+    }
   if (asks(/siphon|extract|draw water|fallen|deathstill|hunt.*(?:animal|mouse|fox|hawk)/))
     return {
       source: 'campaign/fieldLife.ts',
@@ -51,7 +116,7 @@ export function recall(line: string) {
       source: 'riding.ts',
       symbol: asks(/cross|storm|lean|fall|balanc|slip|grip/) ? 'function lean' : 'function flank',
       words:
-        'Hadir at Sietch Tabr gives you the hooks when you train. Cycle to them with Q. As the jaws pass, jump and press E beside the flank. Even with both hooks attached, the southern storm increases the pull. Correct with A and D, hold S to brace and release with E.',
+        'Stilgar at Sietch Tabr gives you the hooks when you train. Cycle to them with Q. As the jaws pass, jump and press E beside the flank. Even with both hooks attached, the southern storm increases the pull. Correct with A and D, hold S to brace and release with E.',
     }
   if (
     asks(/thump|(?:summon|lure|bait|draw|call|make).*(?:to me|giant|creature)/) ||
@@ -79,9 +144,9 @@ export function recall(line: string) {
       source: 'flight.ts',
       symbol: 'fly(dt',
       words:
-        'Board the aircraft by the old tower with E. Space lifts you. Shift boosts you to ' +
+        'Press E to board at the old tower or at one of four city pads. First aboard pilots. Six more can aim the laser, fire rockets, mark targets and reload. Space lifts you. Shift boosts you to ' +
         Math.round(3.6 * boost) +
-        ' km/h. Use Q to change weapons and click to fire. Stop on level ground with C, then press E to exit.',
+        ' km/h. Use Q to switch pilot weapons. Click to fire, mark or service your mount. Land with C, then press E to exit.',
     }
   if (asks(/shield|block.*(?:shot|blade)|close combat/))
     return {
@@ -99,7 +164,7 @@ export function recall(line: string) {
       source: 'gait.ts',
       symbol: 'function gait',
       words:
-        'Find Nima at the downed courier and ask how to cross the dunes quietly. The handbook near its nose also teaches the step. Hold X to sandwalk. Jumping and an active shield can still call a worm.',
+        'Find Chani at the downed courier and ask how to cross the dunes quietly. The handbook near its nose also teaches the step. Hold X to sandwalk. Jumping and an active shield can still call a worm.',
     }
   if (asks(/worm|vibrat|drum|booming/)) {
     const on = (drum: number) => Math.round(1 / disturbance({ rock: false, worm: 1, drum }, 3.05, 0, 1))
@@ -122,16 +187,16 @@ export function recall(line: string) {
   )
     return {
       source: 'interaction.ts',
-      symbol: 'Refill drinking water',
+      symbol: 'Drink and fill all flasks',
       words:
-        'In a sietch press E beside the blue lamp on the left as you enter the hall. The fountain refills your water completely and can be used again while intact. The far basin holds the Water of Life for the ritual.',
+        'In a sietch press E beside the blue lamp on the left as you enter the hall. The fountain fills your reservoir and all three flasks. You can return while it is intact. The far basin holds the Water of Life for the ritual.',
     }
   if (asks(/water of life|poison|adept|voice|basin|bowl/))
     return {
       source: 'journey.ts',
       symbol: 'const skills',
       words:
-        'The Voice is what protects you from the water of life. Sister Elya teaches it. Face a sentinel and type V: followed by an order.',
+        'The Voice is what protects you from the water of life. Sister Jessica teaches it. Face a sentinel and type V: followed by an order.',
     }
   if (asks(/water|heat|thirst|thermo|hot|stillsuit|\bsuit\b|hydr|orange flag|survey post/)) {
     const minutes = (speed: number, suit = false) =>
@@ -143,12 +208,12 @@ export function recall(line: string) {
         'In peak sun a full reserve lasts about ' +
         minutes(3.05) +
         ' real minutes on foot, ' +
-        minutes(6.6) +
+        minutes(SPRINT_SPEED) +
         ' running or ' +
         minutes(3.05, true) +
-        ' walking in a stillsuit. Press Tab to locate water. Each flask at an orange flag restores up to ' +
+        ' walking in a stillsuit. Press Tab to locate water. Pack up to three flasks at orange flags. They restore ' +
         Math.round(reserve * 100) +
-        '%. Refill for free at the blue lamp on your left as you enter a sietch. The far basin holds the Water of Life.',
+        '% each automatically at 72% water. Refill for free at the blue lamp on your left as you enter a sietch. The far basin holds the Water of Life.',
     }
   }
   if (asks(/gun|cut|guard|knife|fight|laser|pistol|rocket|range|weapon/))
@@ -176,14 +241,14 @@ export function recall(line: string) {
       source: 'landmarks.ts',
       symbol: 'function mentors',
       words:
-        'Find Captain Varro in the courtyard of Arrakeen and ask him about his family secret. Then check your field notes.',
+        'Find Captain Gurney in the courtyard of Arrakeen and ask him about his family secret. Then check your field notes.',
     }
   if (asks(/sietch|shelter|tabr|rih|teacher|where.*learn/))
     return {
       source: 'landmarks.ts',
       symbol: 'function mentors',
       words:
-        'Open Tab to find the approach to Sietch Tabr. Follow the ramp down between the lamps. Elya teaches the Voice to the left of the central aisle and Hadir teaches worm riding on the right.',
+        'Open Tab for the Tabr foothills. Search the southern rock face for a narrow cleft and follow the ramp down. Jessica teaches the Voice to the left of the central aisle and Stilgar teaches worm riding on the right.',
     }
   return {
     source: 'landmarks.ts',

@@ -1,6 +1,6 @@
 import { flank } from '../riding.ts'
 import type { Charge } from '../worm.ts'
-import { DAY, START, type Direction } from '../cycle.ts'
+import { DAY, START, dayAtDawn, type Direction } from '../cycle.ts'
 import { cellSeed, rand, clamp, smooth } from '../geography.ts'
 import { burrows, city, under } from '../landmarks.ts'
 import { council, inSouth, latitude, rangeTo, passage, trail, crossing, type Place } from './atlas.ts'
@@ -36,7 +36,15 @@ export type Siege = {
 export type Ambush = { at: number; id: string; site: Place }
 export type Burner = Direction & { at: number; fired?: boolean }
 export type Sight = { at: number; white: number; seconds: number; scar: number }
+export type Detachment = Place & { name: string; count: number; id: string }
+export type Garrison = {
+  day: number
+  harkonnen: number
+  sardaukar: number
+  units: Detachment[]
+}
 export type War = {
+  garrison?: Garrison
   missingRider?: boolean
   invasion: number
   occupied: number
@@ -69,13 +77,12 @@ export type War = {
 }
 export function newWar(seed: number, epoch = START): War {
   const roll = rand(cellSeed(seed, 51, 715))
-  // Existing multiplayer saves can first enter the campaign at any
-  // hour. Give them the same 1–3 day reprieve without resetting the sun.
-  const extra = Math.floor(roll() * 2),
-    night = 0.84 + 0.123 * roll()
-  const invasion = (Math.ceil(epoch / DAY - night) + 1 + extra + night) * DAY
+  // Late arrivals still get the warning. Even the latest battle ends before dawn.
+  const late = roll()
+  const night = (19.5 + 7 * late) / 24
+  const invasion = (Math.ceil((epoch + 240) / DAY - night) + night) * DAY
   const occupied = invasion + invasionLength
-  const interval = clamp(4.05 - (invasion - epoch) / DAY + (roll() - 0.5) * 0.78, 1, 3)
+  const interval = clamp(2.8 - late * 1.6 + (roll() - 0.5) * 0.65, 1, 3)
   const sieges = burrows.map((_, i) => i).filter((i) => !burrows[i].vault)
   for (let i = sieges.length - 1; i > 0; i--) {
     const j = Math.floor(roll() * (i + 1))
@@ -107,8 +114,14 @@ export function chapter(w: War, time: number) {
 }
 export const hostile = (w: War | undefined, time: number) =>
   !w || (time >= w.occupied && w.victory === undefined)
+// Occupation changes watch at the same sunrise that advances the player's
+// day counter. A server restart or a newly joined player starts no new wave.
+export const occupationDay = (w: War, time: number) =>
+  time < w.occupied ? 0 : 1 + dayAtDawn(time) - dayAtDawn(w.occupied)
 export const strength = (w: War, time: number) =>
-  clamp(0.11 + (0.58 * w.lost.length) / w.sieges.length + (0.38 * (time - w.occupied)) / (DAY * 6))
+  clamp(
+    0.11 + (0.42 * w.lost.length) / w.sieges.length + 0.115 * Math.max(0, occupationDay(w, time) - 1),
+  )
 export const atWar = (w: War, t: number) =>
   (t >= w.invasion && t < w.occupied) || (w.rallyAt !== undefined && w.victory === undefined)
 export const orderAges = [66, 134, attackTime]
@@ -180,10 +193,14 @@ export function objective(w: War, t: number, p: Place, trained: boolean) {
   const stage = chapter(w, t)
   if (stage === 'conquest')
     return { point: city, name: 'Garrison of Arrakeen', task: 'House Harkonnen holds the planet' }
+  if (stage === 'free')
+    return inSouth(p)
+      ? { point: council, name: 'Southern cistern', task: 'Return to the north' }
+      : { point: city, name: 'Free Arrakeen', task: 'The north is yours' }
   if (councilLost(w))
     return inSouth(p)
       ? { point: council, name: 'Southern cistern', task: 'Return to South Pass' }
-      : { point: city, name: 'Occupied Arrakeen', task: 'The southern council has fallen' }
+      : { point: city, name: 'Occupied Arrakeen', task: 'Eliminate the occupiers' }
   if (inSouth(p))
     return {
       point: council,
@@ -203,7 +220,6 @@ export function objective(w: War, t: number, p: Place, trained: boolean) {
       task: orderReady(w, t) ? post.order : 'Hold with the southern columns',
     }
   }
-  if (stage === 'free') return { point: city, name: 'Free Arrakeen', task: 'The north is yours' }
   const raid = siegeUnderway(w)
   if (stage === 'occupation' && raid) {
     const b = burrows[raid.index]
@@ -220,7 +236,7 @@ export function objective(w: War, t: number, p: Place, trained: boolean) {
   if (stage === 'invasion')
     return { point: rally[0], name: 'Eastern gate', task: 'Defend the Atreides line' }
   if (!trained && !lastHooks(w))
-    return { point: under(burrows[0], 0, -148), name: 'Sietch Tabr', task: 'Ask Hadir about riding' }
+    return { point: under(burrows[0], 0, -148), name: 'Sietch Tabr', task: 'Ask Stilgar about riding' }
   if (latitude(p.x, p.z) > passage - 650)
     return { point: crossing, name: 'The storm belt', task: 'Ride through the wall' }
   const close = rangeTo(p, trail) < 80 || (p.x < trail.x - 60 && p.z < -2530)

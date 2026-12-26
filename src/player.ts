@@ -4,6 +4,8 @@ import { Terrain, clamp, mix } from './terrain.ts'
 import { Footing } from './footing.ts'
 import type { WormView } from './worm.ts'
 
+export const SPRINT_SPEED = 7.7
+
 // Side zero denotes a single landing impact centred between both boots.
 export type Step = (x: number, z: number, yaw: number, side: number, speed: number) => void
 
@@ -143,11 +145,13 @@ export class Player {
         ? 44
         : 12
       : shuffle
-        ? sandPace(this.phase)
+        ? run
+          ? SPRINT_SPEED * pace * (0.85 + 0.075 * sandPace(this.phase))
+          : sandPace(this.phase)
         : crouch
           ? 1.55
           : run
-            ? 6.6 * pace
+            ? SPRINT_SPEED * pace
             : 3.05
     const f = speed / Math.max(1, Math.hypot(strafe, walk))
     const smooth = 1 - Math.exp(-dt * 10)
@@ -195,6 +199,9 @@ export class Player {
         const into = Math.min(0, (this.vx * nx + this.vz * nz) / normal)
         this.vx -= into * nx
         this.vz -= into * nz
+        // A glancing hit can leave an exponentially decaying slide even
+        // when pressed squarely into the next crate. Settle below 0.1 mm/s.
+        if (Math.hypot(this.vx, this.vz) < 0.0001) this.vx = this.vz = 0
         length = Math.min(length, Math.hypot(this.x - oldX, this.z - oldZ))
       }
     }

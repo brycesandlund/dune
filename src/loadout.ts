@@ -1,4 +1,5 @@
-import { blade, slots, weapons } from './arms.ts'
+import { ammunition, isGun, magazine, type Ammo } from './stores.ts'
+import { slots, weapons } from './arms.ts'
 import { draw, has, inHand, ownsHandItem, type HandItem, type Journey } from './journey.ts'
 import { supplies } from './landmarks.ts'
 import { equipment, labels, type Equipment } from './sites.ts'
@@ -17,6 +18,10 @@ export function itemName(id: HandItem) {
   return supplies[id]
 }
 function usage(id: HandItem, j: Journey) {
+  if (isGun(id)) {
+    const { loaded, spare } = ammunition(j.ammo, id)
+    return loaded + '/' + magazine(id).size + '  ·  ' + spare + ' spare  ·  ' + weapons[id].range + ' m'
+  }
   switch (id) {
     case 'extractor':
       return 'Click beside a body'
@@ -29,12 +34,7 @@ function usage(id: HandItem, j: Journey) {
     case 'burner':
       return 'Click to plant  ·  12 s fuse'
     default:
-      return (
-        (blade(id) ? 'Slice / stab' : id === 'lasgun' || id === 'cutter' ? 'Fire / aim' : 'Fire') +
-        '  ·  ' +
-        weapons[id].range +
-        ' m'
-      )
+      return 'Slice / stab  ·  ' + weapons[id].range + ' m'
   }
 }
 export function loadout(j: Journey, kit: Equipment, shared = true): Choice[] {
@@ -65,14 +65,16 @@ export function discard(j: Journey, found: string[], id: HandItem, shared = true
   else if (id === 'scope' || id === 'thumper') {
     for (let i = found.length - 1; i >= 0; i--) if (found[i].startsWith(id + ':')) found.splice(i, 1)
   } else j.marks.splice(j.marks.indexOf(id), 1)
+  if (isGun(id) && j.ammo) delete j.ammo[id]
   if (next?.id === id) draw(j)
   return true
 }
-export function pickUpDrop(j: Journey, found: string[], id: HandItem) {
+export function pickUpDrop(j: Journey, found: string[], id: HandItem, ammo?: Ammo) {
   if (ownsHandItem(j, id, equipment(found))) return false
   if (id === 'hooks') j.hookPair = true
   else if (id === 'scope' || id === 'thumper') found.push(id + ':carried')
   else j.marks.push(id)
+  if (isGun(id) && ammo) (j.ammo ??= {})[id] = { ...ammo }
   draw(j, id, equipment(found))
   return true
 }

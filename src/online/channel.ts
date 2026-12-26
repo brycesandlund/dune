@@ -13,6 +13,7 @@ import {
   type Input,
   type Journal,
   type Join,
+  type Gathering,
   type Ledger,
   type Notice,
   type Packet,
@@ -35,6 +36,7 @@ export class Channel {
   revision = 0
   epoch = 0
   ended = ''
+  nextSeed?: number
   online = false
   received = 0
   seq = 0
@@ -94,8 +96,10 @@ export class Channel {
       this.close()
     }
   }
-  static async open(seed: number, sex: Sex) {
+  private waiting?: (packet: Gathering, start: () => void, leave: () => void) => void
+  static async open(seed: number, sex: Sex, waiting?: Channel['waiting']) {
     const c = new Channel(seed, sex)
+    c.waiting = waiting
     await new Promise<void>((resolve, reject) => c.connect(resolve, reject))
     window.addEventListener('pagehide', () => c.close(), { once: true })
     window.addEventListener('pageshow', (e) => {
@@ -110,6 +114,11 @@ export class Channel {
       equipped,
       tool: self.tool,
       hookPair: this.inventory.hookPair,
+      ammo: this.inventory.ammo,
+      alarms: this.inventory.alarms,
+      flasks: this.inventory.flasks,
+      fuel: self.fuel,
+      ordnance: self.ordnance,
       shield,
       hooks,
       war: this.ledger.war,
@@ -136,6 +145,7 @@ export class Channel {
     const frame = decodeFrame(raw, this.frames.at(-1))
     if (!!this.latest?.self.trial !== !!frame.self.trial) this.pending.length = 0
     this.received = performance.now()
+    this.nextSeed = frame.nextSeed
     this.latest = frame
     if (frame.inventory) this.inventory = frame.inventory
     if (frame.ledger) this.ledger = frame.ledger
@@ -164,7 +174,16 @@ export class Channel {
     const url = new URL('/api/world', location.href)
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
     const ws = (this.ws = new WebSocket(url))
-    const timeout = window.setTimeout(() => ws.close(), 10500)
+    // Guests can wait as long as they like. Only the initial handshake and
+    // a host's explicit Start request should time out and unlock the form.
+    const expire = () => {
+      if (this.closed || ws !== this.ws) return
+      if (this.identity) return ws.close()
+      this.close()
+      failed?.(new Error('The world did not respond. Try joining again.'))
+    }
+    let timeout = window.setTimeout(expire, 10500)
+    let starting = false
     ws.onopen = () => {
       const join: Join = {
         type: 'join',
@@ -180,7 +199,24 @@ export class Channel {
     ws.onmessage = (e) => {
       if (this.closed || ws !== this.ws) return
       const packet = JSON.parse(e.data) as Packet
-      if (packet.type === 'joined') {
+      if (packet.type === 'gathering') {
+        if (starting) return
+        clearTimeout(timeout)
+        this.waiting?.(
+          packet,
+          () => {
+            if (starting || !packet.host) return
+            starting = true
+            timeout = window.setTimeout(expire, 10500)
+            if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'start' }))
+          },
+          () => {
+            this.close()
+            failed?.(new Error(''))
+          },
+        )
+      } else if (packet.type === 'joined') {
+        this.waiting = undefined
         clearTimeout(timeout)
         if (this.identity && this.identity.id !== packet.identity.id) {
           this.ended = 'Your traveller changed. Return to the world list.'
@@ -190,15 +226,23 @@ export class Channel {
         this.accept(packet)
         ready?.()
       } else if (packet.type === 'frame') this.receive(packet)
-      else if (packet.type === 'error' || packet.type === 'expired') {
+      else if (packet.type === 'regroup') {
+        this.ended ||= 'Your party is gathering in the new world.'
+        this.nextSeed = packet.nextSeed
+        this.close()
+      } else if (packet.type === 'error' || packet.type === 'expired') {
         const reason =
           packet.type === 'error'
             ? packet.message
             : packet.trial
               ? 'You fell in the Trial. This life has ended.'
-              : 'Your revival window ended. Start a new life in this world.'
+              : 'Your revival window ended.'
+        this.nextSeed = packet.type === 'expired' ? packet.nextSeed : undefined
         this.ended = reason
-        this.close()
+        // After an early death the host may still send the party's next seed.
+        // Stop sending input or reconnecting, even if the socket stays open.
+        this.online = false
+        if (packet.type !== 'expired' || this.nextSeed !== undefined) this.close()
         failed?.(new Error(reason))
       } else {
         if (this.notices.length >= 64) this.notices.shift()
@@ -207,7 +251,7 @@ export class Channel {
     }
     ws.onclose = () => {
       clearTimeout(timeout)
-      if (this.closed || ws !== this.ws) return
+      if (this.closed || this.ended || ws !== this.ws) return
       this.online = false
       this.pending.length = 0
       if (!this.identity) {

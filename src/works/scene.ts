@@ -64,12 +64,11 @@ export class Works {
   }
   // A landed aircraft can be moved. Keep its damage attached to the
   // airframe while rebuilding the local hit volume at each landing.
-  takeOff() {
-    this.liveFixtures.delete('dock')
-    this.fixtures.delete('dock')
+  takeOff(id = 'dock') {
+    this.liveFixtures.delete(id)
+    this.fixtures.delete(id)
   }
-  parked({ site, boxes }: Structure) {
-    const id = 'dock'
+  parked({ site, boxes }: Structure, id = 'dock') {
     this.liveFixtures.add(id)
     const d = this.fixtures.get(id)
     if (
@@ -492,7 +491,7 @@ export class Works {
     for (const plant of this.plants.values()) resolve(p, plant, radius)
     // The grounded aircraft already has its own movable hull.
     for (const [id, d] of this.fixtures)
-      if (id !== 'dock')
+      if (!id.startsWith('dock'))
         resolve(p, { site: d.site, boxes: d.boxes, reach: id.startsWith('f') ? 13 : 3 }, radius)
   }
   trace(p: Direction, v: Direction, range: number) {

@@ -127,12 +127,6 @@
   width: min(622px, 92vw);
   padding-bottom: 12px;
 }
-#voiceNotice {
-  font-size: 12px;
-  letter-spacing: 0.025em;
-  margin: 0.12rem 0 1rem;
-  color: #dac6ae;
-}
 #exchange {
   overflow: auto;
   overscroll-behavior: contain;
@@ -206,7 +200,30 @@ body.engulfed :is(#hitShade, #rifle, #dot, #armed, #mount) {
   pointer-events: none;
   text-align: center;
 }
+#course {
+  position: fixed;
+  left: 50%;
+  top: 17%;
+  pointer-events: none;
+  transform: translateX(-50%);
+  letter-spacing: 0.08em;
+  font:
+    12px 'IBM Plex Mono',
+    monospace;
+  color: #ffe2a7;
+  text-shadow: 0 1px 4px #160e06;
+}
+#course span {
+  display: inline-block;
+  font-size: 20px;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+body:not(.play) #course {
+  display: none;
+}
 #mount.pilot {
+  width: 90%;
   bottom: 2.2%;
   font-size: 12px;
 }
@@ -627,9 +644,6 @@ body.inRite #defence {
   letter-spacing: 0.1em;
   color: #e9bd82;
   margin-top: 12px;
-}
-#replyStatus::after {
-  content: ' ...';
   animation: listening 1.7s ease-in-out infinite;
 }
 @keyframes listening {
@@ -666,10 +680,6 @@ body:has(#talk:not([hidden])) :is(#situation, #vitals, #nearby) {
   }
 }
 @media (max-height: 440px) {
-  #voiceNotice {
-    font-size: 10px;
-    margin: 0.1rem 0;
-  }
   #talk #exchange {
     max-height: 23dvh;
   }

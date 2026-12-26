@@ -278,8 +278,8 @@ function aircraft(scene: Scene, works: Works, state?: Flight) {
     legs?.setEnabled(!inside)
     cabin.setEnabled(!inside)
     lens.setEnabled(!inside)
-    pilot?.setEnabled(inside)
-    if (pilot && inside && state) {
+    pilot?.setEnabled(inside && state?.localSeat === 0)
+    if (pilot && inside && state && state.localSeat === 0) {
       const lean = look - 0.093 * Math.tanh(look * 4)
       pilot.position.set(x, y, z)
       pilot.rotation.set(lean + pitch * 0.64, yaw, bank)
@@ -302,31 +302,45 @@ function aircraft(scene: Scene, works: Works, state?: Flight) {
     }
     for (const m of meshes) if (m !== pilot) works.casters.push(m)
   }
-  return { pose, root, foils }
+  return { pose, root, foils, pilot }
 }
-export function hangar(scene: Scene, works: Works, state: Flight) {
-  const mine = aircraft(scene, works, state),
-    patrol = aircraft(scene, works)
-  function update(seconds: number, look: number) {
-    const { sentry, ship, active, blades, pitch, bank } = state
-    const lost = state.broken || (state.wrecked && !works.delayed && works.destroyed(ship.x, ship.z))
-    if (!state.wrecked && !ship.piloted) works.parked(state.dock)
-    mine.pose(
-      ship.x,
-      ship.y - (state.consumed ? 1000 : lost ? 2.42 : 0),
-      ship.z,
-      ship.yaw,
-      lost ? 0.18 : pitch,
-      lost ? -0.47 : bank,
-      lost ? 0 : blades,
-      seconds,
-      active,
-      look,
-    )
-    if (lost) {
-      for (const { mesh, i } of mine.foils) {
-        mesh.rotation.z += ((i % 3) - 1) * 0.39
-        mesh.rotation.y *= 0.57 + 0.157 * i
+export function hangar(scene: Scene, works: Works, fleet: Flight[]) {
+  const patrol = aircraft(scene, works)
+  const scouts = new Map<Flight, ReturnType<typeof aircraft>>()
+  function update(seconds: number, look: number, eye: { x: number; y: number; z: number }) {
+    const { sentry } = fleet[0]
+    for (const state of fleet) {
+      const { ship, active, blades, pitch, bank } = state
+      let mine = scouts.get(state)
+      if (!active && Math.hypot(ship.x - eye.x, ship.y - eye.y, ship.z - eye.z) > 1850) {
+        mine?.root.setEnabled(false)
+        mine?.pilot?.setEnabled(false)
+        continue
+      }
+      if (!mine) {
+        mine = aircraft(scene, works, state)
+        scouts.set(state, mine)
+      }
+      mine.root.setEnabled(true)
+      const lost = state.broken || (state.wrecked && !works.delayed && works.destroyed(ship.x, ship.z))
+      if (!state.wrecked && !ship.piloted) works.parked(state.dock, state.dockId)
+      mine.pose(
+        ship.x,
+        ship.y - (state.consumed ? 1000 : lost ? 2.42 : 0),
+        ship.z,
+        ship.yaw,
+        lost ? 0.18 : pitch,
+        lost ? -0.47 : bank,
+        lost ? 0 : blades,
+        seconds,
+        active,
+        look,
+      )
+      if (lost) {
+        for (const { mesh, i } of mine.foils) {
+          mesh.rotation.z += ((i % 3) - 1) * 0.39
+          mesh.rotation.y *= 0.57 + 0.157 * i
+        }
       }
     }
     patrol.pose(
@@ -340,7 +354,7 @@ export function hangar(scene: Scene, works: Works, state: Flight) {
       seconds,
       false,
     )
-    if (sentry.live) works.hulls.push(state.hull)
+    if (sentry.live) works.hulls.push(fleet[0].hull)
   }
   return { update, patrol }
 }

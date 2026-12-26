@@ -42,7 +42,7 @@ export function replica(
   sound: (fx: Flash) => void,
   collide: (p: Player) => void,
 ) {
-  const { terrain, flight, works, company } = world
+  const { terrain, flight, works, company, fleet } = world
   const { j } = battle
   const timeline = new Timeline()
   const charges = new Map<number, Approach>()
@@ -65,6 +65,9 @@ export function replica(
       const { inventory, ledger } = channel
       j.war = ledger.war
       j.hookPair = inventory.hookPair
+      j.ammo = inventory.ammo
+      j.alarms = inventory.alarms
+      j.flasks = inventory.flasks
       world.lockers.drops = ledger.drops ?? []
       j.marks = [...inventory.marks, ...ledger.marks]
       j.damage = { ...ledger.damage }
@@ -96,6 +99,9 @@ export function replica(
         for (const action of input.actions ?? []) if (action.kind === 'cycle') cycle(j, gear)
     j.shield = s.shield
     battle.injury = s.injury
+    j.fuel = s.fuel
+    j.ordnance = s.ordnance
+    battle.reloading = s.reloading
     battle.cooldown = s.cooldown
     battle.attack = s.attack
     battle.stab = s.stab
@@ -124,15 +130,18 @@ export function replica(
         const keys = unpack(packet.mask)
         predicted.yaw = packet.yaw
         if (packet.actions?.some((a) => a.kind === 'jump')) predicted.jump()
-        predicted.move(
-          STEP_SECONDS,
-          keys,
-          silent,
-          0,
-          life.pace,
-          1,
-          canShuffle(predicted.x, predicted.z, keys),
-        )
+        const elapsed = STEP_SECONDS * (channel.latest.travelRate ?? 1)
+        const steps = Math.ceil(elapsed / (2 * STEP_SECONDS))
+        for (let i = 0; i < steps; i++)
+          predicted.move(
+            elapsed / steps,
+            keys,
+            silent,
+            0,
+            life.pace,
+            1,
+            canShuffle(predicted.x, predicted.z, keys),
+          )
       }
     }
     p.footing.reset()
@@ -231,13 +240,35 @@ export function replica(
     }
     for (const id of charges.keys()) if (!b.worms.some((q) => q.id === id)) charges.delete(id)
     riding.active = s.riding === undefined ? undefined : charges.get(s.riding)
-    const f = aircraft(a.plane, b.plane, k)
-    flight.remote = f.piloted && f.driver !== channel.identity.id
-    Object.assign(flight.ship, { x: f.x, y: f.y, z: f.z, yaw: f.yaw, piloted: f.piloted })
-    for (const prop of ['above', 'bank', 'blades', 'climb', 'power', 'pitch', 'threat'] as const)
-      flight[prop] = f[prop]
-    flight.alignDock()
-    j.flight = flight.ship
+    const onboard = new Set<string>()
+    let cabin = flight
+    for (const [i, craft] of fleet.entries()) {
+      const at = (snapshot: Frame) => (i === 0 ? snapshot.plane : snapshot.airfield[i - 1])
+      const state = aircraft(at(a), at(b), k)
+      // Seat ownership is authoritative immediately. Interpolate only
+      // the airframe so a late snapshot cannot put us back on board.
+      const live = at(latest)
+      const seat = live.crew?.indexOf(channel.identity.id) ?? -1
+      if (seat >= 0) cabin = craft
+      craft.localSeat = seat
+      craft.remote = seat < 0
+      if (live.crew) for (const id of live.crew) if (id) onboard.add(id)
+      if (live.crew) craft.crew = live.crew
+      else if (craft.count) craft.crew = craft.crew.map(() => null)
+      craft.waypoint = live.waypoint
+      craft.serviceAt = live.serviceAt ?? 0
+      Object.assign(craft.ship, {
+        x: state.x,
+        y: state.y,
+        z: state.z,
+        yaw: state.yaw,
+        piloted: live.piloted,
+      })
+      for (const prop of ['above', 'bank', 'blades', 'climb', 'power', 'pitch', 'threat'] as const)
+        craft[prop] = state[prop]
+      craft.alignDock()
+      craft.stores.flight = craft.ship
+    }
     flight.patrol(life.time, 0, p, battle, false)
     const pressed = active && channel.online && !s.down ? keys : idle
     if (p.mounted) {
@@ -249,8 +280,8 @@ export function replica(
       p.y = mix(at.y, next.y, k)
       p.vx = s.vx
       p.vz = s.vz
-      p.roll = motion * (riding.active?.hooks ? riding.active.hooks.roll * 0.236 : f.bank * 0.45)
-      p.sprint = flight.active ? f.power * 0.89 : 0
+      p.roll = motion * (riding.active?.hooks ? riding.active.hooks.roll * 0.236 : cabin.bank * 0.45)
+      p.sprint = cabin.active ? cabin.power * 0.89 : 0
     } else if (!s.down) {
       const pay = 1 - Math.exp(-dt * 11)
       const dx = errorX * pay,
@@ -261,7 +292,10 @@ export function replica(
       errorZ -= dz
       correction += dt
       if (correction < 0.38 && now - channel.received < 400 && now - confirmed < HOLD_MS) {
-        p.move(dt, pressed, step, motion, life.pace, zoom, canShuffle(p.x, p.z, pressed))
+        const elapsed = dt * (latest.travelRate ?? 1)
+        const steps = Math.ceil(elapsed / (2 * STEP_SECONDS))
+        for (let i = 0; i < steps; i++)
+          p.move(elapsed / steps, pressed, step, motion, life.pace, zoom, canShuffle(p.x, p.z, pressed))
       } else p.arrowLook(dt, pressed, zoom)
     }
     const sent = channel.input(
@@ -278,7 +312,7 @@ export function replica(
       if (pending.length > 16) pending.shift()
     }
     const others = b.players
-      .filter((q) => q.id !== f.driver)
+      .filter((q) => !onboard.has(q.id))
       .map((q) =>
         peer(
           a.players.find((old) => old.id === q.id),

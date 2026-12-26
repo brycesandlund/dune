@@ -70,7 +70,7 @@ export const courierBasin = (noise: Noise) => basin(224, -193, 266, 202, 0.24, f
 // Beyond them, sites are owned by world cells, independent of travel order.
 export function basinsIn(seed: number, cx: number, cz: number, reach: number, noise: Noise) {
   const sites = [basin(-173, 348, 244, 188, -0.22, true, noise), courierBasin(noise)]
-  const spacing = 1320
+  const spacing = 1500
   for (let j = Math.floor((cz - reach) / spacing); j <= Math.floor((cz + reach) / spacing); j++)
     for (let i = Math.floor((cx - reach) / spacing); i <= Math.floor((cx + reach) / spacing); i++) {
       const dice = rand(cellSeed(seed ^ 0x71ea5, i, j))
@@ -183,6 +183,12 @@ export function substrate(noise: Noise, x: number, z: number, depth: number) {
   // Feather the boundary so the chart and the actual thumper agree.
   if (Math.abs(x - trail.x) < 390 && Math.abs(z - trail.z) < 390) {
     depth = Math.max(depth, 0.849 * smooth(clamp((390 - Math.hypot(x - trail.x, z - trail.z)) / 193)))
+  }
+  // Narrow, winding channels of deep sediment cross the shallows between
+  // large sand seas. Bedrock, urban foundations and shelves still win.
+  if (depth < 0.85) {
+    const channel = Math.abs(noise(x * 0.00191 + 28, z * 0.00136 - 41))
+    depth = Math.max(depth, 0.85 * smooth(clamp((0.195 - channel) / 0.11)))
   }
   if (depth <= 0.86) return (DEEP * depth) / 0.86
   const compact = noise(x * 0.019 + 68, z * 0.024) + 0.34 * noise(x * 0.066, z * 0.066)

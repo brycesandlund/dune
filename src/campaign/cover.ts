@@ -6,11 +6,48 @@ import { cityAge, stations, type War } from './state.ts'
 
 // A defensive post, flanked by two parked skiffs. Both server hit tests
 // and client prediction see exactly the equipment currently on duty.
-export const emplacements = stations.map(({ x, z }) => [
+// Motor pools in the palace courts and along the avenues. They follow
+// the local battery's fall, allegiance and persistent damage state.
+const motorPools = [
+  [
+    [465, 68],
+    [465, 84],
+    [465, 100],
+  ],
+  [
+    [465, -68],
+    [465, -84],
+    [465, -100],
+  ],
+  [
+    [262, -212],
+    [284, -212],
+    [308, -212],
+  ],
+  [
+    [20, -114],
+    [42, -114],
+    [64, -114],
+  ],
+  [
+    [20, 114],
+    [42, 114],
+    [64, 114],
+  ],
+]
+export const emplacements = stations.map(({ x, z }, index) => [
   { x, z, y: cityLevel, a: 5.75, b: 7.6, h: 6.7 },
   ...[-1, 1].map((s) => ({
     x: x + s * 13.25,
     z: z + (z < city.z ? 3 : -3),
+    y: cityLevel,
+    a: 5.73,
+    b: 3.42,
+    h: 3.3,
+  })),
+  ...motorPools[index].map(([a, b]) => ({
+    x: city.x + a,
+    z: city.z + b,
     y: cityLevel,
     a: 5.73,
     b: 3.42,

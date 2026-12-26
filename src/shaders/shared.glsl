@@ -11,6 +11,7 @@ uniform vec4 scorch; // ground zero, burned radius and age
 uniform vec3 skyLight; // night adaptation, moonlight, directional visibility
 uniform float clockTime;
 uniform float wind;
+uniform float weatherDust;
 uniform vec4 sandstorm; // front z, width, simulation seconds, height
 uniform vec2 screenSize;
 uniform sampler2D grain;
@@ -424,6 +425,16 @@ vec3 finishAt(vec3 col,float d){
     col+=lanternMist(d);
   }
 #endif
+  // Integrate suspended dust along the exposed sightline before flashes
+  // and the denser storm wall. Preserve contrast nearby and overhead.
+  if(d>clear && weatherDust>0.){
+    vec3 ray=normalize(point-eye);
+    float path=min(d-clear,3400.)/(1.+max(ray.y,0.)*6.);
+    float density=weatherDust*(.00048+.0033*weatherDust);
+    float veil=1.-exp(-path*density*exp(-max(eye.y,0.)*.0012));
+    vec3 ochre=air(ray)*mix(vec3(.98,.78,.60),vec3(1.08,.91,.79),night);
+    col=mix(col,ochre,veil*.89);
+  }
   if(scorch.z>0. && scorch.w<2.13 && d>clear){
     vec3 rd=normalize(point-eye);
     if(scorch.w<.84){

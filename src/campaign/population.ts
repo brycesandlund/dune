@@ -1,7 +1,7 @@
 import { city, cityLevel } from '../landmarks.ts'
 import { boroughs } from '../boroughs.ts'
 import { rand, cellSeed, clamp, smooth } from '../geography.ts'
-import type { Direction } from '../cycle.ts'
+import { DAY, type Direction } from '../cycle.ts'
 import type { EngineSound } from '../works/machinery.ts'
 import { hearths, south, rangeTo } from './atlas.ts'
 import { standard, trooper, type War } from './state.ts'
@@ -109,6 +109,10 @@ export function pedestrians(
     dx = p.x - city.x,
     dz = p.z - city.z
   if (!southView && (dx < -3450 || dx > 1750 || Math.abs(dz) > 1880)) return
+  // Draw and hit-test the same shift. Stagger return times around dawn
+  // and dusk. Watch posts, troops and industrial crews remain on duty.
+  const sun = -Math.cos((2 * Math.PI * t) / DAY)
+  const attendance = smooth(clamp(0.66 + sun * 2.4))
   function populate(zone: keyof typeof crowd, fear = 0) {
     const list = crowd[zone]
     for (let k = 0; k < list.length; k++) {
@@ -118,6 +122,8 @@ export function pedestrians(
         az = r.z - p.z
       if (Math.abs(ax) > 641 || Math.abs(az) > 641) continue
       if (!southView && k % 5 === 0 && t >= w.occupied && !w.victory) continue
+      const nightShift = r.span === 0 ? 0.51 : southView ? 0.23 : 0.16
+      if (r.phase > nightShift + (1 - nightShift) * attendance) continue
       const { walk, yaw, stride } = footTraffic(r, t)
       const a = t * 5.8 * r.pace + r.phase * 7
       const foot = stride * Math.sin(a) * 0.55

@@ -1,5 +1,7 @@
 # Field recordings
 
+The four weapon recordings in `maula.wav`, `lasgun.wav`, `launcher.wav` and `cutter.wav` are original Sound effects for Dune World, edited for onset, low-frequency headroom and natural decay. In play, they layer with synthesized discharges and vary with range and direction.
+
 The group battle cry in `charge.wav` was generated with Sound for Dune World.
 
 These mono sound effects are original mixes made from the following [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) recordings on Freesound.

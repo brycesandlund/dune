@@ -22,6 +22,7 @@ export function openStore(path = process.env.ERG_DB || join(homedir(), '.sirocco
     PRAGMA busy_timeout=1500;
     PRAGMA journal_mode=WAL;
     PRAGMA foreign_keys=ON;
+    CREATE TABLE IF NOT EXISTS local_world (slot INTEGER PRIMARY KEY, seed INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS travellers (owner TEXT PRIMARY KEY, recovery TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS devices (digest TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES travellers(owner));
     CREATE TABLE IF NOT EXISTS worlds (seed INTEGER PRIMARY KEY, state TEXT, host TEXT, lease INTEGER);
@@ -50,6 +51,7 @@ export function openStore(path = process.env.ERG_DB || join(homedir(), '.sirocco
     return { owner, token }
   }
   const findDevice = sql('SELECT owner FROM devices WHERE digest=?')
+  const created = sql('SELECT 1 FROM worlds WHERE seed=? AND state IS NOT NULL')
   const acquire = sql(`INSERT INTO worlds (seed,host,lease) VALUES (?,?,?)
     ON CONFLICT(seed) DO UPDATE SET host=excluded.host,lease=excluded.lease
     WHERE worlds.host IS NULL OR worlds.lease<=? OR worlds.host=excluded.host RETURNING state`)
@@ -58,6 +60,17 @@ export function openStore(path = process.env.ERG_DB || join(homedir(), '.sirocco
     ON CONFLICT(seed,owner) DO UPDATE SET name=excluded.name,state=excluded.state,touched=excluded.touched`)
   const retire = sql('DELETE FROM lives WHERE seed=? AND owner=?')
   return {
+    currentWorld(fallback) {
+      sql('INSERT OR IGNORE INTO local_world VALUES(1,?)').run(fallback)
+      return sql('SELECT seed FROM local_world WHERE slot=1').get().seed
+    },
+    destination(seed) {
+      return sql("SELECT json_extract(state,'$.nextSeed') AS dest FROM worlds WHERE seed=?").get(seed)
+        ?.dest
+    },
+    replaceWorld(seed) {
+      sql('UPDATE local_world SET seed=? WHERE slot=1').run(seed)
+    },
     owner(token) {
       return token && findDevice.get(digest(token))?.owner
     },
@@ -102,6 +115,9 @@ export function openStore(path = process.env.ERG_DB || join(homedir(), '.sirocco
     },
     // A second process may serve different seeds using this file, but it
     // must never simulate the same one or overwrite the active host.
+    exists(seed) {
+      return !!created.get(seed)
+    },
     acquire(seed, now) {
       const row = acquire.get(seed, host, now + 8000, now)
       if (!row) throw new WorldBusy()

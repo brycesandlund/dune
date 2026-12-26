@@ -16,8 +16,10 @@ export class Timeline {
   private epoch = 0
   sample(frames: Frame[], epoch: number, lag: number, dt: number) {
     const latest = frames[frames.length - 1]
-    const target = latest.time - PLAYBACK_DELAY + Math.min(lag, PLAYBACK_DELAY)
-    if (epoch !== this.epoch || Math.abs(this.time - target) > 0.34) {
+    const rate = latest.travelRate ?? 1
+    dt *= rate
+    const target = latest.time - rate * (PLAYBACK_DELAY - Math.min(lag, PLAYBACK_DELAY))
+    if (epoch !== this.epoch || Math.abs(this.time - target) > 0.34 * rate) {
       this.epoch = epoch
       this.time = target
     } else {

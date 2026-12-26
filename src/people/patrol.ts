@@ -10,15 +10,16 @@ export type Role = 'keeper' | 'artisan' | 'guide' | 'adept' | 'rider' | 'marshal
 export const names: Record<Role, string> = {
   keeper: 'Water keeper',
   artisan: 'Arrakeen trader',
-  guide: 'Nima',
-  adept: 'Sister Elya',
-  rider: 'Hadir',
-  marshal: 'Captain Varro',
+  guide: 'Chani',
+  adept: 'Sister Jessica',
+  rider: 'Stilgar',
+  marshal: 'Captain Gurney',
   scout: 'Fremen scout',
   guard: 'Harkonnen sentinel',
 }
 export type Point = { x: number; z: number }
 export interface Posting extends Point {
+  sardaukar?: boolean
   id: string
   role: Role
   variant: number
@@ -77,6 +78,7 @@ export class Person implements Direction {
   yaw: number
   // Present only on a render replica. No traveller runs through patrol AI.
   traveller?: {
+    name: string
     tool?: import('../journey.ts').HandTool
     outfit: number
     woman: boolean
@@ -131,6 +133,7 @@ export class Person implements Direction {
   disarmed = false
   dropped = false
   constructor(post: Posting) {
+    if (post.sardaukar) this.hp = 1.32
     this.disarmed = post.role === 'artisan' || post.role === 'keeper'
     this.post = post
     this.x = post.x
@@ -147,6 +150,7 @@ export class Person implements Direction {
     return this.local ? [0.965, 1.017, 1.06, 1][this.post.variant] : 1.052 + 0.018 * this.post.variant
   }
   get label() {
+    if (this.post.sardaukar) return 'Sardaukar'
     if (this.post.id === 'prefect') return 'Prefect Ordan'
     if (this.post.id === 'tribe/0') return 'Sura'
     if (this.allied) return this.liberated ? 'Fremen guard' : 'Atreides guard'
@@ -249,7 +253,9 @@ export class Person implements Direction {
               : this.order
                 ? 2.7
                 : this.alert > 0
-                  ? 3.6
+                  ? post.sardaukar
+                    ? 4.85
+                    : 3.6
                   : 1.22) * clamp(1.29 - Math.abs(yawDelta(yaw, this.yaw)))
     }
     if (watch && !speed) yaw = Math.atan2(dx, dz)

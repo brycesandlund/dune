@@ -17,6 +17,7 @@ import {
 type Witness = Pick<Person, 'post' | 'allied' | 'liberated' | 'local'>
 // Use the same next action in the field notes and the hosted guide.
 export function councilGuide(w: War, t: number, j: Journey) {
+  if (w.victory !== undefined) return 'Arrakeen is free. Press E at the cistern to return to South Pass.'
   if (councilLost(w))
     return 'The southern council has fallen. Press E at the cistern to return to South Pass.'
   if (enlisted(j)) return 'You serve House Harkonnen. Press E at the cistern to return to South Pass.'
@@ -30,7 +31,7 @@ export function councilGuide(w: War, t: number, j: Journey) {
 
 function councilWords(w: War, t: number) {
   if (w.victory)
-    return 'The gates are ours. Our children can visit the northern wells again. The cistern will take you back to the city.'
+    return 'The gates are ours. Our children can visit the northern wells again. The cistern will take you back to South Pass.'
   if (w.rallyAt)
     return 'Our riders have left for Arrakeen. Go to the blue water under the striped canopy and follow them north.'
   if (w.petition && !w.speakerLost && t >= w.occupied)
@@ -51,6 +52,7 @@ export function welcome(person: Witness, w: War | undefined, time: number, j?: J
   }
   if (post.id === 'prefect')
     return 'Hands where I can see them. I have one place left in the Trial on Giedi Prime. Why should I risk my purse on you?'
+  if (w.victory !== undefined && post.id.startsWith('tribe/')) return councilWords(w, time)
   if (post.id === 'tribe/0' && time >= w.occupied && !w.rallyAt)
     return 'Your worm woke every hearth. I speak for the families here. What would you have us do?'
   if (post.id.startsWith('tribe/')) {
@@ -113,6 +115,10 @@ export function dispatches(person: Witness, w: War, t: number, raw: string): Les
       return reply(
         'Our night watch looks for a ring among the stars. When the scouts see the fleet, you will have four minutes to reach the eastern gate.',
       )
+    if (councilLost(w) && stage === 'occupation')
+      return reply(
+        'The council is gone. Find the remaining garrisons in your field notes. Leave none alive. Their numbers grow every dawn.',
+      )
     if (w.lost.length === w.sieges.length)
       return reply(
         'The last northern hall is buried. Take the hooks at South Pass. The tribes beyond the storm are still there.',
@@ -134,10 +140,16 @@ export function dispatches(person: Witness, w: War, t: number, raw: string): Les
   if (
     /\b(south|southern|cross(ing)? the storm|recruit|council|tribes?|fundamentalists?)\b/.test(words)
   ) {
-    if (councilLost(w))
-      return reply('The last hearth in the south has gone cold. Nobody will answer the call.')
     if (w.victory)
-      return reply('The tribes have taken the city. Their standards fly all the way to the palace.')
+      return reply(
+        w.rallyAt === undefined
+          ? 'No more ships. We drove them out of the north ourselves.'
+          : 'The tribes have taken the city. Their standards fly all the way to the palace.',
+      )
+    if (councilLost(w))
+      return reply(
+        'The last hearth in the south has gone cold. We must hunt down the occupiers ourselves.',
+      )
     if (w.rallyAt) {
       const flag = rally[w.orders.length]
       return reply(
@@ -152,7 +164,7 @@ export function dispatches(person: Witness, w: War, t: number, raw: string): Les
     return reply(
       (lastHooks(w)
         ? 'The last hooks are at South Pass.'
-        : 'Learn the hooks from Hadir in Sietch Tabr. Follow your field notes to South Pass.') +
+        : 'Learn the hooks from Stilgar in Sietch Tabr. Follow your field notes to South Pass.') +
         ' Call a worm there. Ride straight through the storm until you find the southern council.',
     )
   }

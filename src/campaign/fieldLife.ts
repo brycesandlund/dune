@@ -63,6 +63,12 @@ export class FieldLife {
   private seed: number
   private works: Habitat
   private war?: War
+  // Runtime invalidation for the occupation census. Corpses themselves
+  // are already persisted in state, and a new room always recounts.
+  crewLosses = 0
+  destroyed(x: number, z: number) {
+    return this.works.destroyed(x, z)
+  }
   private wrecks?: ReadonlyMap<string, number>
   private time = 0
   // A hawk moves farther than its own width during the interpolation
@@ -132,7 +138,10 @@ export class FieldLife {
     }
     if (!w) return
     const clock = battleClock(w, t)
-    pedestrians(w, t, origin, clock, close)
+    const onStreet = (q: Quarry) => {
+      if (!works.destroyed(q.x, q.z)) close(q)
+    }
+    pedestrians(w, t, origin, clock, onStreet)
     const dx = origin.x - city.x,
       dz = origin.z - city.z
     if (clock.active && dx > -682 && dx < 1550 && Math.abs(dz) < 1020) {
@@ -144,7 +153,7 @@ export class FieldLife {
         }
     }
     if (w.victory !== undefined && t >= w.victory && dx < 580 && Math.abs(dz) < 459)
-      for (const side of [-1, 1]) for (let i = 0; i < 24; i++) close(escortAt(t - w.victory, side, i))
+      for (const side of [-1, 1]) for (let i = 0; i < 24; i++) onStreet(escortAt(t - w.victory, side, i))
     const floor = (x: number, z: number) => works.floor(x, z)
     for (const m of works.sounds) {
       if (rangeTo(m, origin) > 742) continue
@@ -157,7 +166,7 @@ export class FieldLife {
       if (t > (this.wrecks?.get(patrol.id) ?? Infinity)) continue
       for (let i = 0; i < patrol.count; i++) {
         const soldier = descending(patrol, i, t, floor)
-        if (soldier) close(soldier)
+        if (soldier) onStreet(soldier)
       }
     }
   }
@@ -189,6 +198,7 @@ export class FieldLife {
       body.bank = Math.atan2(across * Math.cos(body.pitch), 2 * span)
     }
     this.state.bodies[id] = body
+    if (id.startsWith('deck/') || id.startsWith('lance/')) this.crewLosses++
     return true
   }
   remains(id: string) {

@@ -1,5 +1,6 @@
 import { clamp, smooth } from '../geography.ts'
-import { quiet, Rotation, type Cue } from './cues.ts'
+import type { SharedScore } from '../online/protocol.ts'
+import { cues, quiet, Rotation, type Cue } from './cues.ts'
 import { MusicDirector, type Call, type Situation } from './director.ts'
 
 export function cuePosition(cue: Cue, lead?: number) {
@@ -53,10 +54,10 @@ class Deck {
     this.gain.gain.value = 0
     ctx.createMediaElementSource(this.media).connect(this.gain).connect(bus)
   }
-  load(cue: Cue, lead?: number) {
+  load(cue: Cue, lead?: number, position?: number) {
     this.stop()
     this.cue = cue
-    this.offset = cuePosition(cue, lead)
+    this.offset = position ?? cuePosition(cue, lead)
     this.media.src = '/api/music/' + cue.id + '?from=' + Math.round(this.offset * 1000)
     this.media.load()
     this.play()
@@ -219,7 +220,7 @@ export class Soundtrack {
       this.current.retry()
     }
   }
-  private begin(cue: Cue, now: number, duration: number) {
+  private begin(cue: Cue, now: number, duration: number, position?: number) {
     // When interrupted mid-fade keep the more audible deck as the tail.
     if (this.current.level >= this.previous.level) {
       const out = this.current
@@ -227,7 +228,7 @@ export class Soundtrack {
       this.previous = out
     }
     this.previousLevel = this.previous.level
-    this.current.load(cue, this.call?.lead)
+    this.current.load(cue, this.call?.lead, position)
     this.fade = duration
     this.loadedAt = now
     this.fadeAt = undefined
@@ -253,7 +254,7 @@ export class Soundtrack {
     if (Math.abs(m.playbackRate - rate) > 0.002 || (rate === 1 && m.playbackRate !== 1))
       m.playbackRate = rate
   }
-  update(state: Situation, duck = false) {
+  update(state: Situation, duck = false, shared?: SharedScore | null) {
     if (!this.library.size || !this.level || this.current.blocked) return
     const now = this.ctx.currentTime
     if (this.stopped) {
@@ -266,7 +267,17 @@ export class Soundtrack {
       }
       this.stopped = false
     }
-    const call = this.director.select(state, now)
+    if (shared === null) {
+      if (this.current.cue || this.previous.cue) {
+        this.current.stop()
+        this.previous.stop()
+      }
+      this.call = undefined
+      return
+    }
+    const call = shared
+      ? { scene: shared.scene, event: shared.serial, lead: shared.lead }
+      : this.director.select(state, now)
     const { scene, lead } = call
     const changed = scene !== this.call?.scene || call.event !== this.call?.event
     this.call = call
@@ -283,12 +294,12 @@ export class Soundtrack {
     }
     if (
       changed ||
-      (now >= this.nextAt && (!this.current.cue || (!calm && this.current.remaining <= 1.6)))
+      (now >= this.nextAt && (!this.current.cue || (!shared && !calm && this.current.remaining <= 1.6)))
     ) {
-      const cue = this.rotation.pick(scene, this.library)
-      if (cue) {
+      const cue = shared ? cues[scene][shared.index] : this.rotation.pick(scene, this.library)
+      if (cue && this.library.has(cue.id)) {
         const fade = lead !== undefined ? clamp(lead * 0.25, 0.32, 2.4) : calm ? 3.8 : 1.15
-        this.begin(cue, now, fade)
+        this.begin(cue, now, fade, shared?.position)
         this.nextAt = 0
       } else {
         // Even a partially installed album should leave room for the game.
@@ -302,7 +313,16 @@ export class Soundtrack {
     if (!live.cue) return
     if (live.run()) {
       this.fadeAt ??= now
-      this.sync(live.cue, lead, now)
+      if (shared) {
+        // Correct slow starts and background tabs against the shared playhead.
+        const error = shared.position - live.position
+        if (Math.abs(error) > 0.55 && now >= this.blockedUntil && live.remaining > 1) {
+          this.begin(live.cue, now, 0.28, shared.position)
+          return
+        }
+        const rate = Math.abs(error) < 0.025 ? 1 : 1 + clamp(error / 3, -0.045, 0.045)
+        if (Math.abs(rate - live.media.playbackRate) > 0.002) live.media.playbackRate = rate
+      } else this.sync(live.cue, lead, now)
       if (this.current !== live) return
     }
     const t = this.fadeAt === undefined ? 0 : smooth(clamp((now - this.fadeAt) / this.fade))
@@ -315,7 +335,7 @@ export class Soundtrack {
       }
     }
     live.mix(Math.sqrt(t) * (calm ? smooth(clamp(live.remaining / 5)) : 1), now, balance(call))
-    if (calm && live.remaining <= 0) {
+    if (!shared && calm && live.remaining <= 0) {
       live.stop()
       this.nextAt = now + 10 + Math.random() * 17
     }

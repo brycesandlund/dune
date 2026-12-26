@@ -86,7 +86,7 @@ function at(room, time) {
   room.tick(50)
 }
 
-test('the shared seeded night falls 1–3 active days in and a shorter peace usually buys more time', () => {
+test('the assault falls on the first night and a shorter peace usually buys more time', () => {
   const delays = [[], []],
     orders = new Set()
   for (let i = 0; i < 512; i++) {
@@ -96,7 +96,7 @@ test('the shared seeded night falls 1–3 active days in and a shorter peace usu
     assert.equal(chapter(w, w.invasion), 'invasion')
     const peace = (w.invasion - START) / DAY
     const delay = (w.nextSiege - w.occupied) / DAY
-    assert.ok(peace >= 1 && peace <= 3)
+    assert.ok(peace >= 13.5 / 24 - 1e-6 && peace < 20.5 / 24)
     assert.ok(delay >= 1 - 1e-6 && delay <= 3 + 1e-6)
     assert.ok(heavens(w.invasion, 0).solar.y < 0)
     assert.ok(heavens(w.occupied, 0).solar.y < 0)
@@ -105,7 +105,7 @@ test('the shared seeded night falls 1–3 active days in and a shorter peace usu
     assert.equal(new Set(w.sieges).size, burrows.filter((b) => !b.vault).length)
     assert.ok(w.sieges.every((k) => !burrows[k].vault))
     assert.ok(w.nextPatrol > w.occupied && w.nextAmbush > w.occupied)
-    delays[Number(peace >= 2)].push(delay)
+    delays[Number(peace >= 17 / 24)].push(delay)
     orders.add(w.sieges.join())
   }
   const avg = (a) => a.reduce((x, y) => x + y) / a.length
@@ -121,7 +121,7 @@ test('a world from before the campaign keeps its calendar and gets a complete op
     delete saved.war
     const r = new Room(47, saved)
     assert.equal(r.time, saved.time)
-    assert.ok(r.war.invasion - r.time >= DAY && r.war.invasion - r.time < 3 * DAY)
+    assert.ok(r.war.invasion - r.time >= 240 && r.war.invasion - r.time < 240 + DAY)
     assert.ok(heavens(r.war.invasion, r.calendar).solar.y < 0)
     const start = r.war.invasion
     r.time = r.war.occupied + 12
@@ -885,7 +885,7 @@ test('captured fields receive a fresh airlift after a worm takes the first crew,
   const pan = { x: -164, z: 146 }
   here(room, a, pan)
   here(room, b, pan)
-  award(room.history, 'swallowed/crawler@2997.040')
+  award(room.history, 'swallowed/crawler@' + (START + 657.04))
   w.nextAmbush = w.nextPatrol = DAY * 100
   const first = START + 146 + Math.ceil((w.occupied + 36 - START - 146) / haulCycle) * haulCycle
   const machine = (r = room) => r.field.sounds.find((m) => m.site.x === -173)
@@ -923,7 +923,7 @@ test('captured fields receive a fresh airlift after a worm takes the first crew,
   at(r, room.time + haulCycle * 7 + 1)
   assert.equal(machine(r).id, 'crawler/r2')
   assert.equal(machine(r).stopped, false)
-  assert.ok(r.history.marks.includes('swallowed/crawler@2997.040'))
+  assert.ok(r.history.marks.includes('swallowed/crawler@' + (START + 657.04)))
   w.victory = room.time
   at(room, room.time + haulCycle * 8)
   assert.equal(machine().id, 'crawler/r1')

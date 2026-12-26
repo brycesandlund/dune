@@ -1,3 +1,5 @@
+import { weapons } from './arms.ts'
+import { refitId } from './stores.ts'
 import { south } from './campaign/atlas.ts'
 import type { Basin } from './geography.ts'
 import { burrows, city, pad, under, type Burrow } from './landmarks.ts'
@@ -11,7 +13,15 @@ export interface Stock {
   spent: ReadonlySet<string> | ReadonlyMap<string, number>
 }
 export function supply(stock: Stock, id: string, water = false) {
-  const capacity = stock.provisions + (water ? 2 : 0)
+  return slots(stock, id, stock.provisions + (water ? 2 : 0))
+}
+// A weapon case holds one weapon. Extra players open mixed cases elsewhere
+// in the yard. Ammo and fuel still have separate service stocks per crew.
+export function rackSupply(stock: Stock, id: string, item: string, service = false) {
+  if (service) return supply(stock, refitId(id))
+  return slots(stock, id, Object.hasOwn(weapons, item) ? 1 : stock.provisions)
+}
+function slots(stock: Stock, id: string, capacity: number) {
   let count = 0,
     next: string | undefined
   for (let i = 0; i < capacity; i++) {

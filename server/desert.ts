@@ -1,13 +1,14 @@
 import { falls, cache, emplacements, defenceId, fleetAt, overrun } from '../src/campaign/cover.ts'
 import { councilPlan } from '../src/campaign/refuge.ts'
-import { south } from '../src/campaign/atlas.ts'
+import { occupied } from '../src/campaign/house.ts'
+import { south, latitude, belt, rangeTo } from '../src/campaign/atlas.ts'
 import { Ground } from './ground.ts'
-import { Flight } from '../src/flight.ts'
+import { Flight, landingPads } from '../src/flight.ts'
 import {
   shelter,
   city,
   cityLevel,
-  camp,
+  crewCamp,
   chamber,
   buriedLoot,
   burrows,
@@ -16,7 +17,7 @@ import {
 } from '../src/landmarks.ts'
 import { basinsIn, noiseSeed, type Basin } from '../src/geography.ts'
 import { waterStores } from '../src/provisions.ts'
-import { district, type Site } from '../src/sites.ts'
+import { district, surveySpacing, type Site } from '../src/sites.ts'
 import { District, type DamageReport, type HitStructure } from '../src/structures.ts'
 import { targetPoint, wavefront, sweepSeconds } from '../src/strikes.ts'
 import { released, type Journey } from '../src/journey.ts'
@@ -49,6 +50,7 @@ export class Desert {
   readonly ground: Ground
   readonly shared: Journey
   readonly plane: Flight
+  readonly fleet: Flight[]
   private noise: ReturnType<typeof noiseSeed>
   private signature = ''
   private time = 0
@@ -56,19 +58,36 @@ export class Desert {
   private crater?: Point
   private plots = new Map<string, Plot>()
   private machines = new Map<string, ReturnType<typeof machinery>>()
-  private dock?: District
+  private docks = new Map<Flight, District>()
   readonly stations = new Map<string, Site>()
+  provisions = 1
   readonly racks = new Map<string, Find>()
+  // The northern campaign has a finite core plus outposts the occupation
+  // actually deploys. Crossing a streaming boundary cannot erase a post.
+  readonly outposts = new Map<string, Basin>()
   readonly posts = new Map<string, Posting>()
   readonly hulls: Hull[] = []
   readonly sounds: EngineSound[] = []
   waves: WormView[] = []
-  constructor(seed: number, shared: Journey) {
+  constructor(seed: number, shared: Journey, outposts?: Basin[]) {
     this.ground = new Ground(seed)
     this.noise = noiseSeed(seed)
+    for (const b of basinsIn(seed, city.x, city.z, 3000, this.noise))
+      if (rangeTo(b, city) <= 3000) this.outposts.set(coordinates(b), b)
+    // Discard saved garrisons whose site moved with the wider desert grid.
+    for (const b of outposts ?? []) {
+      const key = coordinates(b)
+      if (this.outposts.has(key)) continue
+      const site = basinsIn(seed, b.x, b.z, 1, this.noise).find((s) => coordinates(s) === key)
+      if (site) this.outposts.set(key, site)
+    }
     this.shared = shared
-    this.plane = new Flight(shared, this.ground)
-    shared.flight = this.plane.ship
+    this.fleet = landingPads.map((_, i) => {
+      const flight = new Flight(shared, this.ground, i)
+      flight.stores.flight = flight.ship
+      return flight
+    })
+    this.plane = this.fleet[0]
   }
   destroyed(x: number, z: number) {
     return !!this.crater && (this.crater.x - x) ** 2 + (this.crater.z - z) ** 2 <= this.radius ** 2
@@ -90,8 +109,12 @@ export class Desert {
     const keys = new Set(observers.map((p) => Math.round(p.x / 160) + ',' + Math.round(p.z / 160)))
     const w = this.war
     const defence = w ? fleetAt(w, this.time) : 0
+    const holding = w && occupied(w, this.time)
     const signature =
+      this.provisions +
+      '|' +
       Array.from(keys).sort().join(';') +
+      (holding ? '|occupied' : '') +
       (w
         ? '|' + defence + '|' + emplacements.map((_, i) => Number(overrun(w, this.time, i))).join('')
         : '')
@@ -126,9 +149,15 @@ export class Desert {
     for (const c of centres) {
       const sites = basinsIn(this.ground.seed, c.x, c.z, 2130, this.noise)
       posts({ cx: c.x, cz: c.z, sites }, (p) => this.posts.set(p.id, p))
-      for (const site of sites) if (inRange(site, c, 1870)) pans.set(coordinates(site), site)
-      const x = Math.round(c.x / 440),
-        z = Math.round(c.z / 440)
+      for (const site of sites) {
+        if (!inRange(site, c, 1870)) continue
+        const key = coordinates(site)
+        pans.set(key, site)
+        if (holding && latitude(site.x, site.z) < belt && rangeTo(site, c) <= 1090)
+          this.outposts.set(key, site)
+      }
+      const x = Math.round(c.x / surveySpacing),
+        z = Math.round(c.z / surveySpacing)
       for (let a = x - 2; a <= x + 2; a++)
         for (let b = z - 2; b <= z + 2; b++) {
           const key = this.ground.seed + '/' + a + ',' + b
@@ -207,7 +236,10 @@ export class Desert {
         { x: 0, z: -0.162, a: 0.452, b: 0.312, low: y - 0.15, high: y + 2.69 },
       ])
     }
-    for (const s of [...buriedLoot(), ...Array.from(pans.values()).flatMap(camp)]) {
+    for (const s of [
+      ...buriedLoot(),
+      ...Array.from(pans.values()).flatMap((b) => crewCamp(b, this.provisions)),
+    ]) {
       if (!nearby(s, 1050)) continue
       const id = 's' + coordinates(s),
         suit = s.id === 'stillsuit'
@@ -249,20 +281,32 @@ export class Desert {
       p.district.step(time, p.ruins ? undefined : this.crater, age)
       p.district.changed.clear()
     }
-    const f = this.plane
-    if (!f.active && !f.wrecked) {
+    for (const f of this.fleet) {
+      if (f.active || f.wrecked) {
+        this.docks.delete(f)
+        continue
+      }
       f.settle(this.floor(f.ship.x, f.ship.z))
       const { site, boxes } = f.dock
-      if (!this.dock || this.dock.site.x !== site.x || this.dock.site.z !== site.z)
-        this.dock = new District('dock', { ...site }, boxes, boxes[0].low, this.shared)
-    } else this.dock = undefined
+      const old = this.docks.get(f)
+      if (
+        !old ||
+        old.site.x !== site.x ||
+        old.site.z !== site.z ||
+        old.site.cos !== site.cos ||
+        old.site.sin !== site.sin
+      )
+        this.docks.set(f, new District(f.dockId, { ...site }, boxes, boxes[0].low, this.shared))
+      if (this.crater && this.destroyed(site.x, site.z))
+        (this.shared.damage ??= {})[f.dockId + '.0'] = 100
+    }
     for (const m of this.machines.values()) {
       m.step(time, this.waves)
       if (!m.engine.stopped) this.hulls.push(m.truck)
       if (!m.engine.grounded) this.hulls.push(m.aircraft)
       this.sounds.push(m.engine)
     }
-    if (f.sentry.live) this.hulls.push(f.hull)
+    if (this.plane.sentry.live) this.hulls.push(this.plane.hull)
     if (dt > 0) cutting(this.ground, this.sounds, worm, time, dt)
   }
   bite() {
@@ -270,7 +314,7 @@ export class Desert {
       if (w.bites) {
         for (const plot of this.plots.values())
           if (inRange(w, plot.site, plot.reach + w.r * 1.6)) plot.district.bite(w, this.time)
-        this.dock?.bite(w, this.time)
+        for (const dock of this.docks.values()) dock.bite(w, this.time)
       }
     if (this.waves.some((w) => w.bites))
       consumeHarvesters(this.shared, this.time, this.sounds, this.waves)
@@ -279,21 +323,21 @@ export class Desert {
     if (this.war) for (const i of this.war.lost) resolve(p, falls[i], radius)
     for (const plot of this.plots.values()) resolve(p, plot, radius)
     for (const m of this.machines.values()) resolve(p, m, radius)
-    if (!this.plane.active && !this.plane.consumed) resolve(p, this.plane.dock, radius)
+    for (const f of this.fleet) if (f.stopped && !f.consumed) resolve(p, f.dock, radius)
   }
-  trace(p: Direction, v: Direction, range: number, ignoreDock = false) {
+  trace(p: Direction, v: Direction, range: number, ignoreDock?: Flight) {
     if (this.war) for (const i of this.war.lost) range = obstruction(p, v, range, falls[i])
     for (const plot of this.plots.values()) range = obstruction(p, v, range, plot)
     for (const m of this.machines.values()) range = obstruction(p, v, range, m)
-    if (!ignoreDock && !this.plane.active && !this.plane.consumed)
-      range = obstruction(p, v, range, this.plane.dock)
+    for (const f of this.fleet)
+      if (f !== ignoreDock && !f.active && !f.consumed) range = obstruction(p, v, range, f.dock)
     return range
   }
   readonly hit: HitStructure = (p, force, beam) => {
     const report: DamageReport = { hits: 0, lost: 0 }
     for (const plot of this.plots.values())
       if (inRange(p, plot.site, plot.reach + 34)) plot.district.impact(p, force, this.time, report, beam)
-    this.dock?.impact(p, force, this.time, report, beam)
+    for (const [f, dock] of this.docks) if (!f.active) dock.impact(p, force, this.time, report, beam)
     return report
   }
   // Trace the sun at a lower frequency than walking. A dedicated server

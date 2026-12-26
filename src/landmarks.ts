@@ -1,5 +1,5 @@
 import { otherHalls, south } from './campaign/atlas.ts'
-import { type Basin, basinsIn, noiseSeed, smooth, clamp } from './geography.ts'
+import { type Basin, basinsIn, noiseSeed, smooth, clamp, cellSeed, rand } from './geography.ts'
 import { type Weapon, weapons } from './arms.ts'
 import { atBasin } from './works/operation.ts'
 
@@ -66,6 +66,41 @@ export function camp(site: Basin): Find[] {
     cache('suspensor', 39, 18),
   ]
 }
+// Extra crew bring mixed cases to the perimeter of the yard. The order is
+// fixed per site, so joining never moves a case or refills a looted slot.
+const spareCases = [
+  [36, -56],
+  [58, 22],
+  [-28, -47],
+  [42, -20],
+  [8, -57],
+  [-37, -42],
+  [59, 12],
+  [50, -51],
+  [-16, -49],
+  [34, 26],
+  [25, -27],
+  [62, -35],
+  [12, 22],
+  [45, 27],
+  [55, -59],
+]
+export function crewCamp(site: Basin, players: number): Find[] {
+  const items = camp(site)
+  const roll = rand(cellSeed(0x8cac, Math.round(site.x), Math.round(site.z)))
+  const types: Weapon[] = ['maula', 'sword', 'lasgun', 'launcher', 'cutter']
+  const stock = new Set(items.map((item) => item.id))
+  let bag = types.filter((type) => !stock.has(type))
+  for (let i = 0; i < Math.min(spareCases.length, players - 1); i++) {
+    if (!bag.length) bag = types.slice()
+    const id = bag.splice(Math.floor(roll() * bag.length), 1)[0]
+    const [x, z] = spareCases[i]
+    // Keep clear of the crawler's run down the centre of the spice bed.
+    items.push({ id, ...atBasin(site, x, site.rich ? Math.sign(z) * (47 + Math.abs(z) * 0.55) : z) })
+  }
+  return items
+}
+
 export function buriedLoot(): Find[] {
   return burrows
     .filter((b) => !b.vault)

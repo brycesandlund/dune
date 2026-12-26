@@ -58,3 +58,13 @@ test('a triggered front stays on the same trajectory when an observer flies thro
   assert.equal(stormExposure(b, 2700).wind, 1)
   assert.equal(stormAt(9, 160, -140, preview).front, 1700 - stormSpeed * 10)
 })
+
+import { dustWeather } from '../src/storm.ts'
+test('weather is shared by world clock, bounded and continuous across bands', () => {
+  const sample = (seed) => Array.from({ length: 1800 }, (_, i) => dustWeather(seed, i))
+  const levels = sample(71)
+  assert.deepEqual(levels, sample(71))
+  assert.notDeepEqual(levels, sample(72))
+  assert.ok(Math.max(...levels) > 0.6 && Math.max(...levels) < 1 && Math.min(...levels) > 0.07)
+  for (let i = 1; i < levels.length; i++) assert.ok(Math.abs(levels[i] - levels[i - 1]) < 0.07)
+})

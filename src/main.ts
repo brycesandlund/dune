@@ -1,5 +1,7 @@
 import { arena } from './trial/view.ts'
 import { buttons } from './online/protocol.ts'
+import { Spice } from './spice.ts'
+import { visions } from './visions.ts'
 import { campaignAction, campaignHud, campaignHint } from './campaign/hud.ts'
 import { Channel } from './online/channel.ts'
 import { Defence, fronts, type Front } from './defence.ts'
@@ -8,9 +10,11 @@ import { fieldVisits } from './visits.ts'
 import { atBasin, pickupVisit, extractionLead, thumperTarget, cuttingSignal } from './works/operation.ts'
 import { Riding, crosswind } from './riding.ts'
 import { Relay, ShockWave, StreetView } from './reserve.ts'
-import { shelter } from './landmarks.ts'
+import { ammunition, isGun, drinkStored, flaskCount, maxFlasks, packFlask } from './stores.ts'
+import { pad, shelter } from './landmarks.ts'
 import { resolve } from './works/space.ts'
 import { Battle } from './combat.ts'
+import { nameplates } from './people/nameplates.ts'
 import { effects } from './works/effects.ts'
 import { field } from './field.ts'
 import { Ritual } from './ritual.ts'
@@ -50,12 +54,15 @@ import { supply } from './provisions.ts'
 import { equipment, labels, reserve, type Site } from './sites.ts'
 import { Exploration } from './exploration.ts'
 import { paracompass } from './paracompass.ts'
-import { fieldTools, lensFov, firstCrawlerSize } from './fieldTools.ts'
+import { closestCraft, stations, stationGun } from './flight.ts'
+import { fieldTools, lensFov, firstCrawlerSize, bearingLabel } from './fieldTools.ts'
 import { stormAt, stormExposure, stormSpeed, stormLead } from './storm.ts'
 import {
   applyHud,
   gallery,
   hud,
+  storesHud,
+  rescueHud,
   hudFields,
   openGallery,
   refreshHudSettings,
@@ -99,6 +106,31 @@ function message(text: string, ms = 3100) {
   timer = window.setTimeout(() => hint.classList.remove('show'), ms)
 }
 
+const storageKey = 'sirocco-1'
+function readPreferences(): unknown[] {
+  const raw = localStorage.getItem(storageKey)
+  if (!raw) return []
+  try {
+    const values = JSON.parse(raw)
+    return Array.isArray(values) ? values : []
+  } catch {
+    return []
+  }
+}
+function lobbyLevel() {
+  try {
+    const saved = readPreferences()
+    const level = (id: string) => {
+      const field = slider(id)
+      const value = Number(saved[pref.indexOf(field)] ?? field.value)
+      return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) / 100 : range(id) / 100
+    }
+    return level('volume') * level('music')
+  } catch {
+    return (range('volume') * range('music')) / 10000
+  }
+}
+
 async function main() {
   const params = new URLSearchParams(location.search)
   const destinations = fieldVisits(params)
@@ -112,7 +144,17 @@ async function main() {
     ? await Channel.visit(campaign, params)
     : diagnostics || testLink
       ? undefined
-      : await lobby(params)
+      : await lobby(params, lobbyLevel())
+  if (account && !campaign)
+    audio.shared = () => {
+      const score = account.latest.score
+      return score
+        ? {
+            ...score,
+            position: score.position + Math.max(0, performance.now() - account.received) / 1000,
+          }
+        : null
+    }
   const engine = await createEngine(el<HTMLCanvasElement>('world')).catch((error) => {
     account?.close()
     throw error
@@ -238,12 +280,13 @@ async function main() {
     engine.dispose()
     throw error
   })
-  const { terrain, flight } = world
+  const { terrain, fleet } = world
+  let flight = world.flight
   if (street) world.burst.prepare(street.point)
   let returning = false
   function collide(p: Player) {
     world.works.collide(p)
-    if (!flight.consumed && !flight.ship.piloted) resolve(p, flight.dock)
+    for (const plane of fleet) if (!plane.consumed && plane.stopped) resolve(p, plane.dock)
   }
   let player = new Player(terrain, collide)
   if (start) {
@@ -254,7 +297,7 @@ async function main() {
     player.toggleFlight()
     player.y = 334
   }
-  if (flight.active) flight.attach(player)
+  if (!account && flight.active) flight.attach(player)
   if (region === 'foundations' && !account) {
     player.toggleFlight()
     player.y = 121
@@ -373,6 +416,8 @@ async function main() {
       sample: (x, z) => world.works.floor(x, z),
       trace: (p, v, d) => world.works.trace(p, v, d),
       people: world.company.people,
+      time: () => life.time,
+      reloaded: () => audio.pickup('clasp'),
       fieldLife: world.fieldLife,
       hulls: world.works.hulls,
       hit: world.works.hit,
@@ -398,9 +443,19 @@ async function main() {
     player.yaw = Math.atan2(x, z)
     player.pitch = Math.atan2(player.y + player.eye - s.y - 1.4, Math.hypot(x, z))
   }
+  const localSpice = account ? undefined : new Spice()
+  const dream = visions(
+    (id) => {
+      if (account) return account.act({ kind: 'eat', id })
+      const vision = localSpice?.eat(id, life.time, player, battle, world.company.people)
+      if (vision) dream.receive(vision)
+    },
+    () => audio.vision(),
+  )
   const defence =
     !account && Object.hasOwn(fronts, region) ? new Defence(region as Front, battle) : undefined
   if (defence) markLine(world.works, defence)
+  const namesAbove = nameplates(world.camera, battle.world)
   const fx = effects(world.works, world.camera, battle, world.burst)
   let trigger = false,
     aiming = false
@@ -408,7 +463,14 @@ async function main() {
     trigger = aiming = false
     tools.aim(false)
   }
-  const zoom = () => (flight.active && aiming ? 2.5 : Math.max(tools.rifleZoom, tools.zoom))
+  const zoom = () =>
+    flight.active && aiming
+      ? flight.localSeat === 3
+        ? 8
+        : flight.localSeat === 0
+          ? 2.5
+          : 4
+      : Math.max(tools.rifleZoom, tools.zoom)
   const relay = new Relay((f) => audio.weapon(f))
   let localDropSerial = 0
   function changeGrip() {
@@ -416,15 +478,16 @@ async function main() {
       return false
     release()
     tools.close()
-    battle.cancelAttack()
     return true
   }
   function nextItem() {
     if (!changeGrip()) return
+    const held = inHand(journey)
     const next = cycle(journey, gear, !!account)
     if (!next) return message('No items to switch   ·   I   Inventory', 1250)
+    if (held !== next.id) battle.cancelAttack()
     account?.act({ kind: 'cycle' })
-    message(next.label + '   ·   ' + next.use, 1450)
+    message(next.label + '   ·   ' + next.use + (isGun(next.id) ? '   ·   R reload' : ''), 1450)
     audio.pickup('clasp')
   }
   function dropItem() {
@@ -435,9 +498,11 @@ async function main() {
     const drops = world.lockers.drops
     const at = placeDrop(player, drops, world.works, battle.world)
     if (!at) return message('Clear some ground for the drop')
+    const ammo = isGun(item) ? journey.ammo?.[item] : undefined
     if (!discard(journey, found, item, false)) return
+    battle.cancelAttack()
     Object.assign(gear, equipment(found))
-    drops.push({ ...at, id: 'drop/' + ++localDropSerial, item })
+    drops.push({ ...at, id: 'drop/' + ++localDropSerial, item, ammo })
     message('Dropped ' + itemName(item))
   }
   const canCarry = (item: HandItem) => !ownsHandItem(journey, item, gear)
@@ -453,9 +518,10 @@ async function main() {
         if (account) return account.act({ kind: 'take', id: drop.id })
         const i = drops.indexOf(drop)
         if (i < 0) return
-        if (!pickUpDrop(journey, found, drop.item))
+        if (!pickUpDrop(journey, found, drop.item, drop.ammo))
           return message('Already carrying ' + itemName(drop.item))
         drops.splice(i, 1)
+        battle.cancelAttack()
         Object.assign(gear, equipment(found))
         audio.pickup('clasp')
         message('Picked up ' + itemName(drop.item))
@@ -588,13 +654,43 @@ async function main() {
     )
   let lastFired = -Infinity
   let mountedGun: 'lasgun' | 'launcher' = 'lasgun'
-  const aircraftWeapon = () => (mountedGun === 'lasgun' ? 'Wing laser' : 'Rockets')
+  const mountType = () => stationGun(flight.localSeat, mountedGun)
+  const aircraftWeapon = () => {
+    if (flight.localSeat === 3) return 'Click to mark   ·   Hold right for 8×'
+    if (flight.localSeat === 4) {
+      const wait = Math.ceil(flight.serviceAt - life.time)
+      const laser = ammunition(journey.ordnance, 'lasgun', true),
+        rocket = ammunition(journey.ordnance, 'launcher', true)
+      return (
+        'Laser ' +
+        laser.loaded +
+        ' + ' +
+        laser.spare +
+        '   /   Rockets ' +
+        rocket.loaded +
+        ' + ' +
+        rocket.spare +
+        '   ·   ' +
+        (wait > 0 ? 'Service in ' + wait + ' s' : 'Click to reload')
+      )
+    }
+    return (
+      (mountType() === 'lasgun' ? 'Wing laser' : 'Rockets') +
+      (flight.localSeat === 0 ? '   ·   Q switch' : '   ·   R reload')
+    )
+  }
   const fire = (stab = false) => {
     if (riding.active || player.footing.down) return
-    const gun = flight.active ? mountedGun : journey.equipped
+    const gun = flight.active ? mountType() : journey.equipped
+    if (isGun(gun)) {
+      if (battle.reloading) return
+      const rounds = ammunition(flight.active ? journey.ordnance : journey.ammo, gun, flight.active)
+      if (!rounds.loaded && !rounds.spare) return
+    }
     if (account) {
       const now = performance.now()
-      if (!gun || now - lastFired < 65 || battle.cooldown > 0 || room?.typing()) return
+      if ((!gun && !flight.active) || now - lastFired < 65 || battle.cooldown > 0 || room?.typing())
+        return
       lastFired = now
       account.act({ kind: 'fire', stab, rocket: gun === 'launcher' })
       return
@@ -635,13 +731,21 @@ async function main() {
     if (flight.active) {
       const error = flight.exit(player, battle.world.trace)
       if (error) return message(error, 1650)
-      message('On foot', 1100)
+      battle.cancelAttack()
+      if (
+        journey.ordnance &&
+        fleet.some((q) => Math.hypot(flight.ship.x - q.home.x, flight.ship.z - q.home.z) <= 45)
+      ) {
+        journey.ordnance = undefined
+        message('On foot  ·  Aircraft rearmed')
+      } else message('On foot', 1100)
       release()
       return
     }
     if (flight.nearby(player)) {
+      battle.cancelAttack()
       flight.attach(player)
-      world.works.takeOff()
+      world.works.takeOff(flight.dockId)
       tools.close()
       release()
       message('Space to lift  ·  C to land  ·  E to leave', 4100)
@@ -660,26 +764,24 @@ async function main() {
     const first = !gear.thermometer
     const { next } = supply(world.lockers, id, !item)
     if (!next) return
-    if (!item && life.water >= 0.995) {
+    const result = item ? undefined : packFlask(journey, life)
+    if (!item && !result) {
       if (first) {
         gear.thermometer = true
         found.push(id)
         audio.pickup('clasp')
       }
-      return message(first ? 'Thermometer found  ·  Water full' : 'Water full')
+      return message(first ? 'Thermometer found  ·  Flasks full' : 'Flasks full')
     }
     world.lockers.spent.add(next)
     if (!found.includes(id)) found.push(id)
     audio.pickup(item ? 'clasp' : 'flask')
     if (item) gear[item] = true
-    else {
-      gear.thermometer = true
-      life.water = Math.min(1, life.water + reserve)
-    }
+    else gear.thermometer = true
     ensureActive(journey, gear, false)
     site = undefined
     collect.hidden = true
-    if (!item) message(first ? 'Water recovered  ·  Thermometer found' : 'Water recovered')
+    if (!item) message(result + '  ·  ' + flaskCount(journey) + (first ? '  ·  Thermometer found' : ''))
     else if (item === 'scope' && !touch) message('Field scope  ·  Q to cycle  ·  Click to look')
     else if (item === 'thumper' && !touch) message('Thumper  ·  Q to cycle  ·  Click to tune')
     else message(labels[item] + ' recovered')
@@ -737,7 +839,7 @@ async function main() {
   let clock = 0,
     windTime = 0,
     capture = false
-  let autoHeight = MAX_HEIGHT,
+  let autoHeight = 1440,
     count = 0,
     elapsed = 0,
     frames = 0,
@@ -812,17 +914,6 @@ async function main() {
   // A shared resolution link previews a preset without overwriting the
   // player's saved choice when they edit a different setting.
   let preferredSize = res.value
-  const storageKey = 'sirocco-1'
-  function readPreferences(): unknown[] {
-    const raw = localStorage.getItem(storageKey)
-    if (!raw) return []
-    try {
-      const values = JSON.parse(raw)
-      return Array.isArray(values) ? values : []
-    } catch {
-      return []
-    }
-  }
   // Merge each control with the latest saved values. Another tab can
   // have changed the wind since this tab last loaded its settings.
   function save(...changed: typeof pref) {
@@ -1048,12 +1139,14 @@ async function main() {
   function pause() {
     if (!playing) return
     playing = false
+    dream.hide()
     room?.close(false)
     release()
     journal.close(false)
     tools.close()
     if (document.pointerLockElement) document.exitPointerLock()
     document.body.classList.remove('play')
+    namesAbove(false)
     menu.hidden = false
     touchMenu.hidden = true
     el('paused').hidden = false
@@ -1069,8 +1162,13 @@ async function main() {
     audio.pause(dead() && !document.hidden)
     showTrack()
   }
+  // A lock may arrive after focus moved to a menu, the inventory or chat.
+  // Only the play surface can own it, even on a delayed browser response.
+  function looking() {
+    return playing && !document.hidden && !journal.visible() && !room?.typing()
+  }
   function lock() {
-    if (!canvas.requestPointerLock) return
+    if (!looking() || document.pointerLockElement || !canvas.requestPointerLock) return
     try {
       canvas.requestPointerLock()?.catch(() => {})
     } catch {
@@ -1086,14 +1184,17 @@ async function main() {
       location.href = next.href
       return
     }
-    // Both calls need the Play gesture. Fullscreen consumes user activation.
-    if (!touch) lock()
-    if (automatic.checked) enterFullscreen()
-    audio.start()
+    // Nearby chat is also available on the pause screen. Leaving its input
+    // open here would consume every key and suppress clicks in the desert.
+    room?.close(false)
     playing = true
     menu.hidden = true
     touchMenu.hidden = !touch
     document.body.classList.add('play')
+    // Both calls need the Play gesture. Fullscreen consumes user activation.
+    if (!touch) lock()
+    if (automatic.checked) enterFullscreen()
+    audio.start()
     if (!started && rescue) {
       const works = terrain.sites.find((m) => m.x === -173)!
       if (!worm.extraction(terrain, atBasin(works, 53, 0), extractionLead, 88))
@@ -1157,10 +1258,12 @@ async function main() {
   el('enter').onclick = play
   touchMenu.onclick = pause
   document.onpointerlockchange = () => {
-    if (!document.pointerLockElement && playing && !journal.visible() && !room?.typing()) pause()
+    if (document.pointerLockElement === canvas) {
+      if (!looking()) document.exitPointerLock()
+    } else if (looking()) pause()
   }
   document.onpointerlockerror = () => {
-    if (playing) message('Drag to look around  ·  Esc to pause')
+    if (looking()) message('Drag to look around  ·  Esc to pause')
   }
   addEventListener('pagehide', pause)
   document.addEventListener('visibilitychange', () => {
@@ -1193,8 +1296,9 @@ async function main() {
     }
   }
   canvas.onmousedown = (event) => {
-    if (!playing || dead() || ritual.active || journal.visible() || relay.target || room?.typing())
-      return
+    if (!playing || dead() || ritual.active || journal.visible() || relay.target) return
+    // Clicking away from the composer resumes looking without firing.
+    if (room?.typing()) return room.close()
     if (account?.latest.self.trial) {
       if (event.button === 0 || event.button === 2)
         account.act({ kind: 'fire', stab: event.button === 2 })
@@ -1341,6 +1445,7 @@ async function main() {
       return
     }
     if (relay.target) return
+    if (e.code === 'KeyB' && dream.use()) return
     const faster = e.key === '+' || e.key === '=' || e.code === 'NumpadAdd' || e.code === 'BracketRight'
     const slower = e.key === '-' || e.code === 'NumpadSubtract' || e.code === 'BracketLeft'
     if ((!account || campaign) && (faster || slower || e.code === 'Backslash')) {
@@ -1362,9 +1467,9 @@ async function main() {
       else journal.notes(player)
       return
     }
-    if (defence && e.code === 'KeyR' && !e.repeat) {
+    if (defence && defence.state !== 'holding' && e.code === 'KeyR' && !e.repeat) {
       if (defence.state === 'waiting') defence.begin(false)
-      else if (defence.state !== 'holding') location.reload()
+      else location.reload()
       return
     }
     if (riding.active) {
@@ -1374,6 +1479,12 @@ async function main() {
       if (e.code === 'KeyP') capture = true
       keys.add(e.code)
       return
+    }
+    if (e.code === 'KeyR' && !e.repeat && !player.footing.down) {
+      const gun = flight.active ? mountType() : journey.equipped
+      if (!isGun(gun) || battle.reloading) return
+      if (account) return account.act({ kind: 'reload', rocket: gun === 'launcher' })
+      return battle.reload(gun, flight.active)
     }
     if (account && !player.mounted && !player.footing.down) {
       if (e.code === 'KeyV') return account.act({ kind: 'float' })
@@ -1387,7 +1498,7 @@ async function main() {
       if (e.code === 'Space') e.preventDefault()
       if (e.code === 'KeyE') return recover()
       if (e.code === 'KeyP') capture = true
-      if (e.code === 'KeyQ') {
+      if (e.code === 'KeyQ' && flight.localSeat === 0 && !e.repeat) {
         mountedGun = mountedGun === 'lasgun' ? 'launcher' : 'lasgun'
         return message(aircraftWeapon(), 1100)
       }
@@ -1471,7 +1582,8 @@ async function main() {
     player.jump()
   }
   function prompts() {
-    world.sites.refresh(player.x, player.z, found, gear, world.lockers, zoom() > 1)
+    if (!account) flight = closestCraft(fleet, player)
+    world.sites.refresh(player.x, player.z, found, gear, world.lockers, journey, zoom() > 1)
     const busy = player.free || player.mounted || dead() || player.footing.down
     site = busy ? undefined : world.sites.nearby(player)
     const hooks = riding.prompt(worm, player)
@@ -1485,7 +1597,17 @@ async function main() {
         (hooks
           ? { label: hooks, run: jump }
           : flight.nearby(player)
-            ? { label: 'Board ornithopter', run: recover }
+            ? {
+                label:
+                  flight.count === stations.length
+                    ? 'Ornithopter full   ·   7 / 7'
+                    : 'Board ornithopter   ·   ' +
+                      stations[Math.max(0, flight.crew.indexOf(null))].role +
+                      '   ·   ' +
+                      flight.count +
+                      ' / 7',
+                run: recover,
+              }
             : interactions.nearby(player)))
     const rise = player.footing.waiting && !dead()
     collect.hidden = !site && !action && !rise
@@ -1494,30 +1616,32 @@ async function main() {
     else if (site && playing) {
       const { item, id } = site
       const { count } = supply(world.lockers, id, !item)
+      const packed = (journey.flasks ?? 0) >= maxFlasks
       const label = item
         ? 'Recover ' + labels[item].toLowerCase()
-        : life.water >= 0.995
+        : packed
           ? gear.thermometer
-            ? 'Water full'
+            ? 'Flasks full'
             : 'Take thermometer'
-          : gear.thermometer
-            ? 'Drink water'
-            : 'Drink & take thermometer'
+          : (life.water <= 1 - reserve ? 'Drink' : 'Pack flask') +
+            (!gear.thermometer ? ' and take thermometer' : '')
       const stock = item
         ? count > 1
           ? '  ·  ×' + count
           : ''
         : '  ·  ' + count + (count === 1 ? ' flask' : ' flasks')
       collect.textContent =
-        (touch || (!item && gear.thermometer && life.water >= 0.995) ? '' : 'E  ·  ') + label + stock
+        (touch || (!item && gear.thermometer && packed) ? '' : 'E  ·  ') + label + stock
     }
   }
   function instruments(dt: number) {
     const visible = visibleGear()
-    hud(life, player, visible, range('motion') / 100)
+    hud(life, player, visible, range('motion') / 100, journey.flasks)
+    storesHud(journey, player, battle.reloading, flight.active ? mountType() : undefined)
+    if (account) rescueHud(player, account.ledger.beacons)
     if (visible.paracompass) {
       map ??= paracompass(terrain, exploration)
-      map.update(player.x, player.z, player.yaw, world.sites.flags, dt)
+      map.update(player.x, player.z, player.yaw, world.sites.flags, dt, account?.ledger.beacons)
     } else if (map) el('paracompass').hidden = true
   }
   let blocked = false
@@ -1544,6 +1668,7 @@ async function main() {
       offering(0)
     }
     for (const note of account.notices.splice(0)) {
+      if (note.type === 'vision') dream.receive(note.vision)
       if (note.type === 'chat') room.hear(note.name, note.text)
       if (note.type === 'reply') journal.reply(note.turn, note.response)
       if (note.type === 'note') message(note.text)
@@ -1572,6 +1697,7 @@ async function main() {
       },
       active,
     )
+    flight = closestCraft(fleet, player)
     if (slip || changedMount) {
       release()
       tools.close()
@@ -1647,6 +1773,10 @@ async function main() {
         else {
           exploration.visit(player.x, player.z)
           life.advance(dt, jumps)
+          if (drinkStored(journey, life)) {
+            audio.pickup('flask')
+            message('Drank a flask  ·  ' + flaskCount(journey))
+          }
         }
         jumps = 0
         instruments(dt)
@@ -1741,6 +1871,7 @@ async function main() {
   let ring: ReturnType<typeof arena> | undefined
   function tick(dt: number) {
     if (!playing) audio.farewell(dead())
+    if (journal.visible() || account?.latest.self.trial || ritual.active) dream.hide()
     if (!account && journal.visible()) return audio.pauseScore()
     if (ritual.active) offering(playing || account ? dt : 0)
     const wind = range('wind') * 0.01
@@ -1749,6 +1880,7 @@ async function main() {
     // Keep the desert scene resident for the return. Its predicted movement
     // and combat must never run or send another input while in the ring.
     if (!first && account && account.latest.self.trial) {
+      namesAbove(false)
       const match = account.latest.self.trial
       if (!ring) {
         release()
@@ -1869,6 +2001,38 @@ async function main() {
     )
       flight.settle(world.works.floor(flight.ship.x, flight.ship.z))
     const view = wakes[0]
+    const present =
+      playing &&
+      !dead() &&
+      !ritual.active &&
+      !blocked &&
+      !document.hidden &&
+      !journal.visible() &&
+      !room?.typing() &&
+      !relay.target &&
+      !tools.settingThumper &&
+      passageScreen.hidden === true
+    if (localSpice && present) {
+      localSpice.visit(life.time, player, battle, world.company.people)
+      const bed = terrain.conditions(player.x, player.z)
+      const vision = localSpice.breathe(
+        life.time,
+        dt * rate,
+        player,
+        bed.rock ? 0 : bed.spice,
+        world.works.floor(player.x, player.z),
+        {
+          wind: local.wind,
+          waves: wakes,
+          engines: world.works.sounds,
+          flight,
+          fleet,
+          flashes: battle.flashes,
+        },
+      )
+      if (vision) dream.receive(vision)
+    }
+    dream.update(present, account?.latest.self.meal ?? localSpice?.offer, range('motion') === 0)
     world.worms.update(views)
     audio.thump(world.sites.thumpers(views, player), player)
     audio.update(
@@ -1988,14 +2152,32 @@ async function main() {
         ' m  ·  ' +
         Math.round(Math.hypot(player.vx, player.vz) * 3.6) +
         ' km/h'
-      const call = flight.threat > 0.15 ? 'Incoming  ·  ' : flight.above < 0.45 ? 'E  ·  Exit  /  ' : ''
+      const call = flight.threat > 0.15 ? 'Incoming  ·  ' : flight.stopped ? 'E  ·  Exit  /  ' : ''
       const outOfView =
         aiming ||
         player.pitch < -0.1 ||
         canvas.clientWidth < 1040 ||
         canvas.clientWidth < 1.47 * canvas.clientHeight
-      const text = call + (outOfView ? stats + '  ·  ' : '') + aircraftWeapon()
+      const text =
+        stations[flight.localSeat].role +
+        '  ' +
+        Math.max(1, flight.count) +
+        '/7  ·  ' +
+        call +
+        (outOfView || flight.localSeat !== 0 ? stats + '  ·  ' : '') +
+        aircraftWeapon()
       if (el('mount').textContent !== text) el('mount').textContent = text
+    }
+    const mark = flight.waypoint
+    const guide = el('course')
+    guide.hidden = !(mark && flight.active && present && mark.until > life.time)
+    if (!guide.hidden && mark) {
+      const x = mark.x - player.x,
+        z = mark.z - player.z
+      const heading = Math.atan2(x, z)
+      guide.querySelector('span')!.style.transform = 'rotate(' + (heading - player.yaw) + 'rad)'
+      guide.querySelector('b')!.textContent =
+        bearingLabel(heading) + '  ·  ' + Math.round(Math.hypot(x, z)) + ' m'
     }
     const hooks = riding.active?.hooks
     if (hooks) {
@@ -2056,7 +2238,7 @@ async function main() {
       )
     audio.settlement(world.company.people.values(), camera, indoor, sky.night)
     audio.campaign(journey, camera, life.time, player, hooks?.heave ?? 0)
-    audio.wings(flight, camera)
+    audio.wings(flight, camera, fleet)
     audio.engines(world.works.sounds, camera)
     audio.rigging(world.works.cables, camera, localWind, gust)
     audio.quake(views, worm.state.pressure, engulfed, camera)
@@ -2075,6 +2257,14 @@ async function main() {
       false,
       dimFlash.checked,
     )
+    const travel = el('travelRate')
+    const travelSpeed = account?.latest.travelRate ?? 1
+    travel.hidden = !present || travelSpeed < 1.05 || capture
+    if (!travel.hidden) {
+      const label = 'TRAVEL  ' + travelSpeed.toFixed(1) + '×'
+      if (travel.textContent !== label) travel.textContent = label
+    }
+    namesAbove(present && el('prescience').hidden && !capture, local.wind)
     if (capture) {
       capture = false
       engine.onEndFrameObservable.addOnce(download)
@@ -2085,16 +2275,22 @@ async function main() {
     const delta = engine.getDeltaTime() / 1000
     // Resize before drawing. Resizing the back buffer between scene.render()
     // and WebGPU's end-of-frame submit destroys the frame being submitted.
-    if (playing && res.value === '0' && delta > 0 && delta < 0.15) {
+    if (playing && res.value === '0' && !document.hidden && delta > 0 && delta < 1) {
       measure += delta
       frames++
-      if (measure > 2) {
+      if (measure >= 1.2) {
         const fps = frames / measure
         const prev = autoHeight
         if (fps < 52) {
-          autoHeight = Math.max(720, Math.round(Math.min(engine.getRenderHeight(), autoHeight) * 0.85))
+          autoHeight = Math.max(
+            540,
+            Math.round(
+              Math.min(engine.getRenderHeight(), autoHeight) * Math.max(0.65, Math.sqrt(fps / 60)),
+            ),
+          )
           margin = 0
-        } else if (fps > 58 && ++margin >= 3) {
+        } else if (fps <= 58) margin = 0
+        else if (++margin >= 5 && autoHeight < innerHeight * devicePixelRatio) {
           autoHeight = Math.min(MAX_HEIGHT, Math.round(autoHeight * 1.08))
           margin = 0
         }

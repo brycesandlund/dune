@@ -1,19 +1,32 @@
 import './online.css'
+import { lobbyMusic } from '../music/lobby.ts'
 import { Channel } from './channel.ts'
-import { MAX_SEED, type Profile } from './protocol.ts'
+import { CAPACITY, type Profile, type Sex } from './protocol.ts'
 
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
-export function worldLink(seed: number) {
-  const link = new URL(location.pathname, location.href)
-  link.searchParams.set('seed', String(seed))
-  return link.href
+const partyKey = 'dune.partyInvite'
+export async function followParty(seed: number, sex: Sex) {
+  await request('/new', { next: seed })
+  try {
+    sessionStorage.setItem(partyKey, seed + '/' + sex)
+  } catch {}
+  location.replace(location.pathname)
 }
+function partyInvite(seed: number) {
+  try {
+    const ticket = sessionStorage.getItem(partyKey)
+    sessionStorage.removeItem(partyKey)
+    if (ticket === seed + '/man' || ticket === seed + '/woman')
+      return ticket.endsWith('/woman') ? 'woman' : 'man'
+  } catch {}
+}
+
 export function countdown(ms: number) {
   const s = Math.ceil(ms / 1000)
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0')
 }
-export async function copyLink(seed: number) {
-  const link = worldLink(seed)
+export async function copyLink() {
+  const link = new URL(location.pathname, location.href).href
   try {
     await navigator.clipboard.writeText(link)
     return 'Invitation link copied'
@@ -35,33 +48,34 @@ async function request<T>(path = '', body?: object): Promise<T> {
   return reply.json()
 }
 
-export function lobby(params: URLSearchParams) {
+export function lobby(params: URLSearchParams, level: number) {
   return new Promise<Channel>((resolve) => {
     const root = get('lobby'),
       form = get<HTMLFormElement>('joinWorld')
-    const input = get<HTMLInputElement>('worldSeed'),
-      join = get<HTMLButtonElement>('join')
+    let seed: number
+    const join = get<HTMLButtonElement>('join')
+    if (params.has('seed')) history.replaceState(null, '', location.pathname)
     const status = get('joinStatus'),
       past = get('returning')
-    const recent = get<HTMLDialogElement>('worlds'),
-      list = get('worldChoices')
     const backup = get<HTMLDialogElement>('backup'),
       secret = get('secret')
     const recovery = get<HTMLButtonElement>('recovery'),
       keyStatus = get('keyStatus')
     const keyInput = get<HTMLInputElement>('privateKey'),
       generate = get<HTMLButtonElement>('generateKey')
-    const random = () => String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000))
+    const gathering = get('gathering')
+    const start = get<HTMLButtonElement>('startWorld')
+    const invite = get('inviteParty')
+    let party: Sex | undefined
+    let launching = false
+    let theme: ReturnType<typeof lobbyMusic> | undefined
     let worlds: Profile['worlds'] = []
     let loading = false,
       available = false
     root.hidden = false
     function refresh() {
       status.textContent = ''
-      const number = Number(input.value)
-      const valid = /^\d{1,10}$/.test(input.value) && number <= MAX_SEED
-      input.setCustomValidity(valid ? '' : 'Enter a number from 0 to 4294967295.')
-      const old = valid && worlds.find((w) => w.seed === number)
+      const old = worlds[0]
       get('chooseTraveller').hidden = !!old
       past.hidden = !old
       join.querySelector('span')!.textContent = old ? 'Continue' : 'Join world'
@@ -74,28 +88,21 @@ export function lobby(params: URLSearchParams) {
     }
     function show(data: Profile) {
       worlds = data.worlds
-      get('recent').hidden = !worlds.length
-      list.replaceChildren()
-      for (const world of worlds) {
-        const b = document.createElement('button')
-        const label = document.createElement('span')
-        label.textContent = world.name
-        const id = document.createElement('span')
-        id.className = 'mono'
-        id.textContent = String(world.seed)
-        b.append(label, id)
-        if (world.down) label.append('  ·  ' + countdown(world.left))
-        b.onclick = () => {
-          input.value = String(world.seed)
-          refresh()
-          recent.close()
-        }
-        list.append(b)
-      }
-      input.value = params.get('seed') ?? String(worlds[0]?.seed ?? random())
+      theme ??= lobbyMusic(get<HTMLButtonElement>('lobbyMusic'), level)
+      seed = data.current
+      party = partyInvite(seed)
       refresh()
       available = true
       join.disabled = recovery.disabled = false
+      if (party) {
+        const sex = party
+        party = undefined
+        if (!worlds.length) {
+          form.querySelector<HTMLInputElement>('input[name="traveller"][value="' + sex + '"]')!.checked =
+            true
+          form.requestSubmit()
+        }
+      }
     }
     function load() {
       join.disabled = true
@@ -109,8 +116,6 @@ export function lobby(params: URLSearchParams) {
         })
     }
     load()
-    get('recent').onclick = () => recent.showModal()
-    recent.querySelector('button')!.onclick = () => recent.close()
     recovery.onclick = () => backup.showModal()
     backup.querySelector('button')!.onclick = () => backup.close()
     backup.onclose = () => {
@@ -156,15 +161,6 @@ export function lobby(params: URLSearchParams) {
         button.disabled = false
       }
     }
-    input.oninput = refresh
-    input.onfocus = () => input.select()
-    get('reroll').onclick = () => {
-      input.value = random()
-      refresh()
-    }
-    get('copySeed').onclick = async () => {
-      if (input.reportValidity()) status.textContent = await copyLink(Number(input.value))
-    }
     form.onsubmit = async (e) => {
       e.preventDefault()
       if (!available) {
@@ -172,19 +168,50 @@ export function lobby(params: URLSearchParams) {
         return
       }
       if (loading) return
-      const seed = Number(input.value)
+
       const sex = new FormData(form).get('traveller') === 'woman' ? 'woman' : 'man'
       loading = true
       form.inert = recovery.disabled = true
       status.textContent = 'Joining world…'
       try {
-        const channel = await Channel.open(seed, sex)
-        const url = new URL(location.href)
-        url.searchParams.set('seed', String(seed))
-        history.replaceState(null, '', url)
+        launching = false
+        const channel = await Channel.open(seed, sex, ({ host, count }, begin, leave) => {
+          if (launching) return
+          form.hidden = true
+          gathering.hidden = false
+          get('groupSeed').textContent = 'Dune World'
+          get('groupTitle').textContent = host ? 'Start world?' : 'Gathering'
+          get('groupMessage').textContent = host
+            ? 'Invite your group or set out alone. Day 1 begins at a random daylight hour.'
+            : 'Waiting for the host to start Day 1. Everyone here will enter together.'
+          get('groupCount').textContent = count + (count === 1 ? ' traveller' : ' travellers') + ' ready'
+          const seats = get('partySeats')
+          seats.replaceChildren()
+          for (let i = 0; i < CAPACITY; i++) {
+            const point = document.createElement('i')
+            point.classList.toggle('filled', i < count)
+            seats.append(point)
+          }
+          start.hidden = !host
+          start.onclick = () => {
+            if (launching) return
+            launching = true
+            get('groupMessage').textContent = 'Opening the desert…'
+            gathering.inert = true
+            begin()
+          }
+          get('backSeed').onclick = leave
+          invite.onclick = async () => {
+            invite.textContent = (await copyLink()) || 'Copy invite'
+          }
+        })
+        theme?.stop()
         root.remove()
         resolve(channel)
       } catch (error) {
+        gathering.hidden = true
+        gathering.inert = form.hidden = false
+        invite.textContent = 'Copy invite'
         status.textContent = (error as Error).message
         loading = false
         form.inert = recovery.disabled = false

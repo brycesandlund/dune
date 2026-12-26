@@ -26,11 +26,13 @@ export function rig(person: Person, works: Works) {
   const hawk = person.allied && !person.liberated
   const role = person.post.role,
     civic = !!robe || role === 'marshal' || role === 'artisan'
-  const group = hawk
-    ? 'hawk' + v + '/'
-    : robe
-      ? 'robe' + robe.outfit + '/'
-      : (civic ? role : local ? 'guide' : 'sentry') + v + '/'
+  const group = person.post.sardaukar
+    ? 'legion/' + v + '/'
+    : hawk
+      ? 'hawk' + v + '/'
+      : robe
+        ? 'robe' + robe.outfit + '/'
+        : (civic ? role : local ? 'guide' : 'sentry') + v + '/'
   const parts: Mesh[] = []
   function mount(name: string, make: () => Model, parent?: Mesh, x = 0, y = 0, z = 0) {
     const detail = portrait && (name === 'head' || name === 'body') ? portrait : undefined
@@ -38,6 +40,16 @@ export function rig(person: Person, works: Works) {
       name === w || name === device ? 'equipment/' : detail ? 'portrait/' + detail + '/' : group
     const mesh = works.instance(prefix + name, () => {
       const part = make()
+      if (person.post.sardaukar && prefix === group && name !== 'boot') {
+        // Chalk-coloured armour, preserving dark seals and the amber visor.
+        const c = part.colors
+        for (let i = 0; i < c.length; i += 4) {
+          if (c[i] < 0.04 || c[i] > 2 * c[i + 2] || c[i + 3] > 0) continue
+          c[i] *= 3.5
+          c[i + 1] *= 3.36
+          c[i + 2] *= 3.25
+        }
+      }
       if (robe && name === 'head') dye(part, wrapDye(robe.outfit), v === 3 ? 0.78 : 1)
       if (!detail) return part
       if (detail === 'rider' && name === 'head') dye(part, riderWrap)

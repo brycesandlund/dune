@@ -107,7 +107,7 @@ test('missing corrections loses the rider. Balanced rides resume and release bac
   }
 })
 
-test('Hadir grants the pair for the life of a run. Holstered hooks cannot grab a flank', () => {
+test('Stilgar grants the pair for the life of a run. Holstered hooks cannot grab a flank', () => {
   const { p, ride, j, worm } = setup()
   const start = newJourney()
   assert.equal(draw(j, 'hooks'), false)

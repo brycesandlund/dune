@@ -1,3 +1,6 @@
+import type { Beacon } from './online/protocol.ts'
+import { inSouth } from './campaign/atlas.ts'
+import { DEEP } from './geography.ts'
 import { west } from './cycle.ts'
 import type { Site } from './sites.ts'
 import { CELL, cellKey, type Exploration } from './exploration.ts'
@@ -26,6 +29,22 @@ export function zoomRadius(radius: number, deltaY: number, mode: number) {
 }
 // East points right and north points up, using the same pole as coordinates().
 export const northRotation = Math.atan2(-west.z, -west.x)
+
+// These use the chart's own north transform and scale. Draw over the
+// exploration mask without modifying any of the recorded cells.
+export function rescuePin(dx: number, dz: number, radius: number) {
+  const angle = Math.atan2(dx, dz) + northRotation
+  const range = Math.hypot(dx, dz) / radius
+  // Keep the cross on its actual bearing as it nears the needle. Leave
+  // room at the outer rim for the off-chart arrow at the smallest HUD size.
+  const offset = 50 * clamp(range, 0.26, 0.79)
+  return {
+    left: 50 + Math.sin(angle) * offset,
+    top: 50 - Math.cos(angle) * offset,
+    angle,
+    edge: range > 1,
+  }
+}
 
 function layer(size: number) {
   const canvas = document.createElement('canvas')
@@ -60,9 +79,16 @@ function relief(ctx: CanvasRenderingContext2D, terrain: Terrain, x: number, z: n
       const contour = Math.abs(elevation - Math.round(elevation / 4) * 4)
       const ink = Math.max(0, 1 - contour / 0.46)
       const tone = (1 + 0.47 * shade - 0.31 * ink) * (1 - 0.53 * rock)
-      pixels[p++] = 195 * tone + 29 * spice
-      pixels[p++] = 152 * tone - 37 * spice
-      pixels[p++] = 98 * tone - 28 * spice + 22 * rock
+      // Same packed substrate and threshold as Terrain.conditions. Anchor
+      // hatching to the ground so it survives a chart recentre or zoom.
+      const bed = light[4 * k + 3]
+      const danger = rock <= 0.18 && bed >= DEEP * 0.55
+      const hatch = danger && ((x + z + ((col - row) * STEP) / detail) & 15) < 3
+      const heat = danger ? (bed > DEEP + 8 ? 1.18 : 0.83) : 0
+      const dye = hatch ? 0.74 : 1
+      pixels[p++] = (195 * tone + 29 * spice + heat * 34) * dye
+      pixels[p++] = (152 * tone - 37 * spice - heat * 63) * dye
+      pixels[p++] = (98 * tone - 28 * spice + 22 * rock - heat * 44) * dye
       pixels[p++] = 255
     }
   }
@@ -73,7 +99,9 @@ export function paracompass(terrain: Terrain, exploration: Exploration) {
   const bezel = document.getElementById('paracompass')!
   const map = document.getElementById('chart') as HTMLCanvasElement
   const needle = document.getElementById('needle')!
+  const pins = document.getElementById('rescuePins')!
   const bar = document.getElementById('mapScale')!
+  const habitat = document.getElementById('mapHabitat')!
   const chart = map.getContext('2d')!
   map.width = map.height = SIZE
   map.style.width = map.style.height = '100%'
@@ -147,8 +175,31 @@ export function paracompass(terrain: Terrain, exploration: Exploration) {
     chart.globalCompositeOperation = 'source-over'
   }
 
-  function update(x: number, z: number, yaw: number, flags: Site[], dt: number) {
+  function markRescues(x: number, z: number, beacons: Beacon[]) {
+    let count = 0
+    for (const b of beacons) {
+      if (inSouth(b) !== inSouth({ x, z })) continue
+      let pin = pins.children[count++] as HTMLElement | undefined
+      if (!pin) {
+        pin = document.createElement('i')
+        pins.append(pin)
+      }
+      const { left, top, angle, edge } = rescuePin(b.x - x, b.z - z, radius)
+      pin.style.left = left + '%'
+      pin.style.top = top + '%'
+      pin.style.setProperty('--toward', angle + 'rad')
+      pin.classList.toggle('edge', edge)
+    }
+    while (pins.childElementCount > count) pins.lastElementChild!.remove()
+  }
+  function update(x: number, z: number, yaw: number, flags: Site[], dt: number, beacons: Beacon[] = []) {
     bezel.hidden = false
+    const bed = terrain.conditions(x, z)
+    const label = bed.drum > 0.1 ? 'Drum sand' : bed.wormTerritory ? 'Worm territory' : ''
+    if (habitat.textContent !== label) {
+      habitat.hidden = !label
+      habitat.textContent = label
+    }
     const zooming = target !== radius
     if (zooming) {
       radius += (target - radius) * (1 - Math.exp(-dt * 18))
@@ -179,6 +230,7 @@ export function paracompass(terrain: Terrain, exploration: Exploration) {
     const dx = ((centerX - x) * 50) / halfChart
     const dy = ((z - centerZ) * 50) / halfChart
     map.style.transform = `translate(-50%, -50%) scale(${halfChart / radius}) rotate(${northRotation}rad) translate(${dx}%, ${dy}%)`
+    if (beacons.length || pins.childElementCount) markRescues(x, z, beacons)
     needle.style.transform = `rotate(${yaw + northRotation}rad)`
   }
   return { update, zoom }

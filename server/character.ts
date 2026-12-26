@@ -1,3 +1,4 @@
+import { Spice, type SpiceMemory } from '../src/spice.ts'
 import type { Trial } from '../src/trial/duel.ts'
 import type { Thread } from './parley.ts'
 import type { Speaker } from '../src/campaign/house.ts'
@@ -24,31 +25,25 @@ import {
 import type { Desert } from './desert.ts'
 import type { Worm } from '../src/worm.ts'
 
+import { givenName } from '../src/people/names.ts'
+
 // Names and colours are assigned once per life. Network IDs are unrelated
 // to the secret browser credential and change with every new character.
-const starts =
-  'Ad Ah Am As At Besh Bir Dar Daw Dih El Fa Far Had Hal Har Idr Ik Il Ir Jab Jah Jas Kah Kal Kas Khe Kir Lah Lam Mar Mas Mir Nef Nis Nur Om Or Qal Qas Rah Ram Rash Rih Sah Sal Shar Sih Sul Tal Taz Ur Ush Wah Yar Zal Zar Zay Zir'.split(
-    ' ',
-  )
-const endings = {
-  man: 'ad ahd ain al am an ar ash az eed eh el em en er es ibn id if il im in ir is iy om ud ul un ur'.split(
-    ' ',
-  ),
-  woman:
-    'a ah aya azi ea eila eir ela ema enna ia iha ila ima ina ira issa iya la li na rah ri sah sha ta una ya zah'.split(
-      ' ',
-    ),
-}
 export function identity(sex: Sex, used: Set<string>): Identity {
   const random = crypto.getRandomValues(new Uint32Array(2))
-  const ends = endings[sex]
   let name = ''
-  for (let i = 0; i < starts.length * ends.length; i++) {
-    const n = (random[0] + i) % (starts.length * ends.length)
-    name = starts[Math.floor(n / ends.length)] + ends[n % ends.length]
+  for (let i = 0; i <= used.size; i++) {
+    name = givenName(sex, random[0] + i)
     if (!used.has(name)) break
   }
-  return { id: crypto.randomUUID(), name, sex, outfit: random[1] % 96 }
+  // Diagnostic visits run Room in the browser. A plain HTTP LAN origin
+  // has getRandomValues but lacks the secure-context randomUUID method.
+  const id =
+    crypto.randomUUID?.() ??
+    Array.from(crypto.getRandomValues(new Uint32Array(4)), (v) => v.toString(16).padStart(8, '0')).join(
+      '',
+    )
+  return { id, name, sex, outfit: random[1] % 96 }
 }
 
 export function pose(p: Player): Pose {
@@ -57,6 +52,7 @@ export function pose(p: Player): Pose {
 }
 export interface SavedCharacter {
   identity: Identity
+  spice?: SpiceMemory
   trial?: Trial
   threads?: Partial<Record<Speaker | 'memory', Thread>>
   provokedUntil?: number
@@ -92,11 +88,16 @@ class Opponent extends Person {
 }
 export class Traveller {
   readonly identity: Identity
+  spice: Spice
   readonly p: Player
   readonly life = new Survival()
   readonly j: Journey
   readonly found: string[]
   readonly route: Exploration
+  craft?: import('../src/flight.ts').Flight
+  get seat() {
+    return this.craft?.crew.indexOf(this.identity.id) ?? -1
+  }
   readonly target: Opponent
   readonly riding: Riding
   battle!: Battle
@@ -134,6 +135,7 @@ export class Traveller {
   history = new Map<string, string>()
   constructor(field: Desert, worm: Worm, identity: Identity, now: number, saved?: SavedCharacter) {
     this.identity = identity
+    this.spice = new Spice(saved?.spice)
     const p = (this.p = new Player(field.ground, (q) => field.collide(q)))
     this.j = saved?.inventory ?? newJourney()
     this.found = saved?.found ?? []
@@ -178,6 +180,7 @@ export class Traveller {
     if (this.online && this.notes.length < 32) this.notes.push({ type: 'note', text })
   }
   stop() {
+    this.spice.offer = undefined
     this.trialReady = false
     this.keys.clear()
     this.pending.length = 0
@@ -209,6 +212,7 @@ export class Traveller {
     this.keys.clear()
     this.battle.cancelAttack()
     this.j.defeat = undefined
+    this.j.alarms = undefined
     this.j.shield = false
     this.drink = undefined
     this.target.hp = 0
@@ -237,12 +241,13 @@ export class Traveller {
     Object.assign(t.footing, p.footing)
   }
   other(): Other {
-    const { id, outfit, sex } = this.identity
+    const { id, name, outfit, sex } = this.identity
     const f = this.p.footing
     const { shield, equipped } = this.j
     return {
       ...pose(this.p),
       id,
+      name,
       outfit,
       sex,
       shield,
@@ -264,6 +269,7 @@ export class Traveller {
       ...pose(this.p),
       vy: this.p.vy,
       ack: this.ack,
+      meal: this.spice.offer,
       trial: this.trial,
       water,
       rate,
@@ -280,6 +286,8 @@ export class Traveller {
       down: this.down,
       sight: this.sight,
       floating: this.p.floating || undefined,
+      fuel: this.j.fuel === undefined ? undefined : Math.ceil(this.j.fuel * 10000) / 10000,
+      reloading: this.battle.reloading ? { ...this.battle.reloading } : undefined,
       engulf: this.engulf,
       riding,
       footing: f.down || f.height ? { ...f } : undefined,
@@ -289,6 +297,7 @@ export class Traveller {
     const { injury, recovery, cooldown, rockets } = this.battle
     return {
       identity: this.identity,
+      spice: this.spice.memory,
       trial: this.trial,
       threads: this.threads,
       provokedUntil: this.provokedUntil,

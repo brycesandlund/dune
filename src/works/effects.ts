@@ -1,4 +1,5 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import { magazine } from '../stores.ts'
 import { cuttingBeam } from './beam.ts'
 import { bladePose } from '../melee.ts'
 import { Vector3, Quaternion } from '@babylonjs/core/Maths/math.vector'
@@ -197,13 +198,23 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
         sleeve.scaling.z = axis.length()
         sleeve.rotation.set(-Math.asin(axis.y / sleeve.scaling.z), Math.atan2(axis.x, axis.z), 0)
       } else {
-        item.position.set(hand * scale + shift, -lift - lower + 0.018 * kick, reach - kick * 0.058)
+        // Let a sustained beam finish before tilting the receiver in.
+        const reload = battle.reloading
+        const progress =
+          reload?.gun === w && !reload.air ? 1 - reload.left / magazine(reload.gun).seconds : 0
+        const start = w === 'cutter' ? 0.35 : 0
+        const tilt = smooth(clamp((progress - start) * 5)) * smooth(clamp((1 - progress) * 5))
+        item.position.set(
+          hand * scale + shift - tilt * 0.065,
+          -lift - lower + 0.018 * kick - tilt * 0.085,
+          reach - kick * 0.058 - tilt * 0.09,
+        )
         const bore = barrel(w)
         const flash = battle.flashes.find((f) => f.mine && f.kind === w)
         const depth = flash ? distance(flash.from, flash.to) : weapons[w].range
         const roll = -0.056 + shift
         const { pitch, yaw } = sightAngles(item.position, bore.height * item.scaling.y, roll, depth)
-        item.rotation.set(pitch, yaw, roll)
+        item.rotation.set(pitch - tilt * 0.19, yaw - tilt * 0.23, roll + tilt * 0.54)
         const point = new Vector3(0, bore.height, bore.muzzle)
         muzzle = Vector3.TransformCoordinates(point, item.computeWorldMatrix(true))
       }

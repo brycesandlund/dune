@@ -73,6 +73,19 @@ test('only the local listener can stream numbered tracks, with ranges relative t
   for (const key of ['/206%2F..', '/204', '/299', '/206?from=-6', '/206.mp3'])
     assert.equal((await read(key)).status, 404)
   assert.equal((await read('/206?from=999')).status, 416)
+  // Only a designated title can be heard before joining a world. A lobby
+  // player cannot request another track or offset via a query string.
+  assert.equal((await read('/lobby')).status, 404)
+  const title = Buffer.concat([data, ...Array(420).fill(data.subarray(434))])
+  const offset = frameIndex(title)(28000)
+  assert.ok(offset > 0)
+  await writeFile(join(dir, '05 - Opening.mp3'), title)
+  await read()
+  const lobby = await read('/lobby', { range: 'bytes=0-15' })
+  assert.equal(lobby.status, 206)
+  assert.equal(lobby.headers.get('content-range'), 'bytes 0-15/' + (title.length - offset))
+  assert.deepEqual(Buffer.from(await lobby.arrayBuffer()), title.subarray(offset, offset + 16))
+  assert.equal((await read('/lobby?from=0')).status, 404)
   assert.equal((await read('/206', {}, 'POST')).status, 405)
   assert.equal((await read('/206', { origin: 'https://unrelated.example' })).status, 404)
   for (const [remoteAddress, host, site] of [
@@ -245,6 +258,19 @@ test('water warnings and combat have release thresholds, not rapid retriggers', 
   s.flight.threat = 0.7
   assert.equal(d.select(s, 30).scene, 'dogfight')
 })
+test('an old injury is quiet on rejoin and only a fresh wound brings back combat', () => {
+  const s = field(),
+    d = new MusicDirector()
+  s.battle.injury = 0.37
+  assert.equal(d.select(s, 1).scene, 'desert')
+  s.battle.injury = 0.6
+  assert.equal(d.select(s, 5).scene, 'combat')
+  assert.equal(d.select(s, 11).scene, 'combat')
+  d.select(s, 13)
+  assert.equal(d.select(s, 19).scene, 'desert')
+  assert.equal(d.select(s, 70).scene, 'desert')
+})
+
 test('geography, ritual, campaign and siege cues follow this player and the shared calendar', () => {
   const s = field(),
     scene = () => new MusicDirector().select(s, 0)
@@ -450,4 +476,20 @@ test('the closing passage releases both streams so revival starts a new phrase',
   assert.equal(music.previous.cue, undefined)
   assert.equal(at(300, 'desert').cue.id, 102)
   assert.equal(music.previous.cue, undefined)
+})
+
+import { PartyScore } from '../server/score.ts'
+test('party playhead advances for late arrivals and aligns a new event', () => {
+  const score = new PartyScore()
+  const library = new Map([
+    [102, 'desert'],
+    [311, 'strike'],
+  ])
+  const start = score.play({ scene: 'desert' }, 100, library)
+  const late = score.play({ scene: 'desert' }, 108, library)
+  assert.equal(late.serial, start.serial)
+  assert.equal(late.position - start.position, 8)
+  const strike = score.play({ scene: 'atomic', lead: 5 }, 110, library)
+  assert.equal(strike.serial, start.serial + 1)
+  assert.equal(strike.position, 184.95)
 })

@@ -57,6 +57,22 @@ test('movement at different refresh rates and sprinting', () => {
   assert.ok(c.z - b.z > 5)
 })
 
+test('both sprint keys give the same pace on foot, including diagonal movement', () => {
+  for (const [shift, hz] of [
+    ['ShiftRight', 120],
+    ['ShiftLeft', 25],
+  ]) {
+    const p = new Player({ sample: () => 0 })
+    const speed = () => Math.hypot(p.vx, p.vz)
+    travel(p, ['KeyW', 'KeyD', shift], 2, hz)
+    assert.ok(Math.abs(speed() - 7.7) < 0.001)
+    travel(p, ['KeyW', 'KeyD'], 2, hz)
+    assert.ok(Math.abs(speed() - 3.05) < 0.001)
+    travel(p, ['KeyW', 'KeyC', shift], 2, hz)
+    assert.ok(Math.abs(speed() - 1.55) < 0.001)
+  }
+})
+
 test('free camera crosses the former map boundary and returns to the surface', () => {
   const p = new Player(ground)
   p.toggleFlight()

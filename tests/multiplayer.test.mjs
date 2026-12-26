@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { attraction } from '../server/wildlife.ts'
 import { Room } from '../server/room.ts'
 import { Snapshot } from '../server/snapshot.ts'
 import { validInput } from '../server/commands.ts'
@@ -52,7 +53,7 @@ test('one life per seed and owner, 16 distinct arrivals, no 17th slot during gra
   for (let i = 0; i < CAPACITY; i++) {
     const t = room.join('key' + i, i % 2 ? 'woman' : 'man', 0)
     assert.ok(t)
-    assert.ok(Math.hypot(t.p.x - room.startingFlag().x, t.p.z - room.startingFlag().z) <= 101)
+    assert.ok(Math.hypot(t.p.x - room.startingFlag().x, t.p.z - room.startingFlag().z) <= 139)
     assert.equal(t.identity.sex, i % 2 ? 'woman' : 'man')
     assert.ok(t.identity.outfit >= 0 && t.identity.outfit < 96)
     assert.ok(t.identity.name.match(/^[A-Z][a-z]+$/))
@@ -251,7 +252,44 @@ test('the first shot after joining hits another player. Their belt blocks ranged
   assert.ok(!room.history.marks.some((k) => k.startsWith('fall/')))
 })
 
-test('one aircraft seat, viewable by both pilots. Grace expiry parks it safely', () => {
+test('noise changes both arrival odds and size bias, independent of tick length', () => {
+  const walk = attraction(0.02 * 0.04, 0.04, 0)
+  const run = attraction(0.05 * 0.04, 0.04, 0)
+  assert.ok(Math.abs((1 - run.chance) ** 25 - Math.exp(-0.36 * 0.05)) < 1e-10)
+  assert.equal(attraction(0, 0.04, 0).chance, 0)
+  assert.ok(run.chance > walk.chance && run.strength > walk.strength)
+  assert.ok(Math.abs((1 - run.chance) ** 25 - (1 - attraction(0.05, 1, 0).chance)) < 1e-10)
+  assert.ok(attraction(0.05, 0.5, 6).chance < attraction(0.05, 0.5, 0).chance)
+})
+
+test('a party sprinting away from seed 123456’s survey flag draws a shared, moving worm', (t) => {
+  t.mock.method(Math, 'random', () => 0.0001)
+  const room = new Room(123456)
+  const { x, z } = room.startingFlag()
+  const walkers = Array.from({ length: 7 }, (_, i) => {
+    const t = room.join(String(i), 'man', 0)
+    place(room, t, x + i * 2, z, Math.atan2(-x, -z))
+    return t
+  })
+  const mask = buttons(new Set(['KeyW', 'ShiftLeft']))
+  let ms = 0
+  while (!room.worm.state.charges.length && ms < 28000) {
+    if (ms % 200 === 0) for (const t of walkers) queue(room, t, undefined, mask, ms)
+    room.tick((ms += 40))
+  }
+  const [w] = room.worm.state.charges
+  assert.ok(w && w.remaining > 0)
+  const distance = w.remaining
+  for (let i = 0; i < 25; i++) room.tick((ms += 40))
+  assert.ok(w.remaining < distance)
+  const id = room.id(w)
+  for (const t of walkers) {
+    const frame = decodeFrame(new Snapshot().frame(room, t))
+    assert.ok(frame.worms.some((q) => q.id === id))
+  }
+})
+
+test('a companion can board and inherits the controls on pilot loss. The last departure parks the craft', () => {
   const { room, a, b } = pair()
   place(room, a, pad.x - 3.5, pad.z)
   place(room, b, pad.x + 3.5, pad.z)
@@ -260,7 +298,7 @@ test('one aircraft seat, viewable by both pilots. Grace expiry parks it safely',
   queue(room, b, mount)
   room.tick(40)
   assert.equal(room.pilot, a)
-  assert.ok(a.p.mounted && !b.p.mounted)
+  assert.ok(a.p.mounted && b.p.mounted)
   const frame = new Snapshot().frame(room, b)
   assert.equal(frame.plane.driver, a.identity.id)
   assert.equal(aircraft(frame.plane, frame.plane, 0.5).piloted, true)
@@ -272,7 +310,12 @@ test('one aircraft seat, viewable by both pilots. Grace expiry parks it safely',
   room.tick(120)
   assert.equal(room.field.plane.ship.yaw, heading - 0.3)
   room.leave('first', 125)
+  assert.equal(room.pilot, b)
+  assert.equal(a.seat, 1)
   room.expire(125 + GRACE_MS)
+  assert.equal(room.pilot, b)
+  room.leave('second', 126 + GRACE_MS)
+  room.expire(127 + 2 * GRACE_MS)
   assert.equal(room.pilot, undefined)
   assert.equal(room.field.plane.ship.piloted, false)
   assert.equal(room.departures.get('first').pose.mounted, false)
@@ -582,4 +625,44 @@ test('the teacher can speak across the low rail. A distant player cannot collect
   assert.equal(b.notes.find((n) => n.type === 'reply').response.teach, undefined)
   assert.equal(decodeFrame(new Snapshot().frame(room, b)).players[0].hooks, true)
   assert.equal(room.history.marks.includes('ride'), false)
+})
+
+test('shared travel needs sustained movement from both runners and ends on release', () => {
+  const { room, a, b } = pair()
+  const run = buttons(new Set(['ShiftLeft', 'KeyW', 'KeyX']))
+  for (const t of [a, b]) award(t.j, 'step')
+  for (let i = 0; i < 210; i++) {
+    queue(room, a, null, run, i * 40)
+    queue(room, b, null, i < 65 ? 0 : run, i * 40)
+    room.tick(i * 40)
+    if (i < 115) assert.equal(room.travelRate, 1)
+  }
+  assert.equal(room.travelRate, 2)
+  assert.ok(room.time > 210 * STEP_SECONDS + 1)
+  queue(room, b, null, 0, 8400)
+  room.tick(8400)
+  room.tick(8440)
+  assert.equal(room.travelRate, 1)
+})
+
+test('restoring the wider grid drops obsolete outposts and preserves generated ones', () => {
+  const room = new Room(7109)
+  const saved = room.save()
+  const count = saved.outposts.length
+  assert.ok(count > 0)
+  saved.outposts.push({ ...saved.outposts[0], x: 12345, z: 54321 })
+  const restored = new Room(7109, saved)
+  assert.equal(restored.field.outposts.size, count)
+  assert.ok(!restored.field.outposts.has('12345,54321'))
+})
+
+test('the western hydration monitor can be collected at its widened survey grid position', () => {
+  const room = new Room(238208)
+  const t = room.join('monitor', 'man', 0)
+  const [post] = district(room.seed, -1, 0)
+  assert.equal(post.item, 'hydration')
+  place(room, t, post.x + 1.5, post.z)
+  queue(room, t, { kind: 'take', id: post.id })
+  room.tick(40)
+  assert.ok(t.found.includes(post.id))
 })

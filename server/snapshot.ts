@@ -1,4 +1,5 @@
 import { rescueTarget } from './commands.ts'
+import type { Flight } from '../src/flight.ts'
 import type { Room } from './room.ts'
 import { distance } from '../src/combat.ts'
 import type { Traveller } from './character.ts'
@@ -7,6 +8,7 @@ import {
   packApproach,
   type WireFrame,
   type Actor,
+  type Beacon,
   type Effects,
   type PackedOther,
 } from '../src/online/protocol.ts'
@@ -34,21 +36,17 @@ export class Snapshot {
     const { field, history } = room
     const f = field.plane
     const scour = field.ground.scour
-    const actors: Actor[] = [],
+    const beacons: Beacon[] = [],
+      actors: Actor[] = [],
       players: PackedOther[] = [],
       flashes: Effects[] = []
-    const { bank, pitch, above, power, blades, climb, threat } = f
-    const frame: WireFrame = {
-      type: 'frame',
-      time: room.time,
-      self: { ...t.self(t.riding.active && room.id(t.riding.active)), rescue: rescueTarget(room, t) },
-      players: [],
-      actors,
-      flashes,
-      rockets: [],
-      plane: {
-        ...f.ship,
-        driver: room.pilot?.identity.id,
+    const describe = (plane: Flight) => {
+      const { bank, pitch, above, power, blades, climb, threat } = plane
+      const crew = plane.ship.piloted ? plane.crew.slice() : undefined
+      return {
+        ...plane.ship,
+        driver: crew?.[0] ?? undefined,
+        crew,
         bank,
         pitch,
         above,
@@ -56,13 +54,42 @@ export class Snapshot {
         blades,
         climb,
         threat,
+        waypoint:
+          t.craft === plane && plane.waypoint && plane.waypoint.until > room.time
+            ? plane.waypoint
+            : undefined,
+        serviceAt: t.craft === plane ? plane.serviceAt : undefined,
+      }
+    }
+    const frame: WireFrame = {
+      type: 'frame',
+      time: room.time,
+      travelRate: room.travelRate,
+      nextSeed: t.down ? room.nextSeed : undefined,
+      self: {
+        ...t.self(t.riding.active && room.id(t.riding.active)),
+        rescue: rescueTarget(room, t),
+        ordnance: t.craft?.stores.ordnance,
       },
+      players: [],
+      actors,
+      flashes,
+      rockets: [],
+      plane: describe(f),
+      airfield: field.fleet.slice(1).map(describe),
       worms: room.worm.state.charges.map((w) => packApproach(w, room.id(w))),
       pressure: t.pressure,
       scour: scour.profile.slice(0, 8 * scour.count),
     }
     for (const other of room.party.values()) {
       if (t.trial || other.trial) continue
+      // A rescue call outlives the ordinary actor streaming radius. Keep
+      // live travellers and anyone in the arena off the chart.
+      if (other !== t && other.down && other.down.left > 0) {
+        const { x, y, z } = other.p
+        const { id, name } = other.identity
+        beacons.push({ id, name, x, y, z })
+      }
       if (other !== t && distance(t.p, other.p) < 930) players.push(packOther(other.other()))
       for (const fx of other.battle.flashes) {
         if (fx.remaining <= 0 || Math.min(distance(fx.from, t.p), distance(fx.to, t.p)) > 1800) continue
@@ -103,6 +130,7 @@ export class Snapshot {
     this.players = players
     this.people = actors
     const ledger = {
+      beacons,
       war: room.war,
       marks: history.marks,
       damage: history.damage ?? {},
@@ -117,7 +145,14 @@ export class Snapshot {
       this.ledger = digest
       frame.ledger = ledger
     }
-    const inventory = { marks: t.j.marks, found: t.found, hookPair: t.j.hookPair }
+    const inventory = {
+      alarms: t.j.alarms,
+      ammo: t.j.ammo,
+      flasks: t.j.flasks,
+      marks: t.j.marks,
+      found: t.found,
+      hookPair: t.j.hookPair,
+    }
     const items = JSON.stringify(inventory)
     if (this.inventory !== items) {
       this.inventory = items

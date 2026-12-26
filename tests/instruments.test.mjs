@@ -97,7 +97,7 @@ test('server preserves pre-compass travel and independent equipment, then resets
   // A pagehide request can include cells from an overlapping checkpoint.
   const repeat = save({ ...acquired, seq: 3, visits: seen.route, explored: [] })
   assert.deepEqual(repeat.explored, seen.route)
-  const duplicate = Array.from({ length: 100 }, (_, i) => district(run.seed, i + 1, 0)[1]).find(
+  const duplicate = Array.from({ length: 100 }, (_, i) => district(run.seed, i + 1, 0)[0]).find(
     (s) => s.item === first.item,
   )
   assert.equal(

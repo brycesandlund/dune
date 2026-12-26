@@ -1,5 +1,6 @@
 import { hallWaterKey } from '../src/provisions.ts'
 import { raiderId } from '../src/campaign/population.ts'
+import { Occupation } from './occupation.ts'
 import { Resistance } from './resistance.ts'
 import { trial } from '../src/trial/duel.ts'
 import {
@@ -100,6 +101,20 @@ export function relocate(room: Room, t: Traveller, to: Place, yaw: number) {
   t.syncTarget()
   room.dirty = true
 }
+function liberate(room: Room) {
+  const { war: w, time } = room
+  w.victory = time
+  w.patrols = []
+  delete w.garrison
+  delete w.ambush
+  if (w.siege && !w.siege.razed && !w.siege.stopped) w.siege.recalled = time
+  broadcast(
+    room,
+    w.rallyAt === undefined
+      ? 'The last occupier has fallen   ·   Arrakeen is free'
+      : 'The standard flies   ·   Arrakeen is free',
+  )
+}
 export function signal(room: Room, t: Traveller) {
   const { p } = t,
     { war: w, time } = room
@@ -126,7 +141,7 @@ export function signal(room: Room, t: Traveller) {
     }
   }
   if (inSouth(p) && distance(p, { ...council, y: 9 }) < 12) {
-    if (enlisted(t.j) || w.conquest !== undefined || councilLost(w)) {
+    if (enlisted(t.j) || w.conquest !== undefined || w.victory !== undefined || councilLost(w)) {
       relocate(room, t, trail, 1.4)
       return t.note('Returned to South Pass')
     }
@@ -168,17 +183,12 @@ export function signal(room: Room, t: Traveller) {
     if (distance(p, { ...flag, y: 9 }) > 17) return t.note('Reach the standard at ' + flag.name)
     if (!orderReady(w, time)) return t.note('Hold until the columns are in position')
     w.orders.push(time)
-    if (w.orders.length === rally.length) {
-      w.victory = time
-      w.patrols = []
-      delete w.ambush
-      if (w.siege && !w.siege.razed && !w.siege.stopped) w.siege.recalled = time
-      broadcast(room, 'The standard flies   ·   Arrakeen is free')
-    } else broadcast(room, 'Advance to ' + rally[w.orders.length].name)
+    if (w.orders.length === rally.length) liberate(room)
+    else broadcast(room, 'Advance to ' + rally[w.orders.length].name)
     return
   }
   if (rangeTo(p, trail) < 12 && !lastHooks(w) && !enlisted(t.j) && !has(t.j, 'ride'))
-    return t.note('Learn to ride from Hadir in Sietch Tabr')
+    return t.note('Learn to ride from Stilgar in Sietch Tabr')
   if (rangeTo(p, trail) < 12) {
     if (lastHooks(w) || enlisted(t.j)) award(t.j, 'ride')
     const hooks = draw(t.j, 'hooks')
@@ -263,6 +273,7 @@ function hull(
 }
 
 export class Campaign {
+  private occupation = new Occupation()
   private resistance = new Resistance()
   readonly wrecks = new Map<string, number>()
   private checked = 0
@@ -382,12 +393,12 @@ export class Campaign {
             y,
             z,
             yaw: angle + Math.PI,
-            count: 5 + Math.floor(6 * force + 2 * dice()),
+            count: Math.min(16, 5 + Math.floor(10 * force + 2 * dice())),
           })
           break
         }
       }
-      w.nextPatrol = time + (mark ? (265 + 262 * dice()) * (1 - force * 0.62) : 42)
+      w.nextPatrol = time + (mark ? (240 + 200 * dice()) * (1 - force * 0.74) : 42)
     }
     if (w.patrols.length && time - w.patrols[0].at >= 215)
       w.patrols = w.patrols.filter((a) => time - a.at < 215)
@@ -439,7 +450,12 @@ export class Campaign {
     if (time < this.ambient) return
     this.ambient = time + 1.65
     for (const m of field.sounds) {
-      if (m.stopped || m.grounded) continue
+      if (
+        m.stopped ||
+        m.grounded ||
+        [-1, 1].every((side) => room.fieldLife.state.bodies['deck/' + m.id + '/' + side])
+      )
+        continue
       for (const t of room.party.values()) {
         if (t.trial || enlisted(t.j) || t.down || distance(t.p, m) > 106 || t.riding.active) continue
         const source = { x: m.x, y: m.y + (m.heavy ? 52 : 21), z: m.z }
@@ -561,7 +577,8 @@ export class Campaign {
     const stage = chapter(w, time)
     if (this.lastStage && stage !== this.lastStage) {
       if (stage === 'invasion') broadcast(room, 'Nightfall   ·   A fleet over Arrakeen')
-      if (stage === 'occupation') broadcast(room, 'Arrakeen has fallen   ·   Find the southern tribes')
+      if (stage === 'occupation')
+        broadcast(room, 'Arrakeen has fallen   ·   Rally the south or eliminate the occupiers')
     }
     this.lastStage = stage
     if (
@@ -600,10 +617,13 @@ export class Campaign {
     else {
       delete w.dazzled
     }
+    this.occupation.deploy(room)
     for (const [id, p] of field.posts) if (!this.post(room, p)) field.posts.delete(id)
   }
   finish(room: Room) {
     this.resistance.tally(room)
+    if (room.war.conquest !== undefined) delete room.war.garrison
+    else if (this.occupation.defeated(room)) liberate(room)
     checkBurners(room)
     for (const t of room.party.values()) {
       if (t.trial || t.down) continue

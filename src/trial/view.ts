@@ -246,7 +246,8 @@ function motion() {
 
 export function arena(engine: AbstractEngine, send: (a: Action) => void) {
   const scene = new Scene(engine)
-  scene.skipPointerMovePicking = true
+  // The same canvas and native mouse controls are used in the arena.
+  scene.detachControl()
   const camera = new FreeCamera('the pit', Vector3.Zero(), scene)
   camera.inputs.clear()
   camera.maxZ = 3160

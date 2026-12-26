@@ -941,3 +941,23 @@ test('the field visit routes reach the player on the streamed landscape, includi
     assert.ok(worm.caught, name)
   }
 })
+
+test('a late sidestep no longer steers the approaching mouth before lock', () => {
+  const { worm, p, w } = setup(2)
+  Object.assign(w, {
+    below: false,
+    radius: 20,
+    speed: 30,
+    remaining: 159,
+    age: 35,
+    strikeAt: 40.3,
+    dx: 0,
+    dz: 1,
+    x: 0,
+    z: -159,
+  })
+  p.x = 10
+  worm.advance(1 / 30, ground, p, 7.7)
+  assert.equal(w.locked, false)
+  assert.equal(w.dx, 0)
+})

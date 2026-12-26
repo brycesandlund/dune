@@ -2,6 +2,7 @@ import { dropPost, friendly, relieved } from '../campaign/people.ts'
 import { distant } from './civic.ts'
 import { escape, engulfing } from '../works/disturbance.ts'
 import { award, fallen, type Journey } from '../journey.ts'
+import { pursuing, pursue } from './alarm.ts'
 import { posts } from './posts.ts'
 import type { Direction } from '../cycle.ts'
 import type { Works } from '../works/scene.ts'
@@ -141,6 +142,7 @@ export class Company {
           route: [],
         })
         p.traveller = {
+          name: peer.name,
           outfit,
           woman: peer.sex === 'woman',
           shield,
@@ -213,6 +215,8 @@ export class Company {
         award(this.j, 'lost/' + p.post.id)
         continue
       }
+      if (pursuing(this.j, p)) pursue(p)
+      else if (p.local && !p.duty) p.alert = 0
       p.update(dt, player, this.terrain, this.works, p === this.focus, exit)
       if (p.speed > 0) p.y = this.works.floor(p.x, p.z) - 0.031
     }

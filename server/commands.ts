@@ -6,16 +6,29 @@ import { trail, rangeTo } from '../src/campaign/atlas.ts'
 import { signal } from './campaign.ts'
 import { ignite } from './equipment.ts'
 import { blade, weapons, type Weapon } from '../src/arms.ts'
-import { cover, distance, toward } from '../src/combat.ts'
+import { inReach } from '../src/spice.ts'
+import { distance } from '../src/combat.ts'
 import { diameters, firstCrawlerSize } from '../src/fieldTools.ts'
 import { clamp } from '../src/geography.ts'
 import { placeDrop, withinReach } from '../src/drops.ts'
 import { cycle, discard, ensureActive, isHandItem, itemName, pickUpDrop } from '../src/loadout.ts'
-import { has, ownsHooks, draw, award, recovered, releaseReserve, launch, well } from '../src/journey.ts'
+import {
+  has,
+  ownsHooks,
+  inHand,
+  draw,
+  award,
+  recovered,
+  releaseReserve,
+  launch,
+  well,
+} from '../src/journey.ts'
+import { board, disembark, operate } from './crew.ts'
 import { drinkingWater, fountain, supplies, burrows } from '../src/landmarks.ts'
-import { talkHeight, talkRange } from '../src/people/lessons.ts'
-import { supply } from '../src/provisions.ts'
-import { equipment, labels, reserve } from '../src/sites.ts'
+import { talkRange } from '../src/people/lessons.ts'
+import { supply, rackSupply } from '../src/provisions.ts'
+import { maxFlasks, packFlask, fillAtWell, flaskCount, isGun, needsRefit, refit } from '../src/stores.ts'
+import { equipment, labels } from '../src/sites.ts'
 import { isTarget } from '../src/strikes.ts'
 import { thumperTarget } from '../src/works/operation.ts'
 import { HEARING, REACH, RESUPPLY, type Action, type Input } from '../src/online/protocol.ts'
@@ -40,6 +53,7 @@ function validAction(a: Action) {
     case 'take':
     case 'revive':
     case 'extract':
+    case 'eat':
       return id
     case 'silence':
       return Number.isSafeInteger(a.turn) && a.turn >= 0
@@ -55,6 +69,8 @@ function validAction(a: Action) {
       return isHandItem(a.item)
     case 'strike':
       return typeof a.target === 'string' && a.target.length < 24 && isTarget(a.target)
+    case 'reload':
+      return a.rocket === undefined || typeof a.rocket === 'boolean'
     case 'fire':
       return (
         (a.stab === undefined || typeof a.stab === 'boolean') &&
@@ -85,11 +101,7 @@ export function validInput(v: Input) {
 }
 
 function canReach(t: Traveller, at: { x: number; y: number; z: number }, range: number) {
-  if (distance(t.p, at) > range) return false
-  const from = { x: t.p.x, y: t.p.y + talkHeight, z: t.p.z },
-    to = { x: at.x, y: at.y + talkHeight, z: at.z }
-  const d = distance(from, to)
-  return cover(t.battle.world, from, toward(from, to), d) >= d - 0.16
+  return inReach(t.battle, t.p, at, range)
 }
 // Select a casualty on the authority, with the same line-of-sight and
 // distance checks used when the revive action arrives. This keeps the
@@ -116,7 +128,8 @@ function take(room: Room, t: Traveller, id: string) {
     const drop = room.drops[index]
     if (!drop) return t.note('Already picked up')
     if (!withinReach(p, drop, field, t.battle.world)) return t.note('Move closer to the item')
-    if (!pickUpDrop(j, found, drop.item)) return t.note('Already carrying ' + itemName(drop.item))
+    if (!pickUpDrop(j, found, drop.item, drop.ammo))
+      return t.note('Already carrying ' + itemName(drop.item))
     room.drops.splice(index, 1)
     t.battle.cancelAttack()
     t.notes.push({ type: 'pickup', water: false })
@@ -135,9 +148,15 @@ function take(room: Room, t: Traveller, id: string) {
   )
     return t.note('Move closer to the supply')
   const water = !!site && !site.item
-  const { next, count } = supply(room, id, water)
+  const service = rack && has(j, rack.id)
+  const { next } = rack ? rackSupply(room, id, rack.id, service) : supply(room, id, water)
   if (!next) return t.note('Supplies depleted')
-  if (rack) {
+  if (rack && service) {
+    if (!needsRefit(j, rack.id)) return
+    refit(j, rack.id)
+    if (isGun(rack.id) && j.equipped === rack.id && j.ammo?.[rack.id]?.loaded === 0) t.battle.reload()
+    t.note(rack.id === 'suspensor' ? 'Harness refueled' : supplies[rack.id] + '  ·  Reserve full')
+  } else if (rack) {
     if (!award(j, rack.id)) return
     if (Object.hasOwn(weapons, rack.id)) {
       t.battle.cancelAttack()
@@ -152,7 +171,7 @@ function take(room: Room, t: Traveller, id: string) {
           : rack.id === 'burner'
             ? '  ·  Q to cycle  ·  Click to plant'
             : rack.id === 'suspensor'
-              ? '  ·  V to engage'
+              ? '  ·  V to engage  ·  Refuel here'
               : rack.id === 'shield'
                 ? '  ·  H to activate'
                 : rack.id === 'stillsuit'
@@ -169,20 +188,16 @@ function take(room: Room, t: Traveller, id: string) {
           (site.item === 'scope' || site.item === 'thumper' ? '  ·  Q to cycle  ·  Click to use' : ''),
       )
     } else {
-      // Reading the post while full shouldn't cost the group a flask.
-      if (life.water >= 0.995) {
-        if (gear.thermometer) return t.note('Water full')
+      const result = packFlask(j, life)
+      if (!result) {
+        if (gear.thermometer) return t.note('Flasks full')
         found.push(id)
         t.notes.push({ type: 'pickup', water: false })
-        t.note('Thermometer found  ·  Water full')
+        t.note('Thermometer found  ·  Flasks full')
         room.dirty = true
         return
       }
-      life.water = clamp(life.water + reserve)
-      t.note(
-        (life.water >= 0.995 ? 'Water full' : 'Water recovered') +
-          (!gear.thermometer ? '  ·  Thermometer found' : '  ·  ' + (count - 1) + ' left'),
-      )
+      t.note(result + '  ·  ' + flaskCount(j) + (!gear.thermometer ? '  ·  Thermometer found' : ''))
     }
     if (!found.includes(id)) found.push(id)
   }
@@ -216,42 +231,31 @@ export function act(room: Room, t: Traveller, a: Action) {
     if (a.kind === 'rise' || a.kind === 'jump') p.footing.rise()
     return
   }
-  if (a.kind === 'fire') {
-    if (!t.riding.active)
-      battle.shoot(
-        p,
-        room.pilot === t ? (a.rocket ? 'launcher' : 'lasgun') : j.equipped,
-        undefined,
-        !!a.stab,
-      )
+  if (a.kind === 'eat') {
+    const vision = t.spice.eat(a.id, time, p, battle, people)
+    if (vision) {
+      t.notes.push({ type: 'vision', vision })
+      room.dirty = true
+    }
+    return
+  }
+  if (a.kind === 'reload' || a.kind === 'fire') {
+    if (t.craft) operate(t, room, a.kind === 'reload', !!a.rocket)
+    else if (!p.mounted) {
+      if (a.kind === 'reload') battle.reload()
+      else battle.shoot(p, j.equipped, undefined, !!a.stab)
+    }
     return
   }
   if (a.kind === 'mount') {
+    if (t.craft) return disembark(room, t)
     if (p.floating) return t.note('Land first   ·   V to disengage')
     if (t.riding.use(room.worm, p)) {
       battle.cancelAttack()
       room.dirty = true
       return
     }
-    const f = field.plane
-    if (room.pilot === t) {
-      const error = f.exit(p, (o, v, d) => field.trace(o, v, d, true))
-      if (error) return t.note(error)
-      room.pilot = undefined
-      history.flight = f.ship
-      t.note('On foot')
-    } else if (room.pilot) {
-      t.note('Ornithopter occupied')
-      return
-    } else if (f.nearby(p)) {
-      room.pilot = t
-      f.attach(p)
-      j.shield = false
-      t.note('Space to lift  ·  C to land  ·  E to leave')
-    } else return
-    battle.cancelAttack()
-    room.dirty = true
-    return
+    return board(room, t)
   }
   if (p.mounted) {
     // Key edges survive a press and release between two 25 Hz inputs.
@@ -268,6 +272,7 @@ export function act(room: Room, t: Traveller, a: Action) {
       return
     case 'float':
       if (!has(j, 'suspensor')) return t.note('Find a suspensor harness in a salvage yard')
+      if (!p.floating && j.fuel === 0) return t.note('Harness empty   ·   Refuel at a salvage yard')
       p.floating = !p.floating
       p.airborne = true
       p.vy = p.floating ? 4.1 : Math.min(0, p.vy)
@@ -300,17 +305,20 @@ export function act(room: Room, t: Traveller, a: Action) {
         t.note(j.shield ? 'Shield on  ·  Worms can hear it' : 'Shield off')
       }
       break
-    case 'cycle':
-      cycle(j, equipment(t.found))
+    case 'cycle': {
+      const held = inHand(j)
+      if (cycle(j, equipment(t.found))?.id === held) return
       battle.cancelAttack()
       room.dirty = true
       return
+    }
     case 'drop': {
       if (p.airborne || p.floating) return t.note('Land before dropping equipment')
       const at = placeDrop(p, room.drops, field, battle.world)
       if (!at) return t.note('Clear some ground for the drop')
+      const ammo = isGun(a.item) ? j.ammo?.[a.item] : undefined
       if (!discard(j, t.found, a.item)) return
-      room.drops.push({ ...at, id: 'drop/' + ++room.dropSerial, item: a.item })
+      room.drops.push({ ...at, id: 'drop/' + ++room.dropSerial, item: a.item, ammo })
       battle.cancelAttack()
       t.note('Dropped ' + itemName(a.item))
       room.dirty = true
@@ -374,12 +382,12 @@ export function act(room: Room, t: Traveller, a: Action) {
     }
     case 'refill':
       if (
-        t.life.water < 0.995 &&
+        (t.life.water < 0.995 || (j.flasks ?? 0) < maxFlasks) &&
         burrows.some((b, i) => drinkingWater(p, b) && field.intactSection(i, fountain.section))
       ) {
-        t.life.water = 1
+        fillAtWell(j, t.life)
         t.notes.push({ type: 'pickup', water: true })
-        t.note('Water full')
+        t.note('Water full  ·  ' + flaskCount(j))
         room.dirty = true
       }
       break

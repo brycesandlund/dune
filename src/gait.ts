@@ -37,7 +37,8 @@ export function gait(p: Player) {
   // Ease into longer steps with actual speed, including when exhausted.
   // Changing the sprint key mid-step must never change the cadence instantly.
   const run = clamp((speed - 3.05) / 3.55)
-  const span = mix(mix(1.13 + 0.68 * run, 0.68, crouch), 0.7, p.shuffle)
+  // At full sprint, lengthen the stride enough to stay near four steps per second.
+  const span = mix(mix(1.13 + 0.77 * run, 0.68, crouch), 0.7 + 1.17 * run, p.shuffle)
   return { effort, crouch, lateral, forward, span, run }
 }
 

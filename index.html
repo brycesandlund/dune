@@ -10,12 +10,54 @@
   </head>
   <body>
     <canvas id="world" aria-label="First-person desert landscape"></canvas>
+    <div id="course" hidden><span>↑</span> NAV <b></b></div>
+    <div id="humanNames" aria-hidden="true" hidden></div>
+    <div id="prescience" hidden>
+      <div class="glimpse">
+        <video muted playsinline disablepictureinpicture aria-hidden="true"></video>
+      </div>
+      <div class="insight" role="status">
+        <svg viewBox="0 0 160 30" aria-hidden="true">
+          <path d="M0 15h48m64 0h48M55 15Q80-7 105 15Q80 37 55 15Z" />
+          <circle cx="80" cy="15" r="8.5" />
+          <circle cx="80" cy="15" r="3" fill="currentColor" />
+          <path d="M80 0v4m0 22v4m-19-24 3 3m35-3-3 3" />
+        </svg>
+        <span></span>
+        <strong></strong>
+      </div>
+      <button type="button" id="wakeVision"><kbd>B</kbd> Return</button>
+    </div>
+    <button type="button" id="meal" hidden>
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <path
+          d="M3 19h34Q34 32 20 32T3 19Zm9 16h16M13 16c5-5-3-5 2-10m5 10c5-5-3-7 2-13m5 13c5-5-3-5 2-10"
+        />
+      </svg>
+      <span><small>A water keeper offers</small><strong></strong></span>
+      <span><kbd>B</kbd> Eat</span>
+    </button>
     <div id="passage" hidden><span></span><strong></strong></div>
     <div id="afterimage"></div>
     <div id="situation" hidden><strong></strong><span></span><i></i></div>
     <div id="blackout"></div>
     <div id="veil"></div>
     <div id="fatigue"></div>
+    <div
+      id="travelRate"
+      hidden
+      style="
+        position: fixed;
+        top: 12%;
+        left: 50%;
+        transform: translateX(-50%);
+        pointer-events: none;
+        color: #fff1d7;
+        text-shadow: 0 1px 5px #271709;
+        letter-spacing: 0.16em;
+        font: 600 13px monospace;
+      "
+    ></div>
     <div id="daybreak" role="status" aria-live="polite" hidden>
       <svg viewBox="0 0 144 20" aria-hidden="true">
         <path d="M1 15h142M61 15a11 11 0 0 1 22 0M50 19h44M72 0v2M58 5l2 2m26-2-2 2" />
@@ -41,6 +83,14 @@
       </div>
       <span id="reading" class="temperature" hidden></span>
       <div id="water" role="meter" aria-label="Water" aria-valuemin="0" aria-valuemax="100"></div>
+      <svg id="flasks" viewBox="0 0 62 20" role="img" aria-label="No spare flasks">
+        <defs>
+          <path id="canteen" d="M6 2h6v3c0 2 4 2 4 7v2q0 4-4 4H6q-4 0-4-4v-2c0-5 4-5 4-7ZM6 5h6" />
+        </defs>
+        <use href="#canteen" />
+        <use href="#canteen" x="22" />
+        <use href="#canteen" x="44" />
+      </svg>
       <div id="hydration" class="instrument" hidden>
         <div class="reserve">
           <svg viewBox="0 0 20 24" aria-hidden="true">
@@ -56,10 +106,13 @@
     <div
       id="paracompass"
       role="img"
-      aria-label="Explored terrain, north up. Arrow shows your heading."
+      aria-label="Explored terrain, north up. Hatched red sand marks worm territory. Arrow shows your heading."
       hidden
     >
-      <div id="mapWindow"><canvas id="chart"></canvas></div>
+      <div id="mapWindow">
+        <canvas id="chart"></canvas>
+        <div id="rescuePins"></div>
+      </div>
       <svg id="bezel" viewBox="0 0 200 200" aria-hidden="true">
         <g fill="none" stroke="currentColor">
           <circle cx="100" cy="100" r="98" stroke-width="1.2" />
@@ -86,6 +139,7 @@
         <path fill="#ffc577" d="M100 1l-5 12 5-2 5 2Z" />
         <path d="M97 26v-9l6 9v-9" fill="none" stroke="currentColor" stroke-width="1.7" />
       </svg>
+      <span id="mapHabitat" class="mono" hidden></span>
       <span id="mapScale" aria-hidden="true"></span>
       <svg id="needle" viewBox="0 0 24 24" aria-hidden="true">
         <path
@@ -177,7 +231,6 @@
         <span id="speaker"></span
         ><button id="endTalk" type="button" aria-label="End conversation">×</button>
       </header>
-      <div id="voiceNotice" hidden></div>
       <div id="exchange" role="log" aria-live="polite"></div>
       <div id="replyStatus" role="status" hidden></div>
       <label
@@ -195,6 +248,28 @@
     <div id="rifle" hidden><span id="riflePower"></span></div>
     <div id="dot" hidden></div>
     <div id="armed" hidden></div>
+    <div id="stores" class="mono">
+      <div id="distress" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z" /></svg>
+        <span id="distressRange"></span>
+        <svg id="distressBearing" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 22V3M4 11l8-8 8 8" />
+        </svg>
+      </div>
+      <div id="fuel" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 4h5v12H3zM16 4h5v12h-5zM8 8h8M8 12h8M5.5 19v3M18.5 19v3" />
+        </svg>
+        <span>Fuel</span><strong id="charge"></strong>
+      </div>
+      <div id="rounds" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 17V7l2-4 2 4v10zM10 17V7l2-4 2 4v10zM17 17V7l2-4 2 4v10zM3 20h4m3 0h4m3 0h4" />
+        </svg>
+        <strong id="loaded"></strong><span id="clipSize"></span><span id="spare"></span>
+      </div>
+      <small id="reloadStatus" hidden></small>
+    </div>
     <div id="tilt" hidden><i></i></div>
     <div id="defence" hidden></div>
     <div id="mount" hidden></div>
@@ -260,10 +335,14 @@
         <section id="presence" hidden>
           <div id="casualty" hidden>
             <h2>Awaiting revival</h2>
-            <p><span id="downCause"></span> · <time></time> left</p>
-            <p>
-              A nearby traveller can press E to revive you.<br />Leave the world to pause the timer. When
-              it runs out, this life ends.
+            <p id="revivalClock"><span id="downCause"></span> · <time></time> left</p>
+            <p id="revivalHelp">
+              Travellers can follow your rescue beacon and press E to revive you.<br />Leave the world to
+              pause the timer. When it runs out, this life ends.
+            </p>
+            <p id="partyInvite" hidden>
+              New World moves the party to a fresh desert.<br />
+              <span id="partyRescue">You can invite a rescuer until someone starts over.</span>
             </p>
           </div>
           <div class="worldActions">
@@ -290,6 +369,9 @@
         <nav>
           <button class="enter" id="enter">
             <span>Enter desert</span><svg viewBox="0 0 32 16"><path d="M0 8h30m-7-7 7 7-7 7" /></svg>
+          </button>
+          <button class="enter" id="newWorld" aria-describedby="partyInvite" hidden>
+            <span>New world</span><svg viewBox="0 0 32 16"><path d="M0 8h30m-7-7 7 7-7 7" /></svg>
           </button>
           <button class="secondary" id="tune">
             <svg viewBox="0 0 24 24">
@@ -440,7 +522,7 @@
           <dd>W A S D</dd>
           <dt>Look around</dt>
           <dd>Mouse / arrows</dd>
-          <dt>Sprint</dt>
+          <dt>Sprint · all running speeds up time</dt>
           <dd>Shift</dd>
           <dt>Jump / get up</dt>
           <dd>Space</dd>
@@ -454,28 +536,43 @@
           <dd>Q</dd>
           <dt>Drop active item</dt>
           <dd>G</dd>
-          <dt>Field notes / water bearings</dt>
+          <dt>Field notes / rescue / supplies</dt>
           <dd>Tab</dd>
           <dt class="shared">Speak nearby (45 m)</dt>
           <dd class="shared">Y</dd>
-          <dt>Talk / Voice command</dt>
+          <dt>
+            Talk / Voice command<small style="display: block; margin-top: 0.4em; line-height: 1.35"
+              >Named conversations and ancestral memory may use an external service and are saved with
+              your traveller outside practice.</small
+            >
+          </dt>
           <dd>Enter</dd>
           <dt>Ancestral memory after ritual</dt>
           <dd>Shift + Enter</dd>
+          <dt>Accept food / leave a vision</dt>
+          <dd>B</dd>
           <dt>Sandwalk after training</dt>
-          <dd>Hold X</dd>
+          <dd>Hold X · Shift to sprint</dd>
           <dt>Use active item</dt>
           <dd>Left click</dd>
           <dt>Fire / rifle scope</dt>
           <dd>Left / hold right</dd>
+          <dt>Reload early</dt>
+          <dd>R</dd>
           <dt>Slice / stab</dt>
           <dd>Left / right</dd>
           <dt>Board / leave on ground</dt>
           <dd>E</dd>
           <dt>Lift / descend</dt>
           <dd>Space / C</dd>
-          <dt>Flight weapons</dt>
+          <dt>Switch pilot weapons</dt>
           <dd>Q</dd>
+          <dt>Crew fire / zoom</dt>
+          <dd>Left / hold right</dd>
+          <dt>Navigator · mark target</dt>
+          <dd>Left click</dd>
+          <dt>Engineer · load mounts</dt>
+          <dd>Left click</dd>
           <dt>Throw hooks near flank</dt>
           <dd>Jump then E</dd>
           <dt>Balance and turn / release</dt>
@@ -518,13 +615,16 @@
           <dd>Esc</dd>
         </dl>
         <p>
-          Travel in shade or by moonlight to conserve water. An empty silhouette leaves you downed. Press
-          Tab for a bearing to water. Orange flags mark flasks and a thermometer. Refill at the blue lamp
-          on your left as you enter a sietch. With a deathstill siphon, press E beside a fallen person or
-          animal to reclaim water once. Look for double stripes on the other flags to find a chronometer
-          (gold), paracompass (teal), hydration monitor (blue), scope (white) or thumper (red). Face
-          where you want the worm to go and scroll to choose its size. For a harvester, choose Ø 60 m or
-          larger and aim ahead of its tracks. Plant, then move sideways to clear the path.
+          Press Tab for rescue beacons and supply bearings. Press E at orange flags to pack up to three
+          flasks. You drink one automatically at 72% water. The blue lamp inside a sietch marks a full
+          refill. Use a deathstill siphon beside a body to reclaim water once. Empty weapons reload
+          automatically. Press E at a matching case for spare ammo or harness fuel.
+        </p>
+        <p>
+          Look for double stripes on the other flags to find a chronometer (gold), paracompass (teal),
+          hydration monitor (blue), scope (white) or thumper (red). Face where you want the worm to go
+          and scroll to choose its size. For a harvester, choose Ø 60 m or larger and aim ahead of its
+          tracks. Plant, then move sideways to clear the path.
         </p>
       </section>
       <button class="enter" id="back">Done</button>
@@ -578,46 +678,7 @@
       </header>
       <form id="joinWorld">
         <h1>Dune World</h1>
-        <p>Share a seed to meet in the same desert.</p>
-        <div class="seedLabel">
-          <label class="mono" for="worldSeed">World seed</label>
-          <button id="recent" type="button" aria-haspopup="dialog" hidden>
-            Your worlds <svg viewBox="0 0 16 16"><path d="m3 6 5 5 5-5" /></svg>
-          </button>
-        </div>
-        <div class="seedRow">
-          <input
-            type="text"
-            id="worldSeed"
-            inputmode="numeric"
-            autocomplete="off"
-            maxlength="10"
-            required
-            pattern="[0-9]{1,10}"
-            aria-describedby="joinStatus"
-          />
-          <button type="button" id="reroll" title="Random seed" aria-label="Random seed">
-            <svg viewBox="0 0 24 24">
-              <path
-                d="M2 6h3c6 0 8 12 14 12h3m-4-4 4 4-4 4M2 18h3c2 0 3.6-1.6 5-3.5M14 9c1.7-2.2 3-3 5-3h3m-4-4 4 4-4 4"
-              />
-            </svg>
-          </button>
-          <button
-            type="button"
-            id="copySeed"
-            title="Copy invitation link"
-            aria-label="Copy invitation link"
-          >
-            <svg viewBox="0 0 24 24">
-              <path
-                d="m10 7 3-3a5 5 0 0 1 7 7l-3 3m-3 3-3 3a5 5 0 0 1-7-7l3-3"
-                transform="translate(0 0)"
-              />
-              <path d="m8 16 8-8" />
-            </svg>
-          </button>
-        </div>
+        <p>Join your party in the shared desert.</p>
         <fieldset id="chooseTraveller">
           <legend class="mono">Traveller</legend>
           <label><input type="radio" name="traveller" value="man" checked /><span>Man</span></label>
@@ -631,19 +692,32 @@
         </button>
         <div role="status" id="joinStatus"></div>
       </form>
+      <section id="gathering" aria-labelledby="groupTitle" hidden>
+        <div class="mono" id="groupSeed"></div>
+        <h1 id="groupTitle">Start world?</h1>
+        <p id="groupMessage"></p>
+        <div id="groupCount" role="status"></div>
+        <div id="partySeats" aria-hidden="true"></div>
+        <button id="startWorld" class="enter">
+          Start world <svg viewBox="0 0 32 16"><path d="M0 8h30m-7-7 7 7-7 7" /></svg>
+        </button>
+        <div class="seedLabel">
+          <button id="backSeed" class="mono">Go back</button
+          ><button id="inviteParty" class="mono">Copy invite</button>
+        </div>
+      </section>
       <footer class="mono">
         <a href="?stream" id="testVisit"
           ><svg viewBox="0 0 24 24"><path d="M1 12h5l3-9 5 18 3-9h6" /></svg>Diagnostics</a
         >
+        <button id="lobbyMusic" class="mono" aria-label="Play lobby music" hidden>
+          <svg viewBox="0 0 22 18" width="22" height="18" aria-hidden="true">
+            <path d="M2 7v4M6 4v10M10 1v16M14 5v8M18 3v12" stroke="currentColor" stroke-width="1.6" />
+          </svg>
+          <span>Play music</span>
+        </button>
         <span>1–16 players</span>
       </footer>
-      <dialog id="worlds" aria-labelledby="worldsTitle">
-        <div class="bar">
-          <h2 id="worldsTitle">Your worlds</h2>
-          <button aria-label="Close" class="icon">×</button>
-        </div>
-        <div id="worldChoices"></div>
-      </dialog>
       <dialog id="backup" aria-labelledby="backupTitle">
         <div class="bar">
           <h2 id="backupTitle">Recovery key</h2>

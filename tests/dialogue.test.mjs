@@ -24,8 +24,8 @@ test('directions to teachers, incidental speech and genuine requests stay distin
   assert.equal(speak('adept', 'Teach me how to make people obey.').teach, 'voice')
   assert.equal(speak('marshal', 'Tell me the secret.').teach, 'vault')
   assert.equal(speak('marshal', 'Yes').teach, undefined)
-  assert.match(speak('scout', 'Where do I learn to ride worms?').words, /Hadir/)
-  assert.match(speak('keeper', 'Where can I learn to sandwalk?').words, /Nima/)
+  assert.match(speak('scout', 'Where do I learn to ride worms?').words, /Stilgar/)
+  assert.match(speak('keeper', 'Where can I learn to sandwalk?').words, /Chani/)
   assert.equal(direction("Don't shoot or follow me"), undefined)
   assert.equal(direction('Drop your blade'), 'drop')
 })
@@ -52,6 +52,12 @@ test('ancestral memory picks a bounded piece of game code for each topic', async
   for (const q of [
     'deal with a worm',
     'find water',
+    'How do flasks work?',
+    'Where do I refill my harness fuel?',
+    'How can I reload the siege laser?',
+    'Why are the locals chasing me?',
+    'How can I revive someone?',
+    'Where is a fountain?',
     'when does the sun set',
     'water of life',
     'vault',
@@ -106,7 +112,7 @@ test('the optional local narrator receives only the selected conversation and re
   const response = await send(service)
   assert.equal(response.statusCode, 200)
   assert.deepEqual(JSON.parse(response.data), { words: 'Tread softly.' })
-  assert.match(payload.messages[0].content, /Nima/)
+  assert.match(payload.messages[0].content, /Chani/)
   assert.match(payload.messages[1].content, /Feet together/)
   assert.equal(payload.model, 'test-model')
   assert.deepEqual(payload.format.required, ['speech'])

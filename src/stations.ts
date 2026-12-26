@@ -7,8 +7,10 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Terrain } from './terrain.ts'
+import { chamber } from './landmarks.ts'
+import { mapped, type Journey } from './journey.ts'
 import { supply, waterStores, type Stock } from './provisions.ts'
-import { district, type Equipment, type Instrument, type Site } from './sites.ts'
+import { district, surveySpacing, type Equipment, type Instrument, type Site } from './sites.ts'
 
 const pennants = {
   chronometer: [1, 0.68, 0.13],
@@ -337,15 +339,17 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
     found: string[],
     gear: Equipment,
     stock: Stock & { spent: Set<string> },
+    notes: Journey,
     scoped = false,
   ) {
-    const a = Math.round(x / 440),
-      b = Math.round(z / 440)
+    const a = Math.round(x / surveySpacing),
+      b = Math.round(z / surveySpacing)
     const reach = scoped ? 2 : 1
     const signature = [
       a,
       b,
       found.length,
+      notes.marks.length,
       terrain.cx,
       terrain.cz,
       reach,
@@ -359,7 +363,8 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
     const show = (site: Site) => {
       const { id, item } = site
       const count = item && gear[item] ? 0 : supply(stock, id, !item).count
-      if (count) flags.push(site)
+      const hall = !item && chamber(site.x, site.z)
+      if (count && (!hall || mapped(notes, hall))) flags.push(site)
       keep.add(id)
       const old = active.get(id)
       if (old && old.metadata.count === count) return
@@ -375,8 +380,8 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
         for (const site of !i && !j ? ridge : district(terrain.seed, i, j)) show(site)
     for (const site of waterStores(terrain.sites))
       if (
-        Math.abs(site.x - a * 440) < reach * 440 + 220 &&
-        Math.abs(site.z - b * 440) < reach * 440 + 220
+        Math.abs(site.x - a * surveySpacing) < (reach + 0.5) * surveySpacing &&
+        Math.abs(site.z - b * surveySpacing) < (reach + 0.5) * surveySpacing
       )
         show(site)
     for (const [id, mesh] of active)

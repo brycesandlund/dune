@@ -1,3 +1,4 @@
+import { pursuing } from '../src/people/alarm.ts'
 import { inSouth } from '../src/campaign/atlas.ts'
 import { equipment } from '../src/sites.ts'
 import { dayAtDawn, timeLabel } from '../src/cycle.ts'
@@ -65,20 +66,33 @@ function request(
   const w = room.war
   const ready = available(room, t, role)
   const choices = ['talk']
+  // Keep a pending challenge open through small talk and bare assent.
+  const substance = line
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(
+      /\b(?:okay|ok|yes|yeah|yep|sure|please|thanks|thank you|fine|i agree|i accept|i understand|i do|i will|i m ready|ready|go ahead|do it|show me|teach me|tell me|nima|chani|sister|elya|jessica|hadir|stilgar|captain|varro|gurney|sura|prefect|ordan)\b/g,
+      '',
+    )
+    .trim()
   for (const k of ready) {
-    // A question can precede a formal offer. In both council and court
-    // the greeting itself asks for the traveller's case.
-    const readyToGive =
-      thread.offer === k || ((k === 'oath' || k === 'trial') && thread.turns.length > 0)
-    choices.push((readyToGive ? 'give_' : 'offer_') + k)
+    if (thread.offer !== k) choices.push('offer_' + k)
+    else if (substance) choices.push('give_' + k)
   }
   if (role === 'prefect' && !enlisted(t.j)) choices.push('hostile')
   const situation = [
     'Arrakeen: ' + (w.conquest ? 'under permanent Harkonnen rule' : chapter(w, room.time)) + '.',
-    w.lost.length + ' of ' + w.sieges.length + ' northern refuges have fallen.',
-    role === 'elder' && thread.turns.length
-      ? 'If they asked for aid and have given a specific plan, a reason or a pledge, choose give_oath now. A single oath is sufficient.'
+    w.garrison
+      ? 'Eliminating the entire occupation also frees the north without a southern army. Fresh troops arrive at dawn. Field notes list the remaining ' +
+        w.garrison.harkonnen +
+        ' Harkonnen and ' +
+        w.garrison.sardaukar +
+        ' Sardaukar.'
       : '',
+    w.victory !== undefined && w.rallyAt === undefined
+      ? 'The occupation was defeated without calling the southern army.'
+      : '',
+    w.lost.length + ' of ' + w.sieges.length + ' northern refuges have fallen.',
     'The traveller ' +
       (enlisted(t.j) ? 'serves House Harkonnen.' : 'has made no oath to the occupiers.'),
     'Learned: ' +
@@ -242,6 +256,7 @@ export function converse(
     if (result.seal) award(t.j, result.seal === 'trial' ? writ : oath)
     reply(result)
   }
+  if (pursuing(t.j, who) && !voice) return reply({ words: 'You attacked our people. Leave.' })
   if (enlisted(t.j) && !voice) {
     if (opposes(t.j, who)) return reply({ words: 'You bear their seal. Draw your blade.' })
     if (role === 'guard' && name !== 'prefect')
@@ -274,10 +289,11 @@ export function converse(
       t.p.footing.down ||
       t.drink ||
       !valid() ||
+      pursuing(t.j, who) ||
       (name === 'prefect' && !enlisted(t.j) && (!disarmed(t.j) || t.provokedUntil > room.time))
     )
       return reply({ words: 'The conversation broke off.' })
-    if (answer === undefined) return finish({ ...scripted(room, t, who, line, first), fallback: true })
+    if (answer === undefined) return reply({ words: 'I missed that. Say it again.', fallback: true })
     if (
       !answer ||
       !prompt.choices.includes(answer.decision) ||

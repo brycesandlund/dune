@@ -37,12 +37,13 @@ export const rackId = (p: { x: number; z: number }) => 's' + Math.round(p.x) + '
 export type Sex = 'man' | 'woman'
 export type Identity = { id: string; name: string; sex: Sex; outfit: number }
 export type Entry = Identity & { seed: number; down: boolean; left: number }
-export type Profile = { worlds: Entry[] }
+export type Profile = { current: number; worlds: Entry[] }
 export const meetings = ['nima', 'elya', 'hadir', 'varro', 'sura', 'ordan'] as const
 export type Meeting = (typeof meetings)[number]
-// A previous tab can reconnect after a host restart. Its old equip packets
-// are incompatible with cycling and dropping, so check before loading a life.
-export const PROTOCOL = 2
+// A previous tab can reconnect after a host restart. Check before loading
+// a life so players always have the matching resource HUD and controls.
+// Bump when changing generated locations too. Pickup IDs can survive a map change.
+export const PROTOCOL = 8
 export type Join = {
   type: 'join'
   protocol: typeof PROTOCOL
@@ -57,8 +58,9 @@ export type Action =
   | { kind: 'cycle' }
   | { kind: 'drop'; item: HandItem }
   | { kind: 'thumper'; diameter: number }
+  | { kind: 'reload'; rocket?: boolean }
   | { kind: 'fire'; stab?: boolean; rocket?: boolean }
-  | { kind: 'revive' | 'take' | 'extract'; id: string }
+  | { kind: 'revive' | 'take' | 'extract' | 'eat'; id: string }
   | { kind: 'silence'; turn: number }
   | { kind: 'talk'; id: string; line: string; turn: number }
   | { kind: 'strike'; target: Target }
@@ -91,8 +93,12 @@ export type Self = Pose & {
   trial?: import('../trial/duel.ts').Trial
   ack: number
   rescue?: string
+  meal?: import('../spice.ts').Meal
   sight?: import('../campaign/state.ts').Sight
   floating?: boolean
+  fuel?: number
+  reloading?: import('../stores.ts').Reload
+  ordnance?: import('../stores.ts').Armory
   vy: number
   footing?: object
   water: number
@@ -113,6 +119,7 @@ export type Self = Pose & {
 }
 export type Other = Pose & {
   id: string
+  name: string
   sex: Sex
   outfit: number
   suited: boolean
@@ -126,6 +133,9 @@ export type Other = Pose & {
 }
 export type Ship = Airframe & {
   driver?: string
+  crew?: (string | null)[]
+  waypoint?: Direction & { until: number }
+  serviceAt?: number
   bank: number
   pitch: number
   above: number
@@ -153,8 +163,17 @@ export type Actor = [
   footing?: object,
 ]
 export type Effects = Flash & { id: number }
-export type Journal = { marks: string[]; found: string[]; hookPair?: boolean }
+export type Journal = {
+  alarms?: import('../people/alarm.ts').Alarms
+  ammo?: import('../stores.ts').Armory
+  flasks?: number
+  marks: string[]
+  found: string[]
+  hookPair?: boolean
+}
+export type Beacon = Pick<Identity, 'id' | 'name'> & Direction
 export type Ledger = {
+  beacons: Beacon[]
   war: import('../campaign/state.ts').War
   marks: string[]
   damage: Record<string, number>
@@ -164,9 +183,19 @@ export type Ledger = {
   drops: import('../drops.ts').Drop[]
   spent: string[]
 }
+export type SharedScore = {
+  scene: import('../music/cues.ts').Scene
+  index: number
+  serial: number
+  position: number
+  lead?: number
+}
 export type Frame = {
+  travelRate?: number
+  score?: SharedScore
   type: 'frame'
   time: number
+  nextSeed?: number
   self: Self
   players: Other[]
   actors: Actor[]
@@ -174,6 +203,7 @@ export type Frame = {
   scour: number[]
   pressure: number
   plane: Ship
+  airfield: Ship[]
   flashes: Effects[]
   rockets: Missile[]
   // Ordered changes to the world ledger and private inventory are sent
@@ -200,6 +230,7 @@ export type PackedOther = [
   firing: number,
   flags: number,
   outfit: number,
+  name: string,
   equipped?: Weapon | null,
   slip?: object,
 ]
@@ -251,15 +282,17 @@ export function packOther(p: Other): PackedOther {
     q(p.firing),
     flags,
     p.outfit,
+    p.name,
   ]
   if (p.equipped || p.slip) row.push(p.equipped ?? null)
   if (p.slip) row.push(p.slip)
   return row
 }
 function unpackOther(row: PackedOther): Other {
-  const [id, x, y, z, yaw, pitch, vx, vz, phase, stance, firing, f, outfit, equipped, slip] = row
+  const [id, x, y, z, yaw, pitch, vx, vz, phase, stance, firing, f, outfit, name, equipped, slip] = row
   return {
     id,
+    name,
     x,
     y,
     z,
@@ -347,11 +380,13 @@ export type Welcome = {
   conversations?: [string, [string, string][]][]
 }
 export type Notice =
+  | { type: 'vision'; vision: import('../spice.ts').Vision }
   | { type: 'reply'; turn: number; response: Lesson }
   | { type: 'note'; text: string }
   | { type: 'chat'; name: string; text: string }
   | { type: 'relay'; target: Target }
   | { type: 'pickup'; water: boolean }
-  | { type: 'expired'; trial?: boolean }
+  | { type: 'expired'; trial?: boolean; nextSeed?: number }
   | { type: 'error'; message: string }
-export type Packet = Welcome | WireFrame | Notice
+export type Gathering = { type: 'gathering'; count: number; host: boolean }
+export type Packet = Welcome | WireFrame | Notice | Gathering | { type: 'regroup'; nextSeed: number }

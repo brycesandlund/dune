@@ -9,7 +9,7 @@ import { south, rangeTo } from './atlas.ts'
 import { type War, rally, standard } from './state.ts'
 import { infantry, pairs, type Clock, type Fighter, type Side } from './battle.ts'
 import { procession } from './ceremony.ts'
-import { closeFigure } from './kit.ts'
+import { finishDress } from './kit.ts'
 import type { Batch, Pool } from './batches.ts'
 
 const ink: Paint = [0.036, 0.038, 0.046, 4],
@@ -51,7 +51,7 @@ const skin: Paint = [0.301, 0.142, 0.079, 4]
 const knife: Paint = [0.718, 0.782, 0.79]
 const glow: Paint = [0.97, 0.48, 0.135, 3]
 const cloth = (p: Paint, n = 6) => joint(p, n)
-function figure(id: number, team?: Side, near = false) {
+export function figure(id: number, team?: Side, near = false, close = false) {
   const m = new Model()
   const { suit, wrap } = dress(id, team)
   const desert = team === 'tribes'
@@ -199,6 +199,10 @@ function figure(id: number, team?: Side, near = false) {
       )
     }
   }
+  if (close) {
+    finishDress(m, id, team, suit, wrap)
+    return m
+  }
   m.join(
     cloth(wrap),
     [
@@ -299,8 +303,7 @@ export function parade(make: Pool, life: FieldLife) {
     const key = (team ?? 'citizen') + id
     let b = fine.get(key)
     if (!b) {
-      const { suit, wrap } = dress(id, team)
-      b = make(key + ' close', () => closeFigure(id, team, suit, wrap), 10)
+      b = make(key + ' close', () => figure(id, team, true, true), 10)
       fine.set(key, b)
     }
     return b.count < 10 ? b : base
@@ -326,10 +329,10 @@ export function parade(make: Pool, life: FieldLife) {
     const flight = !southView && c.active
     const bodies = life.state.bodies
     pedestrians(w, t, p, c, (q, d2, stride, shade) => {
-      if (d2 < 0.266 || bodies[q.id]) return
+      if (d2 < 0.266 || bodies[q.id] || life.destroyed(q.x, q.z)) return
       const variant = q.variant!
       const model = citizens[variant][Number(d2 < 64 * 64)]
-      const civilian = d2 < 8 ** 2 ? detail(variant, undefined, model) : model
+      const civilian = d2 < 14 ** 2 ? detail(variant, undefined, model) : model
       if (d2 < 45 ** 2) contact(q)
       civilian.put(q.x, q.y, q.z, q.yaw, q.scale, 0, 0, stride, 0, 0, shade)
     })
@@ -356,6 +359,7 @@ export function parade(make: Pool, life: FieldLife) {
       for (let i = 0; i < 10; i++) {
         const u = 69 + i * 49
         const onPillar = i < 6
+        if (life.destroyed(city.x + u, city.z + s * (onPillar ? 43 : 24))) continue
         const own = w.rallyAt !== undefined && w.orders.some((_, k) => rally[k].x < city.x + u + 12)
         const flag = own ? flags.Fremen : banner
         flag.put(
@@ -413,7 +417,7 @@ export function parade(make: Pool, life: FieldLife) {
             ? columns[variant]
             : troops[f.team === 'hawk' ? 0 : f.team === 'iron' ? 1 : 2]
         const row = rank[Number(r2 < 48 ** 2)]
-        const b = r2 < 9 ** 2 && !f.fall ? detail(variant, f.team, row) : row
+        const b = r2 < 12 ** 2 && !f.fall ? detail(variant, f.team, row) : row
         const stride = f.pace * Math.sin(f.stride)
         b.put(
           f.x,
@@ -444,7 +448,7 @@ export function parade(make: Pool, life: FieldLife) {
       for (let i = 0; i < a.count; i++) {
         if (age < 15 + i * 0.56) break
         const q = descending(a, i, t, ground)
-        if (!q || life.state.bodies[q.id] || t > down(a.id)) continue
+        if (!q || life.state.bodies[q.id] || life.destroyed(q.x, q.z) || t > down(a.id)) continue
         troops[1][1].put(q.x, q.y, q.z, q.yaw, q.scale, 0, 0.073 * Math.sin(t * 3 + i), 0.047)
       }
     }

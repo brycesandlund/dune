@@ -14,6 +14,45 @@ export class Recordings {
     return clip
   }
 
+  private shots = new Map<string, AudioBuffer>()
+  prepareShots(ctx: AudioContext) {
+    if (typeof ctx.decodeAudioData !== 'function') return
+    for (const gun of ['maula', 'lasgun', 'launcher', 'cutter']) {
+      void this.load(ctx, gun).then((buffer) => {
+        if (buffer) this.shots.set(gun, buffer)
+      })
+    }
+  }
+  // Schedule on the same sample clock as the mechanical and electrical
+  // transients. A late fetch never fires a second shot after the fact.
+  discharge(ctx: AudioContext, out: AudioNode, gun: string, at: number, distance: number, gain: number) {
+    const clip = this.shots.get(gun)
+    if (!clip || gain < 0.017) return
+    const source = ctx.createBufferSource()
+    source.buffer = clip
+    source.playbackRate.value = (gun === 'maula' ? 0.93 : 1) * (0.94 + Math.random() * 0.105)
+    const air = ctx.createBiquadFilter()
+    air.type = 'lowpass'
+    air.frequency.value = 940 + 16200 / (1 + distance / 58)
+    air.Q.value = -1
+    const level = ctx.createGain()
+    level.gain.value = gain * (gun === 'maula' ? 1.58 : gun === 'lasgun' ? 1.23 : 1.04)
+    source.connect(air).connect(level).connect(out)
+    source.start(at)
+    // Short canyon return on near shots, kept out of distant barrages.
+    if (distance < 46) {
+      const bounce = ctx.createBufferSource()
+      bounce.buffer = clip
+      bounce.playbackRate.value = source.playbackRate.value * 0.87
+      const echo = ctx.createBiquadFilter()
+      echo.type = 'lowpass'
+      echo.frequency.value = 980
+      const hush = ctx.createGain()
+      hush.gain.value = gain * 0.19
+      bounce.connect(echo).connect(hush).connect(out)
+      bounce.start(at + 0.125 + 0.07 * Math.random())
+    }
+  }
   async pickup(ctx: AudioContext, out: AudioNode, name: 'flask' | 'clasp') {
     const start = ctx.currentTime
     const clip = await this.load(ctx, name)

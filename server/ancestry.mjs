@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises'
 const shelf = {
   'src/cycle.ts': 'waterRate, heat, stillsuit, calendar, day and night',
   'src/provisions.ts': 'water stores, flask counts and group supply slots',
+  'src/stores.ts': 'drinkStored, maxFlasks, burnFuel, magazines, ammunition and refills',
+  'src/people/alarm.ts': 'witnesses, personal pursuit, alarms and local retaliation',
   'src/loadout.ts': 'inventory, held tools, weapons and passive gear',
   'src/sites.ts': 'districts, orange water flags, survey instruments and caches',
   'src/landmarks.ts': 'burrows, drinkingWater, locations of gear and mentors',
@@ -19,6 +21,7 @@ const shelf = {
   'src/worm.ts': 'disturbance, worm attraction, terrain, attacks and thumpers',
   'src/riding.ts':
     'maker hooks. For grip, falling or riding through the southern storm, inspect lean, haul and steer for controls and crosswind',
+  'src/spice.ts': 'spice visions, exposure, meals offered in sietches, keepers, cooldowns',
   'src/storm.ts': 'storms, timing and exposure',
   'src/flight.ts': 'ornithopter flight, controls, landing and boost',
   'src/arms.ts': 'weapons and equipment properties',
@@ -39,6 +42,9 @@ const shelf = {
   'src/works/operation.ts': 'harvesters, carryalls and interception',
   'server/equipment.ts': 'stone burner timing, blindness and effects',
   'server/commands.ts': 'server rules for equipment, recovery, reviving, thumpers, actions',
+  'src/campaign/people.ts': 'reliefSize, dawn troops and Sardaukar in Arrakeen',
+  'server/occupation.ts':
+    'liberation without recruitment, active occupation forces, surviving personnel, airlifts',
   'server/campaign.ts': 'rally, travel, patrols, rescue, aftermath, campaign milestones',
   'server/room.ts': 'spawn, water of life, defeat, world time',
   'server/wildlife.ts': 'worm targeting and multiplayer vibrations',

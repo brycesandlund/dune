@@ -1,5 +1,9 @@
 // Local diagnostic visits run the same Room, controls and snapshot codec
 // as multiplayer, without opening a socket or touching anyone's save.
+import { guardPost } from '../people/patrol.ts'
+import { deployment } from '../works/machinery.ts'
+import { cityGuards, reliefPost, reliefSize } from './people.ts'
+import { Spice, glimpses } from '../spice.ts'
 import { trial } from '../trial/duel.ts'
 import { prefect, iron, remnant } from './house.ts'
 import { groups } from './resistance.ts'
@@ -54,8 +58,45 @@ export function rehearsal(name: string, params: URLSearchParams, voices?: Dialog
   const at = Number(params.get('at'))
   const age = (base: number, max = 300) =>
     params.has('at') && Number.isFinite(at) ? clamp(at, 0, max) : base
-  if (name === 'trial' || name === 'conquest') {
-    time = START + 3 * DAY - 489
+  if (name === 'visions' || name === 'meal') {
+    // Exercise the real intake or a guaranteed invitation. Neither seed
+    // nor seen scenes are written to the player's live world.
+    if (name === 'meal') {
+      scene(burrows[0].x + 7.6, burrows[0].z - 2.25, 1.6, 0.088)
+      t.spice = new Spice({}, () => 0.22)
+    } else {
+      time += 34
+      scene(-171, 301, -0.5, -0.169)
+    }
+    const sceneId = params.get('scene')
+    if (glimpses.some((g) => g === sceneId)) t.spice.memory.seen = glimpses.filter((g) => g !== sceneId)
+  } else if (name === 'reinforcements' || name === 'laststand') {
+    time = name === 'laststand' ? 3.5 * DAY - 28 : DAY * 3.25 - 7
+    w.occupied = time - 315
+    w.invasion = w.occupied - 224
+    w.nextPatrol = w.nextAmbush = w.nextSiege = time + 650
+    if (name === 'laststand') {
+      // No special victory path. Leave the prefect and a live blade.
+      for (const post of cityGuards) award(room.history, 'lost/' + post.id)
+      for (let i = 0; i < reliefSize(1); i++) award(room.history, 'lost/' + reliefPost(1, i).id)
+      for (const b of field.outposts.values()) {
+        for (const post of guardPost(b))
+          if (post.role === 'guard') award(room.history, 'lost/' + post.id)
+        if (b.rich)
+          award(
+            room.history,
+            'wreck/crawler' + deployment(b, room.seed).suffix + '@' + (time - 55).toFixed(3),
+          )
+      }
+      draw(j, 'sword')
+      scene(prefect.x + 2.12, prefect.z, -Math.PI / 2, 0.16)
+    } else {
+      const q = reliefPost(2, 16)
+      draw(j, 'lasgun')
+      scene(q.x + 34, q.z + 0.7, -Math.PI / 2, 0.1, field.floor(q.x, q.z) + 4)
+    }
+  } else if (name === 'trial' || name === 'conquest') {
+    time = 3.5 * DAY - 28
     w.occupied = time - 315
     w.invasion = w.occupied - 224
     w.nextPatrol = w.nextAmbush = w.nextSiege = time + 640
@@ -79,8 +120,7 @@ export function rehearsal(name: string, params: URLSearchParams, voices?: Dialog
     } else if (name === 'defence') scene(city.x + 216, city.z - 14, 2.155, -0.349, 10.13)
     else scene(city.x - 79, city.z - 65, 1.34, -0.247, 123)
   } else if (name === 'occupation' || name === 'patrol' || name === 'raid' || name === 'siege') {
-    time =
-      name === 'raid' ? START + 39 * 280 + 55 : name === 'patrol' ? 3.737 * DAY : START + 3 * DAY - 489
+    time = name === 'raid' ? START + 39 * 280 + 55 : name === 'patrol' ? 3.737 * DAY : 3.5 * DAY - 28
     w.occupied = time - 315
     w.invasion = w.occupied - 224
     w.nextPatrol = w.nextAmbush = w.nextSiege = time + 650
@@ -123,8 +163,7 @@ export function rehearsal(name: string, params: URLSearchParams, voices?: Dialog
     name === 'victory' ||
     name === 'south'
   ) {
-    time =
-      (name === 'south' || name === 'oath') && params.has('night') ? 3.834 * DAY : START + 3 * DAY - 308
+    time = (name === 'south' || name === 'oath') && params.has('night') ? 3.834 * DAY : 3.58 * DAY
     w.occupied = time - 472
     w.invasion = w.occupied - 224
     w.nextPatrol = w.nextAmbush = w.nextSiege = time + 715
@@ -147,7 +186,7 @@ export function rehearsal(name: string, params: URLSearchParams, voices?: Dialog
     } else if (name === 'oath') scene(sura.x, sura.z - 2.34, 0, 0.064)
     else scene(council.x + 122, council.z - 64, -1.061, 0.31, 49)
   } else if (name === 'crossing' || name === 'riding') {
-    time = START + 3 * DAY - 308
+    time = 3.58 * DAY
     w.occupied = time - 472
     w.invasion = w.occupied - 224
     w.nextPatrol = w.nextAmbush = w.nextSiege = time + 715

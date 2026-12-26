@@ -1,5 +1,5 @@
 import type { Channel } from './channel.ts'
-import { copyLink, countdown } from './lobby.ts'
+import { copyLink, countdown, followParty } from './lobby.ts'
 import type { Cause } from './protocol.ts'
 import type { Player } from '../player.ts'
 
@@ -13,7 +13,7 @@ const causes: Record<Cause, string> = {
   'water of life': 'Poisoned',
 }
 export function presence(channel: Channel, p: Player, quiet: () => void, resume: () => void) {
-  const { identity, seed } = channel
+  const { identity } = channel
   const chat = el('speak') as HTMLFormElement,
     messages = el('voices'),
     words = chat.querySelector('input')!
@@ -22,10 +22,7 @@ export function presence(channel: Channel, p: Player, quiet: () => void, resume:
     paused = el('paused'),
     enter = el('enter') as HTMLButtonElement
   const label = el('identity')
-  label.textContent =
-    channel.practice || channel.visit
-      ? 'Campaign visit   ·   Unsaved'
-      : identity.name + '  ·  Seed ' + seed
+  label.textContent = channel.practice || channel.visit ? 'Campaign visit   ·   Unsaved' : identity.name
   label.hidden = false
   document.body.classList.add('multiplayer')
   el('presence').hidden = el('nearby').hidden = false
@@ -35,17 +32,31 @@ export function presence(channel: Channel, p: Player, quiet: () => void, resume:
     url.searchParams.delete('campaign')
     url.searchParams.delete('at')
     url.searchParams.delete('stream')
-    url.searchParams.set('seed', String(seed))
+    url.searchParams.delete('seed')
     location.replace(url)
   }
+  const nextWorld = el('newWorld') as HTMLButtonElement
+  nextWorld.onclick = async () => {
+    const destination = channel.nextSeed
+    if (destination === undefined || nextWorld.hidden) return
+    nextWorld.disabled = true
+    try {
+      await followParty(destination, identity.sex)
+    } catch {
+      nextWorld.disabled = false
+      status.hidden = false
+      status.textContent = 'Could not switch worlds. Check your connection or refresh.'
+    }
+  }
   const share = el('share').querySelector('span')!
+  const shareLabel = () => (channel.latest.self.down ? 'Copy rescue link' : 'Copy invite')
   let reset: number
   el('share').onclick = async () => {
-    const result = await copyLink(seed)
+    const result = await copyLink()
     if (!result) return
     share.textContent = 'Link copied'
     clearTimeout(reset)
-    reset = window.setTimeout(() => (share.textContent = 'Copy invite'), 2600)
+    reset = window.setTimeout(() => (share.textContent = shareLabel()), 2600)
   }
   const typing = () => !chat.hidden
   function open() {
@@ -99,13 +110,16 @@ export function presence(channel: Channel, p: Player, quiet: () => void, resume:
     messages.scrollTop = messages.scrollHeight
     setTimeout(() => line.classList.add('old'), 10000)
   }
-  // No roster, nameplates, directions or joining announcements.
+  // Only the server can confirm that a downed traveller is within reach.
   function rescue() {
     const id = channel.latest.self.rescue
-    return id ? { label: 'Revive traveller', run: () => channel.act({ kind: 'revive', id }) } : undefined
+    if (!id) return
+    const name = channel.ledger.beacons.find((b) => b.id === id)?.name ?? 'traveller'
+    return { label: 'Revive ' + name, run: () => channel.act({ kind: 'revive', id }) }
   }
   let down = false,
     ended = '',
+    nextSeed: number | undefined,
     online: boolean | undefined
   let timer = ''
   function update(playing: boolean, pause: () => void, cinematic = false) {
@@ -114,20 +128,39 @@ export function presence(channel: Channel, p: Player, quiet: () => void, resume:
       pause()
       paused.hidden = true
     }
-    if (channel.ended !== ended || channel.online !== online || !!current !== down) {
+    const destination = channel.online || channel.ended ? channel.nextSeed : undefined
+    if (
+      channel.ended !== ended ||
+      channel.online !== online ||
+      !!current !== down ||
+      nextSeed !== destination
+    ) {
       const wasDown = down
       down = !!current
       ended = channel.ended
       online = channel.online
+      nextSeed = destination
+      const regroup = nextSeed !== undefined
+      nextWorld.hidden = !regroup
+      el('partyInvite').hidden = !regroup
+      el('revivalHelp').hidden = regroup
+      el('revivalClock').hidden = el('partyRescue').hidden = !!ended
+
+      panel.querySelector('h2')!.textContent = ended
+        ? 'Life ended'
+        : regroup
+          ? 'Party down'
+          : 'Awaiting revival'
+      share.textContent = shareLabel()
       if (down || !online) {
         close(false)
       }
       status.hidden = online
       status.textContent = ended || 'Connection interrupted. Rejoining…'
-      panel.hidden = !down || !!ended
+      panel.hidden = !regroup && (!down || !!ended)
       enter.hidden = down || !!ended
       enter.disabled = !online
-      document.body.classList.toggle('ended', down)
+      document.body.classList.toggle('ended', down || !!ended)
       if (current) el('downCause').textContent = causes[current.cause]
       if (wasDown && !down) enter.querySelector('span')!.textContent = 'Resume'
       el('speakMenu').hidden = !online
@@ -137,7 +170,7 @@ export function presence(channel: Channel, p: Player, quiet: () => void, resume:
         wasDown && !down ? 'Revived  ·  World live' : 'World live  ·  You remain vulnerable'
       el('coordinates').hidden = false
       if (ended) {
-        el('leave').textContent = 'Back to worlds'
+        el('leave').textContent = 'Back to lobby'
         el('share').hidden = true
       }
     }

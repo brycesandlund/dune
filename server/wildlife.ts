@@ -12,9 +12,18 @@ import { clamp } from '../src/geography.ts'
 import type { Room } from './room.ts'
 import type { Traveller } from './character.ts'
 
-// Footfalls carry across nearby sand. Distant parties do not charge one
-// another's meter. A cluster crossing together attracts the same first
-// worm, then keeps building pressure throughout the approach.
+// Integrate a rate per second. Drum sand carries farther, but a group
+// should not roll once per listener for every footfall in the group.
+const encounterRate = 0.36
+export function attraction(delta: number, dt: number, nearby: number) {
+  const rate = Math.max(0, delta) / dt
+  const signal = Math.min(rate, 0.12) + 0.12 * Math.max(0, rate - 0.12)
+  return {
+    chance: -Math.expm1((-encounterRate * dt * signal) / (1 + nearby * 0.35)),
+    strength: 0.28 + 1.06 * clamp(signal * 8 + nearby * 0.04),
+  }
+}
+
 export function advanceWorms(room: Room, dt: number, now: number) {
   const { worm, field, party, time } = room
   const { charges } = worm.state
@@ -27,17 +36,17 @@ export function advanceWorms(room: Room, dt: number, now: number) {
       const shield = t.j.shield && !bed.rock && bed.worm >= 0.55
       const speed = shield ? Math.max(5, t.speed) : t.speed
       const delta = p.airborne ? 0 : disturbance(bed, speed, t.landing, dt) + (shield ? 0.162 * dt : 0)
-      return { p, t, bed, delta, speed, cutter: cuttingSignal(field.sounds, p, time) }
+      return { p, t, bed, delta, speed, nearby: 0, cutter: cuttingSignal(field.sounds, p, time) }
     })
   for (const a of signals) {
-    let delta = a.delta
+    const delta = a.delta
     if (delta > 0)
       for (const b of signals)
         if (b !== a && b.delta > 0) {
           const r = Math.hypot(a.p.x - b.p.x, a.p.z - b.p.z)
-          delta += 0.6 * b.delta * clamp(1 - r / 110)
+          a.nearby += clamp(1 - r / 110) * Math.min(1, b.delta / a.delta)
         }
-    a.t.pressure = clamp(a.t.pressure + delta)
+    a.t.pressure = clamp(a.t.pressure + (delta > 0 ? delta * encounterRate : delta))
   }
   for (const w of [...charges]) {
     // Rate fresh sources relative to the intended strike point. A quiet
@@ -79,9 +88,11 @@ export function advanceWorms(room: Room, dt: number, now: number) {
     if (result === 'done') charges.splice(charges.indexOf(w), 1)
   }
   for (const a of signals)
-    if (a.t.pressure >= 1 && a.delta > 0 && !a.t.down && charges.length < maxWorms) {
+    if (a.delta > 0 && !a.t.down && charges.length < maxWorms) {
+      const { chance, strength } = attraction(a.delta, dt, a.nearby)
+      if (Math.random() >= chance) continue
       const source = a.cutter?.(0)
-      worm.summon(g, source ? { ...a.p, ...source } : a.p)
+      if (!worm.summon(g, source ? { ...a.p, ...source } : a.p, undefined, strength)) continue
       a.t.pressure = 0
       for (const b of signals) if (Math.hypot(a.p.x - b.p.x, a.p.z - b.p.z) < 110) b.t.pressure *= 0.25
     }

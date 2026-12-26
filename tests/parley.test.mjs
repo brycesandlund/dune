@@ -245,7 +245,7 @@ test('both commercial adapters send just the character context, respect the offe
     assert.equal(body.messages.at(-1).content, modelPrompt.line)
     assert.match(options.body, /Welcome, Asha/)
     const system = claude ? body.system : body.messages[0].content
-    assert.ok(system.includes('Nima'))
+    assert.ok(system.includes('Chani'))
     assert.ok(!system.includes(modelPrompt.memory))
     const schema = claude ? body.output_config.format.schema : body.response_format.json_schema.schema
     assert.deepEqual(schema.properties.decision.enum, modelPrompt.choices)
@@ -406,4 +406,32 @@ test('the hosted reader follows references, bounds its work and never accepts a 
     assert.deepEqual(schema.properties.decision.enum, ['answer'])
     assert.ok(!JSON.stringify(requests).includes('dummy-key'))
   }
+})
+
+test('Stilgar keeps the challenge open after bare assent and a failed connection', async () => {
+  const { r, t, id } = visit('hadir')
+  r.voices = async () => choice('offer_ride', 'Where would you jump, and when?')
+  tell(r, t, id, 'Can I ride a worm?', 1)
+  await tick()
+  let choices
+  r.voices = async (p) => {
+    choices = p.choices
+    return choice('talk', 'Think of the mouth.')
+  }
+  tell(r, t, id, 'okay Stilgar!', 2)
+  await tick()
+  assert.deepEqual(choices, ['talk'])
+  assert.equal(t.threads.rider.offer, 'ride')
+  r.voices = async () => undefined
+  tell(r, t, id, 'Give me worm hooks', 3)
+  await tick()
+  assert.ok(!has(t.j, 'ride'))
+  r.voices = async (p) => {
+    choices = p.choices
+    return choice('give_ride')
+  }
+  tell(r, t, id, 'Wait until the jaws pass, then jump onto the side.', 4)
+  await tick()
+  assert.ok(choices.includes('give_ride'))
+  assert.ok(hooksDrawn(t.j))
 })

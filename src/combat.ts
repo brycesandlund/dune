@@ -1,3 +1,5 @@
+import { ammunition, isGun, loadRounds, magazine, type Reload, type Gun } from './stores.ts'
+import { alertWitnesses, expireAlarms, pursuing } from './people/alarm.ts'
 import type { FieldLife, Quarry } from './campaign/fieldLife.ts'
 import type { Direction as Point } from './cycle.ts'
 import type { HitStructure, Force } from './structures.ts'
@@ -27,6 +29,7 @@ export interface Hull extends Structure {
   strength: number
 }
 export interface Battlefield {
+  war?: Journey['war']
   sample: (x: number, z: number) => number
   trace: (origin: Point, dir: Point, range: number) => number
   people: Map<string, Person>
@@ -36,6 +39,9 @@ export interface Battlefield {
   // A room shares damage to machines and the fate of guards. A traveller
   // hit is resolved by their own shield and recovery state.
   history?: Journey
+  aircraft?: Pick<Journey, 'ordnance'>
+  time?: () => number
+  reloaded?: () => void
   hullHealth?: Map<string, number>
   harm?: (person: Person, amount: number, melee: boolean) => boolean
   guarding?: (person: Person) => boolean
@@ -45,6 +51,7 @@ export interface Walker extends Point {
   pitch: number
   eye: number
   bob: number
+  mounted?: boolean
 }
 export type Effect = Weapon | 'shield' | 'blast' | 'impact' | 'order' | 'crash' | 'atomic' | 'collapse'
 export type Deflection =
@@ -220,7 +227,34 @@ export class Battle {
     structures: Set<string>
     sight?: { position: Point; rotation: Point }
   }
+  // Aircraft stores stay with the shared ship when pilots change.
+  private rounds(gun: Gun, air: boolean) {
+    const stock = air
+      ? ((this.world.aircraft ?? this.world.history ?? this.j).ordnance ??= {})
+      : (this.j.ammo ??= {})
+    return (stock[gun] ??= ammunition(stock, gun, air))
+  }
+  reloading?: Reload
+  reload(gun = this.j.equipped, air = false) {
+    if (!isGun(gun) || this.reloading || this.j.defeat) return
+    const rounds = this.rounds(gun, air)
+    const { size, seconds } = magazine(gun, air)
+    if (rounds.loaded >= size || !rounds.spare) return
+    this.reloading = { gun, air, left: seconds }
+  }
+  private chamber(gun: Gun, air: boolean) {
+    if (this.reloading) return false
+    const rounds = this.rounds(gun, air)
+    if (!rounds.loaded) {
+      this.reload(gun, air)
+      return false
+    }
+    rounds.loaded--
+    if (!rounds.loaded) this.reload(gun, air)
+    return true
+  }
   cancelAttack() {
+    this.reloading = undefined
     this.edge = undefined
     if (this.burn) this.burn.beam.remaining = 0
     this.burn = undefined
@@ -267,9 +301,18 @@ export class Battle {
     this.recovery = 4
     if (this.injury >= 1) this.j.defeat = 'combat'
   }
+  private alarm(who: Person | Quarry) {
+    if (!this.world.time) return
+    const raised = alertWitnesses(this.j, this.world.people.values(), who, this.world.time())
+    if (raised && this.warning <= 0) {
+      this.warning = 6
+      this.tell('Alarm raised  ·  Locals are pursuing you', 2200)
+    }
+  }
   private hurt(who: Person | Quarry, amount: number, melee = false) {
     if ('kind' in who) {
       const killed = this.world.fieldLife?.hurt(who, amount)
+      if (who.kind === 'human') this.alarm(who)
       this.hitMarker = killed ? 0.46 : 0.21
       if (killed) this.save()
       return
@@ -282,6 +325,7 @@ export class Battle {
     who.alert = 2
     who.order = undefined
     who.stunned = 0.23
+    this.alarm(who)
     if (who.hp <= 0 && award(this.world.history ?? this.j, recordFall(who.post.id, who))) {
       this.hitMarker = 0.46
       this.save()
@@ -353,6 +397,7 @@ export class Battle {
   }
   shoot(p: Walker, gun = this.j.equipped, sight?: { position: Point; rotation: Point }, stab = false) {
     if (!gun || this.cooldown > 0 || this.j.defeat) return
+    if (isGun(gun) && !this.chamber(gun, !!p.mounted)) return
     const w = weapons[gun],
       edged = blade(gun),
       master = edged && has(this.j, 'blade')
@@ -507,8 +552,17 @@ export class Battle {
       this.wound(melee ? 0.35 : shot === 'maula' ? 0.16 : 0.245, p, melee, this.j.shield, eye)
   }
   step(dt: number, p: Walker, engage: boolean) {
+    // Shared worlds expire alarms before they assign targets in Room.tick.
+    if (!this.world.guarding && this.j.alarms && this.world.time) expireAlarms(this.j, this.world.time())
     for (let i = this.flashes.length - 1; i >= 0; i--)
       if ((this.flashes[i].remaining -= dt) <= 0) this.flashes.splice(i, 1)
+    const reload = this.reloading
+    if (reload && (reload.left -= dt) <= 1e-9) {
+      const { gun, air } = reload
+      loadRounds(this.rounds(gun, air), magazine(gun, air).size)
+      this.reloading = undefined
+      this.world.reloaded?.()
+    }
     this.cooldown = Math.max(0, this.cooldown - dt)
     this.recovery = Math.max(0, this.recovery - dt)
     this.warning = Math.max(0, this.warning - dt)
@@ -522,7 +576,12 @@ export class Battle {
     if (dt > 0 && this.burn) this.cut(p)
     this.advanceRockets(dt, p)
     for (const who of this.world.people.values()) {
-      if (who.hp <= 0 || who.duty || !(this.world.guarding?.(who) ?? !who.local)) continue
+      if (
+        who.hp <= 0 ||
+        who.duty ||
+        !(this.world.guarding?.(who) ?? (!who.local || pursuing(this.j, who)))
+      )
+        continue
       const at = fallen((this.world.history ?? this.j).marks, who.post.id)
       if (at) {
         Object.assign(who, at)

@@ -133,26 +133,30 @@ export function distant(person: Person, works: Works) {
   const { role, variant: v } = person.post
   const visitor = person.traveller
   const robe = robeFor(person)
-  const civic = !!robe || role === 'artisan' || role === 'marshal'
   const hawk = person.allied && !person.liberated
-  const c = hawk
-    ? uniform
-    : robe
-      ? clothDye(robe.outfit)
-      : role === 'marshal'
-        ? uniform
-        : civic
-          ? cloaks[v]
-          : person.local
-            ? night
-            : carbon
-  const prefix = hawk
-    ? 'far hawk ' + v
-    : person.liberated
-      ? 'far freed ' + v
+  const civic = hawk || !!robe || role === 'artisan' || role === 'marshal'
+  const c: Paint = person.post.sardaukar
+    ? [0.365, 0.325, 0.289]
+    : hawk
+      ? uniform
       : robe
-        ? 'far robe ' + robe.outfit
-        : 'far ' + role + v
+        ? clothDye(robe.outfit)
+        : role === 'marshal'
+          ? uniform
+          : civic
+            ? cloaks[v]
+            : person.local
+              ? night
+              : carbon
+  const prefix = person.post.sardaukar
+    ? 'far legion ' + v
+    : hawk
+      ? 'far hawk ' + v
+      : person.liberated
+        ? 'far freed ' + v
+        : robe
+          ? 'far robe ' + robe.outfit
+          : 'far ' + role + v
   const body = works.instance(prefix, () => {
     const m = new Model()
     drape(
