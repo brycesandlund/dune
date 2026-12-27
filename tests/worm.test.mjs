@@ -376,6 +376,21 @@ test('the rumble drops in pitch with size and falls silent when the encounter en
   assert.ok(gains(end).every((v) => v < 0.001))
 })
 
+test('large approaches carry a slow low bed and harmonics between strikes', () => {
+  const { w, p } = setup(7109, 'colossus')
+  const view = wormView(w, ground, p)
+  let falls = 0,
+    previous = 0
+  for (let i = 0; i < 500; i++) {
+    const a = wormSound({ ...view, age: 2 + i * 0.04, range: 520, fade: 1 }, 0, 0, 0)
+    assert.ok(a.pitch < 0.74 && a.sub < 30)
+    assert.ok(a.bass[2] + a.bass[3] + a.bass[4] > 0.45 * a.volume)
+    if (previous > 40 && a.undertone <= 40) falls++
+    previous = a.undertone
+  }
+  assert.ok(falls >= 2 && falls <= 3, 'roughly one rolling impact every 7–8 seconds')
+})
+
 test('a giant beyond the terrain window survives a checkpoint and accelerates into a fatal breach', () => {
   const { worm, w, p } = setup(7109, 'colossus')
   assert.ok(w.remaining > 2200 && w.speed > 50)

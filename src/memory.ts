@@ -210,7 +210,7 @@ export function recall(line: string) {
       source: 'gait.ts',
       symbol: 'function gait',
       words:
-        'Find Chani at the downed courier and ask how to cross the dunes quietly. The handbook near its nose also teaches the step. Hold X to sandwalk. Jumping and an active shield can still call a worm.',
+        'Find Chani at the downed courier and ask how to cross the dunes quietly. The handbook near its nose also teaches the step. Press X to toggle sandwalking on sand. Jumping and an active shield can still call a worm.',
     }
   if (asks(/worm|vibrat|drum|booming/)) {
     const on = (drum: number) => Math.round(1 / disturbance({ rock: false, worm: 1, drum }, 3.05, 0, 1))
@@ -224,7 +224,7 @@ export function recall(line: string) {
         on(1) +
         '. Up to ' +
         maxWorms +
-        ' may hunt at once. Lower the shield and hold X with sandwalk training.',
+        ' may hunt at once. Lower the shield and press X with sandwalk training.',
     }
   }
   if (

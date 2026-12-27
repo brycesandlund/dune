@@ -12,11 +12,12 @@ const pack = (j, found = [], ctx = {}) =>
 test('a fresh traveller learns only basic movement, chat, interactions and menus', () => {
   for (const touch of [false, true]) {
     const rows = pack(newJourney(), [], { touch })
+    assert.equal(rows.Controls, touch ? 'Pause → Controls' : 'Hold Tab')
     assert.ok(rows.Move && rows.Sprint && rows.Talk && rows['Inventory / share water'])
     assert.equal(rows['Speak nearby'], touch ? 'Chat icon' : 'Y')
     assert.doesNotMatch(
       JSON.stringify(rows),
-      /beacon|hook|worm|weapon|jump then|suspensor|sandwalk|flight|gear|thumper|memory|notes|shield|diagnostic|sword|blade|crew|game speed|scope|food|vision|reload|voice|\btab\b/i,
+      /beacon|hook|worm|weapon|jump then|suspensor|sandwalk|flight|gear|thumper|memory|notes|shield|diagnostic|sword|blade|crew|game speed|scope|food|vision|reload|voice/i,
     )
   }
 })
@@ -30,6 +31,8 @@ test('the guide follows drops, applies the handbook lesson and keeps the two boo
   assert.match(toolHint('scope', 'maula'), /Q to cycle/)
   const first = pack(j, found)
   assert.ok(first['Field scope'] && first.Sandwalk && first['Drop active item'])
+  assert.match(first.Sandwalk, /X to turn on/)
+  assert.match(pack(j, found, { sandwalkOn: true }).Sandwalk, /X to turn off/)
   assert.ok(!first['Next item'] && !first['Field notes'])
   assert.equal(canCycle(j, equipment(found), true), false)
   award(j, 'maula')
@@ -43,7 +46,7 @@ test('the guide follows drops, applies the handbook lesson and keeps the two boo
   award(j, 'lasgun')
   assert.ok(pack(j, found)['Weapon sight'])
   award(j, 'notes')
-  assert.equal(pack(j, found)['Field notes'], 'Tab')
+  assert.equal(pack(j, found)['Field notes'], 'N')
   assert.ok(passiveKit(j, equipment(found)).includes('Field notes'))
   assert.equal(pack(j, found, { touch: true })['Field notes'], 'Pack → Field notes')
   const notesOnly = newJourney()

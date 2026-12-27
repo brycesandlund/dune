@@ -161,8 +161,8 @@ export function shelter(x: number, y: number, z: number) {
   return 0
 }
 export const cityLevel = 9
-// Ease the apron into the surrounding erg. A narrow approach continues
-// through the eastern gate. Both terrain meshes use this function.
+// Ease the apron into the surrounding erg. Level aprons extend
+// out through each gate. Both terrain meshes use this function.
 export function urbanFoundation(x: number, z: number) {
   if (Math.abs(x - south.x) < 370 && Math.abs(z - south.z) < 370)
     return 1 - smooth(clamp((Math.hypot(x - south.x, z - south.z) - 209) / 138))
@@ -170,6 +170,11 @@ export function urbanFoundation(x: number, z: number) {
     v = Math.abs(z - city.z)
   if (u < wards.left - 158 || u > wards.right + 308 || v > wards.side + 158) return 0
   const road = 1 - smooth(clamp((v - 27) / 48))
-  const edge = Math.max(wards.left - u - 40, u - wards.right - 45 - 138 * road, v - wards.side - 38)
+  const crossRoad = 1 - smooth(clamp((Math.abs(u) - 22) / 44))
+  const edge = Math.max(
+    wards.left - u - 40 - 20 * road,
+    u - wards.right - 45 - 138 * road,
+    v - wards.side - 38 - 22 * crossRoad,
+  )
   return 1 - smooth(clamp(edge / 96))
 }

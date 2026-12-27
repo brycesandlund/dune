@@ -7,6 +7,7 @@ uniform mat4 world;
 uniform vec4 sandstorm;
 uniform float clockTime;
 uniform float wind;
+uniform vec2 screenSize;
 uniform float underCover;
 uniform mat4 worldViewProjection;
 varying vec3 point;
@@ -70,4 +71,8 @@ void main(){
   rawPos=position;
   st=uv;
   gl_Position=worldViewProjection*vec4(posed,1.);
+  if(rack>5.5){
+    // Keep a distant lamp at least a pixel across on low settings.
+    gl_Position.xy+=st*gl_Position.w*max(2.95,screenSize.y*.0028)/screenSize;
+  }
 }

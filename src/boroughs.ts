@@ -29,12 +29,16 @@ for (let i = 0; i < 12; i++)
 // Survey, collision, distant roofs and close facades use the same lots.
 export function parcels({ i, j }: Ward) {
   const random = rand(cellSeed(4523, i, j))
-  const left = -135 + (i === 11 ? 54 : 6)
-  const right = 135 - (i === 0 ? 86 : 6)
+  // Align both outer gates with the north/south road into the old court.
+  const left = -135 + (i === 11 ? 54 : i === 1 ? 28 : 6)
+  const right = 135 - (i === 0 ? 86 : i === 2 ? 28 : 6)
+  const margin = 57 + (3 * wards.depth - wards.side)
   const low =
-    -177.5 + (j === -3 ? 57 : j === 0 ? (i === 8 || i === 7 ? 63 : 25) : j === 1 && i < 4 ? 18 : 6)
+    -wards.depth / 2 +
+    (j === -3 ? margin : j === 0 ? (i === 8 || i === 7 ? 63 : 25) : j === 1 && i < 4 ? 18 : 6)
   const high =
-    177.5 - (j === 2 ? 57 : j === -1 ? (i === 8 || i === 7 ? 63 : 25) : j === -2 && i < 4 ? 18 : 6)
+    wards.depth / 2 -
+    (j === 2 ? margin : j === -1 ? (i === 8 || i === 7 ? 63 : 25) : j === -2 && i < 4 ? 18 : 6)
   const west = i > 6
   const dense = Math.abs(j + 0.5) < 1 || random() > 0.55
   const result: { x: number; z: number; w: number; d: number; h: number; kind: number; seed: number }[] =

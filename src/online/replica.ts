@@ -113,15 +113,6 @@ export function replica(
     battle.punching = !!s.punching
     battle.hitMarker = s.hit
   }
-  function canShuffle(x: number, z: number, keys: Set<string>) {
-    return (
-      keys.has('KeyX') &&
-      !keys.has('KeyC') &&
-      !keys.has('ControlLeft') &&
-      has(j, 'step') &&
-      !terrain.conditions(x, z).rock
-    )
-  }
   function reconcile(s: Self, snap: boolean, silence: number) {
     while (pending.length && pending[0].seq <= s.ack) pending.shift()
     predicted.footing.reset()
@@ -147,7 +138,7 @@ export function replica(
             0,
             life.pace,
             1,
-            canShuffle(predicted.x, predicted.z, keys),
+            has(j, 'step') && predicted.canSandwalk(keys),
           )
       }
     }
@@ -231,7 +222,7 @@ export function replica(
     if (previous !== latest) {
       synchronize()
       if (fresh || previous?.self.ack !== s.ack) confirmed = now
-      reconcile(s, fresh || changedMount, now - confirmed)
+      reconcile(s, fresh || changedMount || !!latest.paused, now - confirmed)
       previous = latest
       correction = 0
     }
@@ -318,7 +309,7 @@ export function replica(
             motion,
             life.pace,
             zoom,
-            canShuffle(p.x, p.z, pressed),
+            has(j, 'step') && p.canSandwalk(pressed),
             p.floating ? turbulence(terrain.seed, life.time, p) : undefined,
           )
       } else p.arrowLook(dt, pressed, zoom)

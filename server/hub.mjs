@@ -473,6 +473,11 @@ export function multiplayer(
       }
       if (host) {
         if (host.peers.get(owner)?.ws !== ws) return
+        if (packet?.type === 'pause') {
+          if (!host.visit && typeof packet.paused === 'boolean')
+            host.room.setPaused(owner, packet.paused, now)
+          return
+        }
         if (packet?.type === 'respawn') {
           const next = !host.visit && host.room.respawn(owner, packet.id, now)
           if (!next) return send(ws, { type: 'respawned' })

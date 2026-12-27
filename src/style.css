@@ -1568,7 +1568,7 @@ body:has(#tuning:not([hidden])) #collect {
   letter-spacing: 0.03em;
   min-width: 120px;
 }
-#controls h3 {
+:is(#controls, #quickGuide) h3 {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -1579,19 +1579,19 @@ body:has(#tuning:not([hidden])) #collect {
   font-weight: 500;
   letter-spacing: 0.23em;
 }
-#controls h3::after {
+:is(#controls, #quickGuide) h3::after {
   content: '';
   height: 1px;
   background: #d9ba8d44;
   flex: auto;
 }
-#controls dl {
+:is(#controls, #quickGuide) dl {
   gap: clamp(6px, 1vh, 11px) 14px;
   margin: 0;
   line-height: 1.28;
   font-size: 15px;
 }
-#controls dd {
+:is(#controls, #quickGuide) dd {
   font-size: 13px;
   letter-spacing: 0.025em;
 }
@@ -1614,14 +1614,14 @@ body:has(#tuning:not([hidden])) #collect {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 30px;
   }
-  #controls h3 {
+  :is(#controls, #quickGuide) h3 {
     margin: 8px 0 6px;
   }
-  #controls dl {
+  :is(#controls, #quickGuide) dl {
     font-size: 14px;
     row-gap: 4px;
   }
-  #controls dd {
+  :is(#controls, #quickGuide) dd {
     font-size: 12px;
   }
   #dialogueNotice {
@@ -1808,4 +1808,47 @@ body:has(#visitList[open]) #stats {
   66% {
     opacity: 1;
   }
+}
+
+/* Non-modal during play. Mouse look and movement stay with the canvas. */
+#quickControls {
+  position: fixed;
+  z-index: 50;
+  inset: 6vh auto auto 4vw;
+  width: min(740px, 92vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  pointer-events: none;
+  padding: 0 26px 24px;
+  color: #fff5e6;
+  background: #191612e8;
+  border: 1px solid #edce9555;
+  box-shadow: 0 12px 58px #120c0644;
+}
+#quickControls header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  padding: 16px 0 11px;
+  background: #1d1915;
+  font-size: 19px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+#quickControls header span {
+  color: #e3c69f;
+  font-size: 11px;
+}
+#quickGuide {
+  columns: 285px 2;
+  column-gap: 36px;
+}
+#quickGuide section {
+  break-inside: avoid;
+  padding-top: 1px;
+}
+#quickGuide dd {
+  max-width: 170px;
 }

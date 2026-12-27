@@ -2,7 +2,7 @@ import { ridgeHeight } from './terrain.ts'
 import { cellSeed, rand } from './geography.ts'
 
 // Use the same grid to stream flags and to look them up on the host.
-export const surveySpacing = 560
+export const surveySpacing = 515
 
 // One full survey post per district. The old central ridge is now a
 // destination, with its original post and five separately recoverable tools.

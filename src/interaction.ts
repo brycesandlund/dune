@@ -153,8 +153,8 @@ export function interaction(
             life.stillsuit = true
             hint = '  ·  Water recovery active'
           }
-          if (item.id === 'notes') hint = '  ·  Tab to read'
-          if (item.id === 'handbook') hint = '  ·  Sandwalk learned  ·  Hold X'
+          if (item.id === 'notes') hint = '  ·  N to read'
+          if (item.id === 'handbook') hint = '  ·  Sandwalk learned  ·  X to toggle'
           if (item.id === 'extractor') {
             draw(j, 'extractor')
             hint = '  ·  E beside a fallen person or animal'

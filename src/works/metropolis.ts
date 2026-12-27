@@ -263,7 +263,14 @@ function medina(
     }
   }
 }
-function quarter(m: Model, { solid, section }: Design, q: number) {
+// A distant observer only needs the roof positions. Follow the same
+// seeded subdivision and section numbering without building the facades.
+export function quarterRoofs(q: number) {
+  const floor = foundation(cityLevel)
+  quarter(null, floor, q)
+  return floor.boxes
+}
+function quarter(m: Model | null, { solid, section }: Design, q: number) {
   const random = rand(q * 763 + 857)
   const row = q % 2 ? 1 : -1
   const dir = q >= 2 ? 1 : -1
@@ -297,8 +304,14 @@ function quarter(m: Model, { solid, section }: Design, q: number) {
       if (random() < 0.077) {
         const high = 76 + random() * 68
         const span = Math.min(25, w * 0.67, d * 0.67)
-        mast(m, x, z, high, span, c)
+        if (m) mast(m, x, z, high, span, c)
         solid(x, z, span * 1.5, span * 1.48, high)
+        continue
+      }
+      if (!m) {
+        solid(x, z, w, d, h)
+        // A standard lot consumes one chimney roll and six window rolls.
+        for (let l = 0; l < 7; l++) random()
         continue
       }
       if (dice() < 0.83) {

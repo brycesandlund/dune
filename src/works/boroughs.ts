@@ -1,8 +1,10 @@
-import { type Ward, parcels } from '../boroughs.ts'
-import { cityLevel } from '../landmarks.ts'
+import { boroughs, type Ward, parcels } from '../boroughs.ts'
+import { wards } from '../plateau.ts'
+import { city, cityLevel } from '../landmarks.ts'
 import { rand } from '../geography.ts'
 import { Model, iron, brass, shade, sides, type Paint } from './model.ts'
 import { foundation } from './space.ts'
+import { quarterRoofs } from './metropolis.ts'
 
 const chalk: Paint = [0.826, 0.704, 0.533, 5],
   sand: Paint = [0.676, 0.514, 0.355, 5]
@@ -360,6 +362,62 @@ export function streets(ward: Ward, detail = false) {
   return { model: stonework(m, detail), boxes: floor.boxes }
 }
 
+// At kilometre ranges a group of windows projects to a single light.
+// Anchor clusters to real parcels, leaving streets and ruined lots dark.
+export function nightLights(damage: Record<string, number> = {}) {
+  const m = new Model()
+  function cluster(x: number, y: number, z: number, intensity: number) {
+    const start = m.positions.length / 3
+    for (const u of sides)
+      for (const v of sides)
+        m.vertex(
+          [city.x + x, cityLevel + y, city.z + z],
+          [0, 1, 0],
+          [intensity, 0.49 * intensity, 0.16 * intensity, 96],
+          u,
+          v,
+        )
+    m.indices.push(start, start + 1, start + 2, start + 2, start + 1, start + 3)
+  }
+  // Match the road standards in court() and the keep's crown and beacon masts.
+  if ((damage['a6.0'] ?? 0) < 100) {
+    for (const [row, s] of sides.entries())
+      for (let i = 0; i < 21; i++)
+        if ((damage['a6.' + (row * 37 + i + 1)] ?? 0) < 100)
+          cluster(12 + i * 24.5, 7.32, 19.14 * s, 1.64)
+  }
+  if ((damage['a1.0'] ?? 0) < 100) {
+    for (let i = -5; i <= 5; i++) cluster(-195, 173, i * 13 + 5, 2.15)
+    for (const s of sides) {
+      cluster(-257, 230, s * 138, 2.7)
+      cluster(-308, 276, s * 165, 2.7)
+    }
+  }
+  for (let i = 0; i < 4; i++) {
+    const prefix = 'a' + (i + 2) + '.'
+    if ((damage[prefix + '0'] ?? 0) >= 100) continue
+    const pick = rand(845 + i)
+    for (const roof of quarterRoofs(i)) {
+      const intensity = 0.65 + pick() * 1.37
+      if ((damage[prefix + roof.part] ?? 0) >= 100) continue
+      cluster(roof.x, roof.high - cityLevel + 1, roof.z, intensity)
+    }
+  }
+  for (const [i, ward] of boroughs.entries()) {
+    if ((damage['b' + i + '.0'] ?? 0) >= 100) continue
+    for (const [lot, p] of parcels(ward).entries()) {
+      if ((damage['b' + i + '.' + (lot + 1)] ?? 0) >= 100) continue
+      const pick = rand(p.seed)
+      if (pick() < 0.23) continue
+      const x = p.x + ward.x,
+        z = p.z + ward.z
+      cluster(x, p.h + 1, z, 0.4 + 1.1 * pick())
+      if (p.w > 33) cluster(x + p.w * 0.31, p.h * 0.84, z, 0.25 + pick())
+    }
+  }
+  return m
+}
+
 export function walls() {
   const m = new Model(),
     { solid, boxes, section } = foundation(cityLevel)
@@ -395,9 +453,14 @@ export function walls() {
     })
   }
   for (const s of sides) {
-    wall(-1100, 1065 * s, 3210, false)
-    wall(502, 694 * s, 744, true)
-    wall(-2700, s * 550, 1027, true)
+    // Split the physical curtain as well as the visual mesh. Terminal
+    // watchtowers flank the four roads without closing their approaches.
+    const { left, right, side } = wards
+    const gap = 32
+    wall((left - gap) / 2, side * s, -left - gap, false)
+    wall((right + gap) / 2, side * s, right - gap, false)
+    wall(right, (s * (side + 322)) / 2, side - 322, true)
+    wall(left, (s * (side + gap)) / 2, side - gap, true)
   }
   return { model: stonework(m), boxes }
 }

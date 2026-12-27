@@ -1219,3 +1219,47 @@ test('respawning after a wipe abandons one life, keeps the same world and invali
   assert.deepEqual(await respawn(fresh.identity.id), { type: 'respawned' })
   assert.equal((await h.visit(a.cookie)).data.worlds[0].id, fresh.identity.id)
 })
+
+test('only the starter pauses the world and disconnecting always releases the party', async (t) => {
+  const h = await host(t)
+  const seed = 431
+  const [a, b, c] = await Promise.all([h.visit(), h.visit(), h.visit()])
+  const lead = await h.enter(a.cookie, seed)
+  const guest = await h.enter(b.cookie, seed)
+  const room = h.room(seed)
+  const request = async (peer, paused) => {
+    const received = once(peer.serverSocket, 'message', { signal: timeout() })
+    peer.ws.send(JSON.stringify({ type: 'pause', paused }))
+    await received
+  }
+  assert.equal(lead.packet.frame.canPause, true)
+  assert.ok(!guest.packet.frame.canPause)
+  await request(guest, true)
+  assert.equal(room.paused, false)
+  const player = [...room.party.values()][1]
+  player.incapacitate('fall', 100)
+  await request(lead, true)
+  const at = room.time
+  const frozen = next(guest.ws)
+  h.advance(120)
+  const frame = await frozen
+  assert.equal(frame.paused, true)
+  assert.equal(frame.travelRate, 0)
+  const late = await h.enter(c.cookie, seed)
+  assert.equal(late.packet.frame.paused, true)
+  assert.ok(!late.packet.frame.canPause)
+  await request(guest, false)
+  h.advance(90000)
+  assert.equal(player.down.left, REVIVE_MS)
+  assert.equal(room.time, at)
+  assert.equal(room.respawn(h.store.owner(b.cookie.split('=')[1]), player.identity.id, 90220), undefined)
+  await request(lead, false)
+  h.advance(120)
+  assert.ok(room.time > at)
+  assert.equal(player.down.left, REVIVE_MS - 120)
+  await request(lead, true)
+  await disconnect(lead)
+  assert.equal(room.paused, false)
+  const back = await h.enter(a.cookie, seed)
+  assert.equal(back.packet.frame.canPause, true)
+})

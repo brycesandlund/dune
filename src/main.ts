@@ -296,6 +296,7 @@ async function main() {
     ['pilot', { x: 211.45, z: -277.3, yaw: -2.811, pitch: -0.28 }],
     ['fremen', { x: 226.3, z: -254.74, yaw: -0.06, pitch: 0.18 }],
     ['harkonnen', { x: -125, z: 272.1, yaw: 0.405, pitch: 0.19 }],
+    ['citylights', { x: 1230, z: 255, yaw: -Math.PI / 2, pitch: 0.21 }],
     ['arrakeen', { x: -2510, z: 211, yaw: -1.53, pitch: 0.305 }],
     ['city', { x: -1289, z: 258, yaw: -Math.PI / 2, pitch: -0.244 }],
     ['palace', { x: -1755, z: 249, yaw: -Math.PI / 2, pitch: -0.291 }],
@@ -315,7 +316,7 @@ async function main() {
     ['ruins', { x: 275, z: -283, yaw: -0.58, pitch: -0.316 }],
     ['wreck', { x: 266, z: -251, yaw: -0.61, pitch: -0.18 }],
     ['derelict', { x: 2042.33, z: -490.21, yaw: -2.442, pitch: -0.2 }],
-    ['traps', { x: -563.13, z: 2152.85, yaw: -2.316, pitch: -0.354 }],
+    ['traps', { x: -563.13, z: 2152.85, yaw: -1.356, pitch: -0.22 }],
     ['flats', { x: 275, z: -226, yaw: -0.88, pitch: 0.11 }],
     ['hooks', { x: 3183, z: -84, yaw: -2.531, pitch: -0.036 }],
     ['worm', { x: 3152, z: -84, yaw: -0.205, pitch: 0.105 }],
@@ -352,6 +353,11 @@ async function main() {
   if (start) {
     const { x, z, yaw, pitch } = start
     Object.assign(player, { x, z, yaw, pitch: aerial ? 0.35 : pitch, y: terrain.sample(x, z) })
+  }
+  if (region === 'citylights' && !account) {
+    player.toggleFlight()
+    player.y = 820
+    if (!params.has('hour')) life.time = (22 * DAY) / 24
   }
   if (region === 'arrakeen' && !account) {
     player.toggleFlight()
@@ -455,6 +461,11 @@ async function main() {
         !event.deltaY
       )
         return
+      if (!quickControls.hidden) {
+        event.preventDefault()
+        quickControls.scrollTop += event.deltaY * (event.deltaMode ? 22 : 1)
+        return
+      }
       if (ring) {
         event.preventDefault()
         ring.scroll(event.deltaY, event.deltaMode)
@@ -1163,6 +1174,13 @@ async function main() {
   }
   // Shared play continues behind the menu. A new life or a change of
   // seat can invalidate the visible controls even while the guide is open.
+  const quickControls = el('quickControls')
+  let sandwalkOn = false
+  function toggleSandwalk() {
+    if (!has(journey, 'step')) return
+    sandwalkOn = !sandwalkOn
+    message(sandwalkOn ? 'Sandwalk on' : 'Sandwalk off', 1550)
+  }
   let guideKey = ''
   let nextGuideCheck = 0
   function refreshGuide() {
@@ -1172,6 +1190,7 @@ async function main() {
       touch,
       seat: flight.active ? flight.localSeat : undefined,
       riding: !!riding.active,
+      sandwalkOn,
       meal: !!(self?.meal ?? localSpice?.offer),
       trial: self?.trial && { stage: self.trial.stage, dropped: !!self.trial.dropped },
     } as const
@@ -1180,7 +1199,9 @@ async function main() {
     nextGuideCheck = performance.now() + 500
     if (key === guideKey) return
     guideKey = key
-    renderGuide(el('guide'), controlGuide(journey, kit, context))
+    const groups = controlGuide(journey, kit, context)
+    renderGuide(el('guide'), groups)
+    renderGuide(el('quickGuide'), groups)
     el('dialogueNotice').hidden = !!context.trial || context.riding || flight.active
     el('chatSaved').hidden = context.mode !== 'world'
   }
@@ -1264,6 +1285,7 @@ async function main() {
   function pause() {
     if (!playing) return
     playing = false
+    quickControls.hidden = true
     dream.hide()
     room?.close(false)
     release()
@@ -1302,7 +1324,7 @@ async function main() {
   }
   function play() {
     if (returning || playing || gallery.open || panel.open || destinations?.open || first) return
-    if (account && (!account.online || dead())) return
+    if (account && (!account.online || account.latest.paused || dead())) return
     if (dead()) {
       const next = new URL(location.href)
       next.searchParams.delete('water')
@@ -1372,10 +1394,10 @@ async function main() {
       message(
         account && !touch
           ? (campaignHint(campaign) ??
-              'WASD   Move     ·     E   Interact     ·     Y   Speak nearby     ·     I   Inventory     ·     Esc   Menu')
+              'WASD   Move     ·     E   Interact     ·     Y   Speak nearby     ·     I   Inventory     ·     Tab   Controls     ·     Esc   Menu')
           : touch
             ? 'Push past the ring to sprint  ·  Swipe right to look'
-            : 'WASD   Move     ·     Shift   Sprint     ·     E   Interact     ·     I   Inventory     ·     Esc   Pause',
+            : 'WASD   Move     ·     Shift   Sprint     ·     E   Interact     ·     I   Inventory     ·     Tab   Controls     ·     Esc   Pause',
         5800,
       )
     started = true
@@ -1503,6 +1525,7 @@ async function main() {
   }
   const thumbs = touch
     ? touchControls(canvas, keys, {
+        sandwalk: toggleSandwalk,
         look,
         closeChat: () => {
           if (!room?.typing()) return false
@@ -1587,7 +1610,7 @@ async function main() {
     thumbs.mode(flying || ridingNow, ranged || unarmed)
     button('touchShield', onFoot && has(journey, 'shield') && 'Shield', journey.shield)
     button('touchFloat', !!account && onFoot && has(journey, 'suspensor') && 'Float', !!player.floating)
-    button('touchStep', onFoot && !flying && has(journey, 'step') && 'Sandwalk', keys.has('KeyX'))
+    button('touchStep', onFoot && !flying && has(journey, 'step') && 'Sandwalk', sandwalkOn)
     button('touchExit', remote ? 'Recall' : ridingNow ? 'Dismount' : flight.active && 'Exit')
     button('touchJump', ridingNow ? 'Leap' : flying ? 'Up' : seat < 0 && !player.footing.down && 'Jump')
     button(
@@ -1666,6 +1689,23 @@ async function main() {
       return
     if (!account?.latest.self.trial && !account?.latest.self.seeker && journal.key(e)) return
     if (
+      e.code === 'Tab' &&
+      playing &&
+      !e.altKey &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !room?.typing() &&
+      !panel.open
+    ) {
+      e.preventDefault()
+      if (!e.repeat) {
+        refreshGuide()
+        quickControls.scrollTop = 0
+        quickControls.hidden = false
+      }
+      return
+    }
+    if (
       e.metaKey ||
       e.altKey ||
       e.ctrlKey ||
@@ -1723,7 +1763,8 @@ async function main() {
       return
     }
     if (worm.caught) return
-    if (e.code === 'Tab' || e.code === 'KeyI') {
+    if (e.code === 'KeyX') return toggleSandwalk()
+    if (e.code === 'KeyN' || e.code === 'KeyI') {
       e.preventDefault()
       if (e.code === 'KeyI') journal.inspect(player)
       else journal.notes(player)
@@ -1811,7 +1852,10 @@ async function main() {
     }
     keys.add(e.code)
   })
-  addEventListener('keyup', (e) => keys.delete(e.code))
+  addEventListener('keyup', (e) => {
+    if (e.code === 'Tab') quickControls.hidden = true
+    keys.delete(e.code)
+  })
   function download() {
     canvas.toBlob((blob) => {
       if (!blob) {
@@ -2003,14 +2047,7 @@ async function main() {
     const oldX = player.x,
       oldZ = player.z
     let landing = 0
-    const sandwalk =
-      keys.has('KeyX') &&
-      !keys.has('KeyC') &&
-      !keys.has('ControlLeft') &&
-      has(journey, 'step') &&
-      !player.free &&
-      !player.mounted &&
-      !terrain.conditions(player.x, player.z).rock
+    const sandwalk = has(journey, 'step') && player.canSandwalk(keys)
     if (playing && !waiting && !worm.caught) {
       if (player.mounted) player.arrowLook(dt, keys, zoom())
       if (flight.active) {
@@ -2177,10 +2214,16 @@ async function main() {
   let linked = false
   let ring: ReturnType<typeof arena> | undefined
   function tick(dt: number) {
+    if (!has(journey, 'step')) sandwalkOn = false
+    if (sandwalkOn && playing) keys.add('KeyX')
+    else keys.delete('KeyX')
+    if (!quickControls.hidden && (!playing || journal.visible() || room?.typing()))
+      quickControls.hidden = true
     if (touch) showThumbs()
     if (!playing) audio.farewell(dead())
     if (journal.visible() || account?.latest.self.trial || ritual.active) dream.hide()
     if (!account && journal.visible()) return audio.pauseScore()
+    if (account?.latest.paused) dt = 0
     if (ritual.active) offering(playing || account ? dt : 0)
     if (account?.practice)
       account.advance(playing && (!blocked || !!ring) ? dt * Math.min(8, Number(gameSpeed.value)) : 0)
@@ -2315,7 +2358,7 @@ async function main() {
     announceDay()
     const weather = stormAt(terrain.seed, life.time, player.z, stormPreview, player.x)
     const local = stormExposure(weather, player.z, player.x)
-    const localWind = mix(wind, 1.65, local.wind)
+    const localWind = mix(wind, 1.65 * local.force, local.wind)
     const gust = gustAt(windTime)
     const wakes = world.works.waves
     if (
@@ -2369,11 +2412,15 @@ async function main() {
       sky.night,
       life.stress,
       life.critical,
-      local,
+      { wind: local.wind * local.force, rumble: local.rumble * local.force },
       shelter(player.x, player.y, player.z),
     )
     journal.refreshInventory()
-    if (panel.open && !el('controls').hidden && performance.now() >= nextGuideCheck) refreshGuide()
+    if (
+      (!quickControls.hidden || (panel.open && !el('controls').hidden)) &&
+      performance.now() >= nextGuideCheck
+    )
+      refreshGuide()
     tools.update(player.yaw, playing && !dead() && switchable(player) && !room?.typing())
     const camera = world.camera
     const breathing = ((0.008 + 0.009 * player.sprint) * Math.sin(clock * 1.43) * range('motion')) / 100

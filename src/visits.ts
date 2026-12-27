@@ -106,6 +106,7 @@ const places = [
       ['adept', 'Voice training'],
       ['rider', 'Worm rider'],
       ['arrakeen', 'Arrakeen from above'],
+      ['citylights', 'Night approach'],
       ['city', 'Arrakeen east gate'],
       ['marshal', 'Swordmaster'],
       ['vault', 'Hidden reserve'],

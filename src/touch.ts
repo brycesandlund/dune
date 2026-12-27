@@ -14,8 +14,8 @@ export function touchHint(text: string) {
     .replace('E beside a fallen', 'Tap Draw beside a fallen')
     .replace('H to activate', 'Tap Shield to activate')
     .replace(/V to (engage|disengage)/, 'Tap Float to $1')
-    .replace('Hold X to sandwalk', 'Tap Sandwalk')
-    .replace('Tab to read', 'Open your pack to read')
+    .replace('X to toggle sandwalk', 'Tap Sandwalk')
+    .replace('N to read', 'Open your pack to read')
     .replace('Shift + Enter to listen', 'Open your pack to listen')
     .replace('Jump and press E to cast', 'Leap and tap Cast')
     .replace(/Q (for|to)/, 'Next $1')
@@ -26,6 +26,7 @@ export function touchHint(text: string) {
     .replace('Click to use', 'Tap the item action')
 }
 type TouchActions = {
+  sandwalk: () => void
   look: (dx: number, dy: number) => void
   jump: () => void
   trigger: (held: boolean) => void
@@ -171,21 +172,19 @@ export function touchControls(canvas: HTMLCanvasElement, keys: Set<string>, acti
     'touchLow',
     () => {
       setKey('KeyC', driving || !keys.has('KeyC'))
-      keys.delete('KeyX')
     },
     () => {
       if (driving) keys.delete('KeyC')
     },
   )
   el('touchStep').onclick = () => {
-    setKey('KeyX', !keys.has('KeyX'))
+    actions.sandwalk()
     keys.delete('KeyC')
   }
   function reset() {
     if (move) center()
     look = undefined
     for (const stop of stops) stop()
-    keys.delete('KeyX')
     keys.delete('KeyC')
   }
   window.addEventListener('blur', reset)

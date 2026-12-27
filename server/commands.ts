@@ -298,8 +298,8 @@ function take(room: Room, t: Traveller, id: string) {
     }
     life.stillsuit = has(j, 'stillsuit')
     const tips: Partial<Record<typeof rack.id, string>> = {
-      handbook: '  ·  Hold X to sandwalk',
-      notes: '  ·  Tab to read',
+      handbook: '  ·  X to toggle sandwalk',
+      notes: '  ·  N to read',
 
       suspensor: '  ·  V to engage  ·  Refuel here',
       shield: '  ·  H to activate',

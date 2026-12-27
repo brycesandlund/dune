@@ -205,7 +205,7 @@ export function answer(role: Partner, raw: string, j: Journey, prior = ''): Less
   if (role === 'guide' && (sand || (yes && /sand|cross/.test(prior))))
     return teach(
       'step',
-      'Two short, one long. Interrupt yourself. Hold X while you move and I will count the gaps with you. Never jump on drum sand.',
+      'Two short, one long. Interrupt yourself. Press X to toggle the sandwalk and I will count the gaps with you. Never jump on drum sand.',
     )
   if (
     role === 'adept' &&

@@ -70,7 +70,7 @@ export const courierBasin = (noise: Noise) => basin(224, -193, 266, 202, 0.24, f
 // Beyond them, sites are owned by world cells, independent of travel order.
 export function basinsIn(seed: number, cx: number, cz: number, reach: number, noise: Noise) {
   const sites = [basin(-173, 348, 244, 188, -0.22, true, noise), courierBasin(noise)]
-  const spacing = 1500
+  const spacing = 1380
   for (let j = Math.floor((cz - reach) / spacing); j <= Math.floor((cz + reach) / spacing); j++)
     for (let i = Math.floor((cx - reach) / spacing); i <= Math.floor((cx + reach) / spacing); i++) {
       const dice = rand(cellSeed(seed ^ 0x71ea5, i, j))

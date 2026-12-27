@@ -111,3 +111,20 @@ test('wind advances the same drift on late joins and strengthens in dusty weathe
   }
   assert.ok(dusty / dustyCount > clear / clearCount + 0.25)
 })
+
+test('successive fronts vary on both sides of the old density and keep their identity across observers', () => {
+  const heights = []
+  for (let i = 0; i < 80; i++) {
+    const t = i * 2400
+    const storm = stormAt(7109, t, 0)
+    heights.push(storm.height)
+    const { force } = stormExposure(storm, storm.front + 30)
+    assert.ok(force >= 0.74 && force <= 1.26)
+    assert.equal(force > 1, storm.height > 720)
+    assert.ok(storm.height >= 555 && storm.height <= 885)
+    assert.equal(storm.height, stormAt(7109, t + 30, storm.front + 400).height)
+    assert.deepEqual(storm, stormAt(7109, t, storm.front - 2200))
+  }
+  assert.ok(Math.min(...heights) < 590 && Math.max(...heights) > 850)
+  assert.ok(new Set(heights).size > 70)
+})

@@ -685,6 +685,33 @@ body:not(.multiplayer) .shared {
   font-size: 12px;
   letter-spacing: 0.14em;
 }
+#worldPause::before {
+  content: '';
+  box-sizing: border-box;
+  width: 10px;
+  height: 12px;
+  border-inline: 3px solid;
+}
+#worldPause[aria-pressed='true'] {
+  color: #ffda96;
+}
+#worldPause[aria-pressed='true']::before {
+  border: 6px solid transparent;
+  border-right: 0;
+  border-left: 10px solid;
+}
+#worldFrozen {
+  font-weight: 500;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+  color: #ffda96;
+}
+@media (max-width: 600px) {
+  #worldFrozen {
+    width: 100%;
+  }
+}
 #restartLife button {
   display: inline-flex;
   min-height: 42px;

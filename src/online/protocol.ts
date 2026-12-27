@@ -47,7 +47,7 @@ export type Meeting = (typeof meetings)[number]
 // A previous tab can reconnect after a host restart. Check before loading
 // a life so players always have the matching resource HUD and controls.
 // Bump when changing generated locations too. Pickup IDs can survive a map change.
-export const PROTOCOL = 13
+export const PROTOCOL = 14
 export type Join = {
   type: 'join'
   protocol: typeof PROTOCOL
@@ -227,6 +227,8 @@ export type SharedScore = {
 }
 export type Frame = {
   travelRate?: number
+  paused?: boolean
+  canPause?: boolean
   score?: SharedScore
   type: 'frame'
   time: number

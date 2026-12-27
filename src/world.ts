@@ -155,7 +155,7 @@ export async function createWorld(
   // WebGL's default window depth is fixed point. Keep the near clip just
   // in front of the eye for additional precision there.
   camera.minZ = engine.useReverseDepthBuffer ? 0.05 : 0.15
-  camera.maxZ = 4400
+  camera.maxZ = 8200
   camera.fov = 1.08
   const random = rand(856)
   const grain = RawTexture.CreateRGBATexture(
@@ -761,7 +761,7 @@ export async function createWorld(
     else
       focus.set(terrainFocus(camera.position.x, terrain.cx), terrainFocus(camera.position.z, terrain.cz))
     far.setVector2('focusXZ', focus)
-    works.update(seconds, camera.position, time)
+    works.update(seconds, camera.position, time, night)
     sites.intact(works)
     const station = sites.closest(camera.position.x, camera.position.z)
     post.setFloat('scopePower', Math.max(0, Math.min(1, (1.08 - camera.fov) * 2)))
@@ -812,7 +812,7 @@ export async function createWorld(
             : relayDuration + Math.max(0, seconds - journey.releasedAt),
           sheltered >= 0.94,
         )
-      camera.maxZ = visible ? 36000 : 4400
+      camera.maxZ = visible ? 36000 : 8200
     }
     if (crater) scorch.set(crater.x, crater.z, scarOf(journey), burst.progress)
     else scorch.z = 0

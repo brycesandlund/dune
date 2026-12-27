@@ -1,5 +1,6 @@
 import { trialPost, remnant, outriders } from './house.ts'
 import { city, burrows } from '../landmarks.ts'
+import { wards } from '../plateau.ts'
 import { boroughs } from '../boroughs.ts'
 import { cellSeed, rand, clamp, smooth } from '../geography.ts'
 import type { Posting } from '../people/patrol.ts'
@@ -79,7 +80,7 @@ export function garrison(p: Place | undefined, add: (post: Posting) => void) {
   }
   for (const b of boroughs) {
     const x = city.x + b.x,
-      z = city.z + b.z + (b.j < 0 ? 175.2 : -175.2)
+      z = city.z + b.z + Math.sign(-b.j - 0.5) * (wards.depth / 2 - 2.3)
     if (p && rangeTo(p, { x, z }) > 1050) continue
     post('ward/' + b.key, x - 74, z, b.i % 4, 1, 146)
   }

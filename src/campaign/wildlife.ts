@@ -15,12 +15,16 @@ export type Animal = Quarry & {
 }
 
 type Den = { id: string; x: number; z: number; phase: number; yaw: number; scale: number; fox: boolean }
+// Thin existing colonies and thermals without rerolling species, paths or IDs.
+function inhabited(seed: number, i: number, j: number) {
+  return cellSeed(seed, i, j) >>> 0 < 0.4 * 4294967296
+}
 function dens(seed: number, cx: number, cz: number) {
   const list: Den[] = []
   for (let i = cx - 3; i <= cx + 3; i++)
     for (let j = cz - 3; j <= cz + 3; j++) {
       // Sparse, stable pockets. Keep the same den positions as before.
-      if (rand(cellSeed(seed ^ 0x34ab53, i, j))() > 0.18) continue
+      if (rand(cellSeed(seed ^ 0x34ab53, i, j))() > 0.18 || !inhabited(seed, i, j)) continue
       const pick = rand(cellSeed(seed + 19712, i, j))
       const x = (i + pick()) * 51,
         z = (j + pick()) * 51
@@ -164,7 +168,7 @@ export class Wildlife {
       for (let i = u - 1; i <= u + 1; i++)
         for (let j = v - 1; j <= v + 1; j++) {
           const n = cellSeed(seed + 717, i, j)
-          if (n % 7 !== 0) continue
+          if (n % 7 !== 0 || !inhabited(seed, i, j)) continue
           const id = 'sky/' + i + ',' + j
           if (bodies[id] || this.visible.has(id)) continue
           const a = elapsed * 0.143 + (n % 70)

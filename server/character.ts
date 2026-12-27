@@ -122,6 +122,7 @@ export class Traveller {
   down?: Down
   engulf?: Self['engulf']
   private countedAt = 0
+  rescuePaused = false
   pressure = 0
   landing = 0
   jumps = 0
@@ -211,7 +212,7 @@ export class Traveller {
   // Called before changing presence, including replacement of a stale socket.
   // A long server hitch counts as real time. An offline interval never does.
   count(now: number) {
-    if (this.down && this.online)
+    if (this.down && this.online && !this.rescuePaused)
       this.down.left = Math.max(0, this.down.left - Math.max(0, now - this.countedAt))
     this.countedAt = now
     return !!this.down && this.down.left <= 0

@@ -170,6 +170,7 @@ export class Channel {
   private receive(raw: WireFrame) {
     const frame = decodeFrame(raw, this.frames.at(-1))
     if (
+      !!this.latest?.paused !== !!frame.paused ||
       !!this.latest?.self.trial !== !!frame.self.trial ||
       !!this.latest?.self.seeker !== !!frame.self.seeker
     )
@@ -331,11 +332,15 @@ export class Channel {
     clearTimeout(this.retry)
     this.ws?.close()
   }
+  setPaused(paused: boolean) {
+    if (this.online && this.latest.canPause && this.ws?.readyState === WebSocket.OPEN)
+      this.ws.send(JSON.stringify({ type: 'pause', paused }))
+  }
   act = (action: Action) => {
-    if (this.online && this.pending.length < 8) this.pending.push(action)
+    if (this.online && !this.latest.paused && this.pending.length < 8) this.pending.push(action)
   }
   input(mask: number, yaw: number, pitch: number, now: number, aboard = false, arena = false) {
-    if (this.respawning || arena !== !!this.latest.self.trial) return
+    if (this.latest.paused || this.respawning || arena !== !!this.latest.self.trial) return
     const ws = this.ws
     if (
       !this.online ||

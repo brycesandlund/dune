@@ -18,7 +18,7 @@ void main(){
     vec3 mineral=mix(ordinary,copper,pigment);
     if(squall>0.){
       mineral=mix(vec3(.117,.058,.036),vec3(.95,.684,.414),step(.51,seed));
-      fleck=.43*a*a*(-strength)*(.54+.46*seed);
+      fleck=.43*a*a*(-strength)*(.54+.46*seed)*(sandstorm.w>900.?1.:sandstorm.w/720.);
     }
     gl_FragColor=vec4(mineral,min(.75,fleck*(1.-.24*pigment)));
   }else if(spice>0.){

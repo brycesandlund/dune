@@ -25,18 +25,31 @@ export function stormAt(seed: number, time: number, z: number, preview?: number,
     if (d < 3920 && (d < 1100 || d < Math.abs(z - front - 660)))
       return { front: belt, width: 1320, height: 980 }
   }
-  return { front, width: 1320, height: 720 }
+  // Each moving band keeps its own severity as it crosses the entire map.
+  // Use the crest height to carry that signal to every material. Values
+  // above 900 are reserved for the permanent cross-axis southern belt.
+  const band = Math.round((front + stormSpeed * time) / spacing)
+  const roll =
+    cellSeed(seed ^ 0x762bd, band, preview === undefined ? 41 : Math.round(preview)) / 2147483648
+  return { front, width: 1320, height: 720 + roll * 165 }
 }
 
 // Only the listener and their clothing use local conditions. Shaders get
 // the same front over the whole landscape, even as the listener crosses it.
-export function stormExposure({ front, width, height }: ReturnType<typeof stormAt>, z: number, x = 0) {
+export function stormExposure(
+  { front, width, height = 720 }: ReturnType<typeof stormAt>,
+  z: number,
+  x = 0,
+) {
   const depth = (height > 900 ? latitude(x, z) : z) - front
   const distance = Math.max(-depth, depth - width, 0)
   const wind = smooth(clamp(1 - distance / 260))
   const rumble =
     smooth(clamp(1 - distance / (depth < 0 ? 2500 : 540))) * (1 - 0.54 * smooth(clamp(depth / width)))
-  return { wind, rumble }
+  // Keep wind normalized for triggering encounters, use force for the
+  // pressure on aircraft and the sound that carries ahead of the wall.
+  const force = height > 900 ? 1 : 1 + 0.26 * clamp((height - 720) / 165, -1, 1)
+  return { wind, rumble, force }
 }
 
 // World time drives a slowly changing background and intermittent dust surges.
@@ -50,7 +63,7 @@ export function weatherAt(seed: number, seconds: number) {
   const phase = clamp((at - start) / duration)
   const peak = roll(472) < 0.14 ? 0 : 0.34 + 0.43 * roll(473)
   const angle = seconds * 0.025 + (seed % 61)
-  const background = 0.16 + 0.045 * Math.sin(angle)
+  const background = 0.182 + 0.037 * Math.sin(angle)
   const dust =
     background +
     peak * smooth(Math.min(1, phase * 3, (1 - phase) * 3)) * (0.94 + 0.06 * Math.cos(at * 0.13))

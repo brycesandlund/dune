@@ -67,7 +67,9 @@ export class Snapshot {
     const frame: WireFrame = {
       type: 'frame',
       time: room.time,
-      travelRate: room.travelRate,
+      travelRate: room.paused ? 0 : room.travelRate,
+      paused: room.paused || undefined,
+      canPause: room.isHost(t) || undefined,
       nextSeed: t.down ? room.nextSeed : undefined,
       self: {
         ...t.self(t.riding.active && room.id(t.riding.active)),

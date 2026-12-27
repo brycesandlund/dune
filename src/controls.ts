@@ -9,6 +9,7 @@ type Context = {
   touch: boolean
   seat?: number
   riding?: boolean
+  sandwalkOn?: boolean
   meal?: boolean
   trial?: { stage: string; dropped?: boolean }
 }
@@ -61,7 +62,12 @@ export function controlGuide(j: Journey, kit: Equipment, ctx: Context) {
   } else if (!riding) {
     move('Jump / get up', 'Space', 'Jump / tap prompt')
     move('Crouch', 'C', 'Tap Crouch')
-    if (has(j, 'step')) move('Sandwalk', 'Hold X · Shift to sprint', 'Tap Sandwalk')
+    if (has(j, 'step'))
+      move(
+        'Sandwalk',
+        `X to turn ${ctx.sandwalkOn ? 'off' : 'on'} · Shift to sprint`,
+        `Tap Sandwalk · ${ctx.sandwalkOn ? 'On' : 'Off'}`,
+      )
     if (shared && has(j, 'suspensor')) {
       move('Suspensors', 'V', 'Float')
       move('Rise / sink', 'Space / C', 'Hold Up / Down')
@@ -87,7 +93,7 @@ export function controlGuide(j: Journey, kit: Equipment, ctx: Context) {
     if (items.length > 1) gear('Next item', 'Q', 'Next')
     if (items.length) gear('Drop active item', 'G', 'Pack → Drop')
     if (kit.paracompass) gear('Map range', 'Scroll', 'Tap the map')
-    if (has(j, 'notes')) gear('Field notes', 'Tab', 'Pack → Field notes')
+    if (has(j, 'notes')) gear('Field notes', 'N', 'Pack → Field notes')
     if (has(j, 'shield')) gear('Shield belt', 'H', 'Shield')
     if (items.some(isGun)) {
       gear('Fire', 'Left click', 'Hold Fire')
@@ -136,6 +142,7 @@ export function controlGuide(j: Journey, kit: Equipment, ctx: Context) {
   const game = group('Game')
   if (!trial) game('Save screenshot', 'P')
   game('Sound', 'M', 'Speaker icon')
+  game('Controls', 'Hold Tab', 'Pause → Controls')
   game('Menu', 'Esc', 'Pause icon')
   return groups.filter((g) => g.actions.length)
 }

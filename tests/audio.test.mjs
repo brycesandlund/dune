@@ -111,7 +111,7 @@ test('an approaching wall builds in the bass and low mids before local wind, the
   const { sound, sources } = instrument(t)
   const player = { free: true, yaw: 0, exposure: 1, sprint: 0, vx: 0, vz: 0, phase: 0, x: 0, z: 0 }
   const at = (front) => {
-    const local = stormExposure({ front, width: 1320 }, 0)
+    const local = stormExposure({ front, width: 1320, height: 720 }, 0)
     sound.update(1 / 60, 1, player, 1, 0, 0, 0, local)
     return sources
       .filter((s) => s.loop && !s.stopped)

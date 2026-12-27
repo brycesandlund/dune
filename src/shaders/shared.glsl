@@ -291,6 +291,10 @@ vec3 stormLight(vec3 col, vec3 rd, float farT, float nearT){
   float depth=windAxis(eye.xz)-sandstorm.x;
   float width=sandstorm.y;
   float clock=sandstorm.z;
+  // A taller crest means heavier loading. Double the optical depth in
+  // severe fronts, more than double the sight line in a light one.
+  float severity=sandstorm.w>900.?0.:clamp((sandstorm.w-720.)/165.,-1.,1.);
+  float loading=exp2(severity*1.19);
   float along=windAxis(rd.xz);
   float slope=abs(along)<.00001?.00001:along;
   vec2 limits=(vec2(-230.,width+138.)-depth)/slope;
@@ -389,10 +393,11 @@ vec3 stormLight(vec3 col, vec3 rd, float farT, float nearT){
         stream=(1.-smoothstep(9.,96.,d))*(streak-.5+.63*(grit-.5));
       }
       float pulse=gust.b-.5;
-      float sigma=layer*layer*(.255+.095*fold)*max(.15,1.+1.36*pulse+.66*stream);
+      float sigma=loading*layer*layer*(.255+.095*fold)*max(.15,1.+1.36*pulse+.66*stream);
       float scatter=1.-exp(-sigma*stepLen*(1.-smoothstep(2610.,3380.,d)));
       vec3 dust=vec3(1.34,.833,.612)*max(.06,brightness);
       dust=mix(dust,vec3(.56,.247,.094)*(.84+.29*tint),core);
+      dust*=1.-.19*severity;
       dust*=max(.21,1.+(.115+.59*core)*pulse+(.65+.26*core)*stream);
       dust=mix(dust,haze*(.30+.92*brightness+.165*stream+.093*pulse),skyLight.x);
       float aerial=exp(-.00018*d)*(1.-smoothstep(2080.,3340.,d));

@@ -27,7 +27,7 @@ import './hud.css'
 
 const openings: Record<string, string> = {
   laststand: 'Right click   Thrust   ·   Defeat the last occupier',
-  reinforcements: 'Dawn is near   ·   Tab   Check the garrison in field notes',
+  reinforcements: 'Dawn is near   ·   N   Check the garrison in field notes',
   visions: 'The harvester is lifting spice dust   ·   B   Leave the vision',
   meal: 'B   Share the meal   ·   E   Talk to the keeper',
   riding: 'W   Breach     ·     S   Dive     ·     A / D   Steer     ·     E   Release',

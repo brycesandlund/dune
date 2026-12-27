@@ -97,6 +97,20 @@ export class Player {
     if (reaction === 'slip') this.vx = this.vz = 0
     return reaction
   }
+  canSandwalk(keys: Set<string>) {
+    return (
+      keys.has('KeyX') &&
+      !keys.has('KeyC') &&
+      !keys.has('ControlLeft') &&
+      !this.free &&
+      !this.mounted &&
+      !this.floating &&
+      !this.airborne &&
+      !this.footing.down &&
+      !this.ground.conditions(this.x, this.z).rock &&
+      Math.abs(this.y - this.surfaceAt(this.x, this.z)) < 0.38
+    )
+  }
   surfaceAt(x: number, z: number) {
     const f = this.footing
     return this.ground.sample(x, z) + f.height + (x - this.x) * f.dx + (z - this.z) * f.dz
@@ -137,7 +151,7 @@ export class Player {
       let impact = 0
       const force = gust ? clamp((this.y - this.surfaceAt(this.x, this.z)) / 2) : 0
       const speed =
-        ((1 - 0.45 * force * (gust?.strength ?? 0)) * (run ? 29 : 13)) /
+        ((1 - 0.45 * force * (gust?.strength ?? 0)) * (run ? 10 : 5)) /
         Math.max(1, Math.hypot(strafe, walk))
       const f = 1 - Math.exp(-dt * 3.7)
       this.vx = mix(this.vx, speed * (sin * walk + cos * strafe) + force * (gust?.x ?? 0), f)

@@ -245,7 +245,7 @@ export class Terrain implements Field {
     if (southern || insideValley(this.cx, this.cz, HALF + 302)) {
       for (let j = rect.bottom; j < rect.top; j++) {
         const z = this.cz + j * STEP - HALF
-        if (southern ? Math.abs(z - south.z) > 370 : Math.abs(z - city.z) > wards.side + 144) continue
+        if (southern ? Math.abs(z - south.z) > 370 : Math.abs(z - city.z) > wards.side + 158) continue
         for (let i = rect.left; i < rect.right; i++) {
           const x = this.cx + i * STEP - HALF,
             weight = urbanFoundation(x, z)

@@ -1,3 +1,4 @@
+import { wards } from '../plateau.ts'
 import { city, cityLevel } from '../landmarks.ts'
 import { boroughs } from '../boroughs.ts'
 import { rand, cellSeed, clamp, smooth } from '../geography.ts'
@@ -54,7 +55,7 @@ function population() {
     }
   }
   for (const ward of boroughs) {
-    const z = city.z + ward.z - (ward.j >= 0 ? 177.5 : -177.5),
+    const z = city.z + ward.z - (ward.j >= 0 ? wards.depth / 2 : -wards.depth / 2),
       x = city.x + ward.x
     for (let i = 0; i < 29; i++) {
       const offset = (roll() - 0.5) * 142

@@ -40,8 +40,8 @@ test('wildlife occurs in sparse pockets with all three species still discoverabl
     if (total === before) empty++
   }
   assert.equal(counts.size, 3)
-  assert.ok(empty >= 80)
-  assert.ok(total < 800)
+  assert.ok(empty > 200, 'most desert sightings should be empty')
+  assert.ok(total < 300)
 })
 
 test('the world counts dawns across midnight and long sessions', () => {

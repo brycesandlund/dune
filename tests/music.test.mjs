@@ -650,6 +650,20 @@ test('the closing passage releases both streams so revival starts a new phrase',
 })
 
 import { PartyScore } from '../server/score.ts'
+test('a world pause preserves the shared cue through a long break', () => {
+  const score = new PartyScore()
+  const library = new Map([[311, 'strike']])
+  const room = { history: { releasedAt: 30 }, time: 31, paused: false }
+  const start = score.sample(room, 10, library)
+  room.paused = true
+  const held = score.sample(room, 12, library)
+  assert.equal(held.position, start.position + 2)
+  assert.deepEqual(score.sample(room, 150, library), held)
+  room.paused = false
+  assert.deepEqual(score.sample(room, 200, library), held)
+  assert.equal(score.sample(room, 203, library).position, held.position + 3)
+})
+
 test('party playhead advances for late arrivals and aligns a new event', () => {
   const score = new PartyScore()
   const library = new Map([

@@ -48,6 +48,7 @@ function patrolState(person: Person) {
   return { ...state, footing: { ...footing } }
 }
 export interface SavedWorld {
+  hostOwner?: string
   outposts?: Basin[]
   war?: War
   fieldLife?: FieldState
@@ -66,6 +67,27 @@ export interface SavedWorld {
 }
 
 export class Room {
+  private hostOwner?: string
+  paused = false
+  isHost(t: Traveller) {
+    return this.hostOwner !== undefined && this.party.get(this.hostOwner) === t
+  }
+  setPaused(owner: string, paused: boolean, now: number) {
+    if (owner !== this.hostOwner || !this.party.get(owner)?.online || paused === this.paused) return
+    // Drain inputs on both edges. A queued shot or held sprint should
+    // never fire when the host restarts the clock.
+    this.paused = paused
+    this.travelRate = 1
+    this.sprintSeconds = 0
+    for (const t of this.party.values()) {
+      t.count(now)
+      t.rescuePaused = paused
+      t.pending.length = 0
+      t.keys.clear()
+      t.ack = t.seen
+      t.speed = 0
+    }
+  }
   readonly war: War
   readonly campaign = new Campaign()
   private airspace = new Airspace()
@@ -109,6 +131,7 @@ export class Room {
   readonly departures = new Map<string, SavedCharacter | null>()
   constructor(seed: number, saved?: SavedWorld, start = openingTime(seed)) {
     this.seed = seed
+    this.hostOwner = saved?.hostOwner
     this.time = saved?.time ?? start
     this.war = saved?.war ?? newWar(seed, this.time)
     // Earlier saves can have hours of peace still scheduled. Keep their
@@ -369,6 +392,7 @@ export class Room {
   // Replace only this life. The old id cannot be revived and late requests
   // for it cannot reset a subsequent life, even on the same socket.
   respawn(owner: string, id: string, now: number) {
+    if (this.paused) return
     const old = this.party.get(owner)
     if (!old?.online || old.identity.id !== id || !old.down || old.count(now)) return
     old.presence(false, now)
@@ -446,6 +470,10 @@ export class Room {
     } else if (origin) {
       Object.assign(t.p, origin, { y: field.floor(origin.x, origin.z) })
     } else this.spawn(t)
+    // The lobby admits the starter first. Authority follows their private
+    // traveller account across lives, reconnects and server restarts.
+    this.hostOwner ??= owner
+    t.rescuePaused = this.paused
     this.party.set(owner, t)
     this.provisions = Math.max(this.provisions, this.party.size)
     this.departures.delete(owner)
@@ -464,6 +492,7 @@ export class Room {
     const t = this.party.get(owner)
     if (!t?.online) return
     endLink(t, this.time, '')
+    if (this.isHost(t)) this.setPaused(owner, false, now)
     t.presence(false, now)
     if (t.seat === 0) handOver(this, t)
     this.dirty = true
@@ -511,6 +540,7 @@ export class Room {
       const dead = lost || t.count(now)
       if (dead || (!t.online && now >= t.grace)) {
         this.dismount(t)
+        if (this.isHost(t)) this.setPaused(owner, false, now)
         this.departures.set(owner, dead ? null : t.save())
         this.party.delete(owner)
         this.dirty = true
@@ -519,6 +549,10 @@ export class Room {
   }
   input(t: Traveller, v: Input, now: number) {
     if (!t.online || !validInput(v) || v.seq <= t.seen) return false
+    if (this.paused) {
+      t.ack = t.seen = v.seq
+      return true
+    }
     // TCP can deliver a second of held movement in one batch. Apply only
     // the latest controls for this tick, preserving actions in order and
     // the relative steering of an already occupied mount.
@@ -614,12 +648,7 @@ export class Room {
     }
     const x = p.x,
       z = p.z
-    const shuffle =
-      t.keys.has('KeyX') &&
-      !t.keys.has('KeyC') &&
-      has(j, 'step') &&
-      !p.mounted &&
-      !this.field.ground.conditions(x, z).rock
+    const shuffle = has(j, 'step') && p.canSandwalk(t.keys)
     if (t.drink) t.keys.clear()
     if (t.craft && t.seat === 0) {
       if (!t.online) t.keys.add('KeyC')
@@ -835,7 +864,7 @@ export class Room {
   }
   tick(now: number) {
     this.expire(now)
-    if (!this.party.size) return
+    if (!this.party.size || this.paused) return
     // Use the last completed movement step. Input timeouts and revival stay on wall time.
     this.sprintSeconds = this.travel(now) ? Math.min(5, this.sprintSeconds + STEP_SECONDS) : 0
     const ramp = Math.max(0, (this.sprintSeconds - 2) / 3)
@@ -907,6 +936,7 @@ export class Room {
   }
   save(): SavedWorld {
     return {
+      hostOwner: this.hostOwner,
       time: this.time,
       calendar: this.calendar,
       history: this.history,

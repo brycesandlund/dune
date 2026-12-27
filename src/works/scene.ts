@@ -11,7 +11,7 @@ import type { Hull } from '../combat.ts'
 import type { Journey } from '../journey.ts'
 import { boroughs, citadelX } from '../boroughs.ts'
 import { insideValley } from '../plateau.ts'
-import { stonework, streets, walls, citadel } from './boroughs.ts'
+import { nightLights, stonework, streets, walls, citadel } from './boroughs.ts'
 import { districtPlan } from './metropolis.ts'
 import { fixturePoint, city, cityLevel, burrows, type Burrow } from '../landmarks.ts'
 import { precinct, lid, gallery, dais } from './caverns.ts'
@@ -475,7 +475,28 @@ export class Works {
       fan.set(m.carrierX, m.carrierZ, wash * fade, m.site.angle)
     }
   }
-  update(time: number, eye: Vector3, windTime: number) {
+  private lamps?: Mesh
+  private lightDamage = ''
+  private lightCheck = -Infinity
+  update(time: number, eye: Vector3, windTime: number, night = 0) {
+    // A single low-cost batch stays visible beyond the masonry streaming
+    // distance. It neither casts shadows nor creates collision proxies.
+    const showCity = night > 0 && insideValley(eye.x, eye.z, 8000)
+    if (showCity && Math.abs(time - this.lightCheck) >= 1) {
+      this.lightCheck = time
+      // Network snapshots replace damage records even on quiet nights.
+      const damage = this.j.damage ?? {}
+      const dark = Object.keys(damage)
+        .filter((id) => (id.startsWith('b') || id.startsWith('a')) && damage[id] >= 100)
+        .sort()
+        .join('|')
+      if (!this.lamps || dark !== this.lightDamage) {
+        this.lamps?.dispose(true, false)
+        this.lightDamage = dark
+        this.lamps = nightLights(damage).mesh(this.scene, this.material, 'Arrakeen at night')
+      }
+    }
+    this.lamps?.setEnabled(showCity)
     this.time = time
     this.refresh()
     this.casters.length = this.sounds.length = this.cables.length = this.hulls.length = 0

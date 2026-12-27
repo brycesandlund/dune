@@ -498,7 +498,7 @@ export class Soundscape {
       }
     // Two nearby breaches share the headroom. A distant sign contributes
     // little, so it cannot cut a loud foreground pass in half.
-    const room = 1 - 0.33 * (this.soundtrack?.atStrike ?? 0)
+    const room = 1.54 * (1 - 0.12 * (this.soundtrack?.atStrike ?? 0))
     this.wormMix.gain.setTargetAtTime(room / Math.sqrt(1 + 1.6 * Math.max(0, power - 1)), t, 0.045)
     this.stepBus.gain.setTargetAtTime(steps, t, active ? 0.06 : 0.25)
     this.windBus.gain.setTargetAtTime(wind, t, active ? 0.16 : 0.55)
@@ -611,14 +611,14 @@ export class Soundscape {
       const swell = 1 / (1 + (source.distance / (465 + 4 * view.r)) ** 2)
       const foundation = view.radial ? 0.24 * lift : (0.81 + 2.67 * swell) * (1 - 0.47 * lift)
       thunder.set(
-        foundation * volume * (0.96 + 0.41 * load),
-        0.84 - 0.11 * load + 0.028 * moan,
-        122 + 104 * swell + 24 * pulse,
+        foundation * volume * (1.48 + 0.64 * load),
+        0.71 - 0.16 * load + 0.045 * moan,
+        112 + 83 * swell + 18 * pulse,
         -0.26 * spread,
       )
       shear.set(
         (1.79 + 1.18 * load + (view.radial ? 0 : 2.05 * swell) - 0.68 * lift) * volume * 0.8,
-        (0.96 - 0.22 * load + 0.046 * pulse) * doppler,
+        (0.87 - 0.26 * load + 0.046 * pulse) * doppler,
         226 + treble * (223 * lift + 362 * spread),
         0.27 * spread,
       )
@@ -626,7 +626,7 @@ export class Soundscape {
       wormPresence.gain.setTargetAtTime(presenceDb * 0.82, t, 0.045)
       bellow.frequency.setTargetAtTime(call * doppler, t, 0.03)
       throat.frequency.setTargetAtTime((170 + 140 * crack + 86 * lift + 40 * pulse) * pitch, t, 0.04)
-      callGain.gain.setTargetAtTime(0.61 * voice, t, 0.061)
+      callGain.gain.setTargetAtTime(0.85 * voice, t, 0.061)
       grinding.amp.gain.setTargetAtTime(grind, t, 0.069)
       grinding.filter.frequency.setTargetAtTime((142 + 92 * scrape + 24 * pulse) * doppler, t, 0.093)
       // The same impacts become a much deeper crunch under a moving jaw.

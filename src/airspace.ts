@@ -7,16 +7,18 @@ import type { Structure } from './works/space.ts'
 // column sideways, while slower coherent downdrafts make altitude valuable.
 export function turbulence(seed: number, time: number, p: Direction, preview?: number) {
   const front = stormAt(seed, time, p.z, preview, p.x)
-  const strength = stormExposure(front, p.z, p.x).wind * smooth(clamp((front.height + 60 - p.y) / 160))
+  const { wind, force } = stormExposure(front, p.z, p.x)
+  const strength = wind * smooth(clamp((front.height + 60 - p.y) / 160))
+  const gust = strength * force
   if (strength <= 0) return
   const a = time * 1.13 + p.x * 0.009 + p.z * 0.005 + (seed % 71)
   const b = time * 2.87 - p.x * 0.016 + p.y * 0.01 + (seed % 41)
   return {
     strength,
-    x: strength * (31 * Math.sin(a) + 13 * Math.sin(b)),
-    z: strength * (-19 + 15 * Math.cos(0.81 * a) + 9 * Math.sin(b * 1.73)),
-    y: strength * (-5 + 17 * Math.sin(0.73 * a + 2.1) + 11 * Math.sin(b * 0.76)),
-    roll: strength * (0.43 * Math.sin(2.11 * a) + 0.21 * Math.cos(1.6 * b)),
+    x: gust * (31 * Math.sin(a) + 13 * Math.sin(b)),
+    z: gust * (-19 + 15 * Math.cos(0.81 * a) + 9 * Math.sin(b * 1.73)),
+    y: gust * (-5 + 17 * Math.sin(0.73 * a + 2.1) + 11 * Math.sin(b * 0.76)),
+    roll: gust * (0.43 * Math.sin(2.11 * a) + 0.21 * Math.cos(1.6 * b)),
   }
 }
 

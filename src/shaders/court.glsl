@@ -23,10 +23,10 @@ vec3 campCourt(vec2 p,vec3 original,float span,float shadow){
 vec3 paving(vec3 original,float span,float shadow){
   vec2 p=point.xz-capital.xz;
   if(capital.w>1.5)return campCourt(p,original,span,shadow);
-  if(capital.w<.5 || p.x>559. || p.x< -2750. || abs(p.y)>1116.)return original;
+  if(capital.w<.5 || p.x>559. || p.x< -2750. || abs(p.y)>1047.)return original;
   vec2 lane=abs(p);
   float spill=rockNoise(p*.231,span);
-  float street=1.-smoothstep(5.,11.,max(max(p.x-510.,-p.x-2700.),lane.y-1065.)+13.*spill);
+  float street=1.-smoothstep(5.,11.,max(max(p.x-510.,-p.x-2700.),lane.y-996.)+13.*spill);
   if(street<.002)return original;
   vec2 slabs=p/vec2(2.04,1.13);
   slabs.x+=step(.5,fract(slabs.y*.5))*.5;
@@ -36,7 +36,7 @@ vec3 paving(vec3 original,float span,float shadow){
   vec2 edge=vec2(.5)-abs(fract(slabs)-.5);
   float seam=1.-smoothstep(.0,.021+.63*span,min(edge.x*2.,edge.y));
   float y=lane.y;
-  float crown=1.-smoothstep(12.,14.,y);
+  float crown=1.-smoothstep(12.,14.,min(lane.x,y));
   vec3 slab=mix(vec3(.49,.37,.254),vec3(.675,.52,.338),crown);
   slab*=.93+.17*spill+(shade*.154-.341*seam-.054)*detail+.181*(sand-.5);
   float paint=1.-smoothstep(.0,.087+span,min(abs(y-13.85),abs(y-14.45)));

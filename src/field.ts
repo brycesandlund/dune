@@ -1,3 +1,4 @@
+import { cityGates, insideValley } from './plateau.ts'
 import { groups, enemyPositions } from './campaign/resistance.ts'
 import { trade } from './trade.ts'
 import { merchant, salvagePay } from './market.ts'
@@ -581,7 +582,12 @@ export function field(
             b.name + (j.war?.lost.includes(i) ? '   ·   Fallen' : ''),
             i === 0 ? northGate : under(b, 0, -148),
           )
-      route('Arrakeen', { x: city.x + 520, z: city.z })
+      if (insideValley(p.x, p.z)) route('Arrakeen', city)
+      else
+        route(
+          'Nearest Arrakeen gate',
+          cityGates.reduce((a, b) => (dist(a) <= dist(b) ? a : b)),
+        )
       if (send) route('Arrakeen market', { x: city.x + 338.5, z: city.z + (p.z >= city.z ? 39 : -39) })
       if (mapped(j, burrows[2])) route('Family reserve', reserveGate)
     }
@@ -625,8 +631,8 @@ export function field(
       add(
         out,
         'p',
-        (touch ? 'Tap Sandwalk' : 'Hold X') +
-          ' to break your rhythm. Jumping and shields still draw worms.',
+        (touch ? 'Tap Sandwalk' : 'Press X') +
+          ' to toggle sandwalking on sand. Jumping and shields still draw worms.',
       )
     if (has(j, 'shield'))
       add(
@@ -849,11 +855,8 @@ export function field(
     reserve,
     key: (e: KeyboardEvent) => {
       if (!visible()) return false
-      // Until a journal is found, Tab cycles the visible buttons like the arrows.
-      if (
-        (!pack.hidden || !market.hidden) &&
-        (e.code.startsWith('Arrow') || ((!market.hidden || !has(j, 'notes')) && e.code === 'Tab'))
-      ) {
+      // Keep keyboard navigation local to inventory and trading.
+      if ((!pack.hidden || !market.hidden) && (e.code.startsWith('Arrow') || e.code === 'Tab')) {
         e.preventDefault()
         const panel = pack.hidden ? market : pack
         const choices = Array.from(panel.querySelectorAll<HTMLButtonElement>('button:enabled')).filter(
@@ -879,7 +882,7 @@ export function field(
           return true
         e.preventDefault()
         if (!e.repeat && (e.code === 'Escape' || e.code === 'KeyI')) close()
-        else if (!e.repeat && e.code === 'Tab') notes(readerPosition)
+        else if (!e.repeat && e.code === 'KeyN') notes(readerPosition)
         else if (!e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
           if (e.code === 'KeyQ') nextItem()
           if (e.code === 'KeyG') dropItem()
@@ -908,7 +911,7 @@ export function field(
         }
         return true
       }
-      if (e.code === 'Escape' || e.code === 'Tab') {
+      if (e.code === 'Escape' || e.code === 'KeyN') {
         e.preventDefault()
         close()
       }

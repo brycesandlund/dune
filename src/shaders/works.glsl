@@ -180,7 +180,7 @@ void main(){
   bool cityBlock=rack>3.5;
   float edge=(cityBlock||rack<0.)?(rack>4.5?smoothstep(314.,474.,dist):smoothstep(2500.,3250.,dist)):smoothstep(1310.,1610.,dist);
   if(pulse.y>.5 && rack<4.5)edge=0.;
-  if(edge>randomPixel(gl_FragCoord.xy))discard;
+  if(rack<5.5 && edge>randomPixel(gl_FragCoord.xy))discard;
   float near=1.-smoothstep(804.,937.,length(delta.xz));
   float lit=mix(1.,visibility(point.xz),near)*skyLight.z;
   vec2 occlusion=combinedShade(point);
@@ -255,10 +255,20 @@ void main(){
     float high=smoothstep(3.,64.,rawPos.y);
     col*=mix(.71+.29*high,1.,sat(n.y))*(.89+.11*high);
     haze=1.-exp(-dist*.00067*exp(-.0013*max(0.,point.y)));
-    haze=mix(haze,1.,smoothstep(1890.,3020.,dist));
+    float elevated=skyLight.x*smoothstep(40.,240.,eye.y);
+    haze=mix(haze*(1.-.37*elevated),1.,smoothstep(1890.+710.*elevated,3160.,dist));
   }
   if(cliff||pulse.y>.5)haze=1.-exp(-terrainDepth(dist));
   col=mix(col,aerialLight(rd),haze*(1.-underCover*0.954));
+  if(rack>5.5){
+    float radius=dot(st,st);
+    float altitude=smoothstep(16.,200.,eye.y);
+    float strength=skyLight.x*smoothstep(520.,1450.,dist)*(1.-smoothstep(4900.,7900.,dist));
+    strength*=mix(1.-smoothstep(2350.,3450.,dist),1.,altitude);
+    if(radius>1. || strength<.005 || (scorch.z>0. && length(point.xz-scorch.xy)<scorch.z*min(1.,pulse.x)))discard;
+    vec3 lamps=paint.rgb*strength*exp(-radius*3.1)*exp(-dist*.00019);
+    col=aerialLight(rd)+lamps;
+  }
   vec3 finalCol=finish(sandFlow(col*occlusion.y,rd,dist));
   if(paint.a>7.5&&paint.a<9.5)finalCol=mix(finalCol,col,(1.-smoothstep(1.,18.,dist))*.8);
   float opacity=1.;

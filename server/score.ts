@@ -25,8 +25,18 @@ export class PartyScore {
   private serial = 0
   private rest = 0
   private listener?: Traveller
+  private heldAt?: number
+  private pausedSeconds = 0
   sample(room: Room, now: number, library: ReadonlyMap<number, string>): SharedScore | undefined {
     if (!library.size) return
+    // Shared music follows real time through accelerated travel, but
+    // holds the current cue and any pending transitions during a world pause.
+    if (room.paused) this.heldAt ??= now
+    else if (this.heldAt !== undefined) {
+      this.pausedSeconds += Math.max(0, now - this.heldAt)
+      this.heldAt = undefined
+    }
+    now = (this.heldAt ?? now) - this.pausedSeconds
     const { time, seed, war } = room
     const ignition = room.history.releasedAt
     if (ignition !== undefined && time - ignition < 16)

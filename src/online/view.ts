@@ -28,6 +28,9 @@ export function presence(
     status = el('saveAlert'),
     paused = el('paused'),
     enter = el('enter') as HTMLButtonElement
+  const worldPause = el('worldPause')
+  worldPause.onclick = () => channel.setPaused(!channel.latest.paused)
+  let frozen = false
   const label = el('identity')
   label.textContent = channel.practice || channel.visit ? 'Campaign visit   ·   Unsaved' : identity.name
   label.hidden = false
@@ -83,7 +86,7 @@ export function presence(
   }
   const typing = () => !chat.hidden
   function open() {
-    if (!channel.online) return
+    if (!channel.online || channel.latest.paused) return
     chat.hidden = false
     quiet()
     words.focus()
@@ -112,6 +115,7 @@ export function presence(
       return true
     }
     if (
+      channel.latest.paused ||
       !available ||
       event.repeat ||
       event.metaKey ||
@@ -148,17 +152,25 @@ export function presence(
   let timer = ''
   function update(playing: boolean, pause: () => void, cinematic = false) {
     const current = channel.latest.self.down
-    if (playing && (!channel.online || (current && !cinematic))) {
+    const stopped = !!channel.latest.paused
+    worldPause.hidden =
+      !channel.online || !channel.latest.canPause || !!channel.practice || !!channel.visit
+    if (playing && (stopped || !channel.online || (current && !cinematic))) {
       pause()
       paused.hidden = true
     }
     const destination = channel.online || channel.ended ? channel.nextSeed : undefined
     if (
+      stopped !== frozen ||
       channel.ended !== ended ||
       channel.online !== online ||
       !!current !== down ||
       nextSeed !== destination
     ) {
+      frozen = stopped
+      worldPause.textContent = frozen ? 'Resume world' : 'Pause world'
+      worldPause.setAttribute('aria-pressed', String(frozen))
+      el('worldFrozen').hidden = !channel.online || !frozen || !worldPause.hidden
       const wasDown = down
       down = !!current
       ended = channel.ended
@@ -182,20 +194,20 @@ export function presence(
             ? 'Party down'
             : 'Awaiting revival'
       share.textContent = shareLabel()
-      if (down || !online) {
+      if (down || !online || frozen) {
         close(false)
       }
       status.hidden = online
       status.textContent = ended || 'Connection interrupted. Rejoining…'
       panel.hidden = !regroup && (!down || !!ended)
-      enter.hidden = down || !!ended
-      enter.disabled = !online
+      enter.hidden = frozen || down || !!ended
+      enter.disabled = !online || frozen
       document.body.classList.toggle('ended', down || !!ended)
       if (current) el('downCause').textContent = causes[current.cause]
       if (wasDown && !down) enter.querySelector('span')!.textContent = 'Resume'
-      el('speakMenu').hidden = !online
+      el('speakMenu').hidden = !online || frozen
       el('diagnostics').hidden = !canTest || down || !online
-      paused.hidden = !!current || !online
+      paused.hidden = !!current || !online || frozen
       paused.textContent =
         wasDown && !down ? 'Revived  ·  World live' : 'World live  ·  You remain vulnerable'
       el('coordinates').hidden = false
@@ -204,7 +216,8 @@ export function presence(
         el('share').hidden = true
       }
     }
-    restart.hidden = !current || !channel.online || !!ended || !!channel.visit || !!channel.practice
+    restart.hidden =
+      frozen || !current || !channel.online || !!ended || !!channel.visit || !!channel.practice
     if (restart.hidden && !confirm.hidden) choose(false)
     if (lastLife !== channel.identity.id) {
       lastLife = channel.identity.id

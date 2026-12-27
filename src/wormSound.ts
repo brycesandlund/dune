@@ -58,6 +58,10 @@ function boom(phase: number) {
   )
 }
 
+function heaveSlow(t: number) {
+  return Math.sin(t * 1.27 + 0.48 * Math.sin(t * 0.53))
+}
+
 export function wormSound(
   view: WormView | undefined,
   warning: number,
@@ -74,7 +78,7 @@ export function wormSound(
   // pressure audible between pulses, then bring the cracking bed forward.
   const approach = 1 / (1 + (gap / (390 + 560 * mass)) ** 1.6)
   const close = smooth(clamp(1 - gap / 125))
-  const t = age * (1 - 0.32 * mass)
+  const t = age * (0.9 - 0.36 * mass)
   const beat = 0.245 * t + 0.077 * Math.sin(t * 1.29) + 0.121 * Math.sin(0.36 * t)
   const surge = boom(beat)
   // A much slower, falling resonance after the shock. Vary the descent
@@ -84,7 +88,7 @@ export function wormSound(
     (1 - Math.exp(-33 * cycle)) *
     Math.exp(-3.65 * cycle) *
     (0.94 + 0.22 * Math.sin(1.81 * t) + 0.14 * Math.sin(4.3 * t))
-  const undertone = (43 - 14 * mass) * (1 + 1.12 * Math.exp(-6 * cycle) + 0.027 * Math.cos(11.3 * t))
+  const undertone = (38 - 11 * mass) * (1 + 1.12 * Math.exp(-6 * cycle) + 0.027 * Math.cos(11.3 * t))
   const fractures = boom(0.82 * t + 0.085 * Math.cos(t * 2.3))
   const pulse = 0.5 + 0.5 * Math.sin(3.4 * t + 0.87 * Math.sin(t * 1.6))
   const crush = Math.exp(-engulfed * 3.3) * Number(engulfed > 0)
@@ -135,9 +139,13 @@ export function wormSound(
   // Detuned fundamentals, then octave and third harmonic for speakers
   // that cannot reproduce the deepest note. Let bass outlast the hiss.
   const pitch =
-    (1 - 0.23 * mass) * (0.96 + 0.09 * pulse + 0.21 * crack + 0.12 * surge - 0.08 * lift - 0.16 * seal)
+    (0.87 - 0.24 * mass) *
+    (0.96 + 0.09 * pulse + 0.21 * crack + 0.12 * surge - 0.08 * lift - 0.16 * seal)
   const sub =
-    (34 - 11 * mass) * (1 + 0.19 * surge + 0.34 * crack + 0.62 * crush + 0.026 * Math.sin(age * 3.3))
+    (31 - 8 * mass) * (1 + 0.19 * surge + 0.34 * crack + 0.62 * crush + 0.026 * Math.sin(age * 3.3))
+  // The plates drag in overlapping waves over several seconds. Carry
+  // the low resonances through the pauses between individual impacts.
+  const drag = volume * (0.66 + 0.34 * mass) * (0.84 + 0.26 * moan + 0.29 * heaveSlow(t))
   const pressure = volume * (0.68 + 0.38 * mass + 0.32 * pulse) + 0.74 * crack + 0.66 * crush
   const air = treble * (0.12 * volume + 0.52 * roar + 0.42 * under)
   // The two shoulders shed material at different times. Bring them
@@ -165,15 +173,15 @@ export function wormSound(
   const gravel = run * (0.46 + 0.16 * Math.cos(1.43 * wave) + 0.23 * scrape + 0.36 * heave)
   const grainRate = burrow ? 0.73 + 0.52 * rattle : 0.22 + (view?.speed ?? 0) * 0.003
   const noise = [
-    rock * 2.54 + 2.9 * volume * roll + crush * 2.65 + 1.36 * crack,
+    drag * 2.8 + rock * 2.54 + 2.9 * volume * roll + crush * 2.65 + 1.36 * crack,
     volume * 1.16 + rock * 1.15 + roar * 0.82 + 1.25 * crack,
     grit * (air + 0.95 * crack + rock * 0.48 * treble),
     grit * (0.22 * air + 0.19 * crack + 0.14 * roar * close * treble),
-    3.03 * pressure + rock * 0.96 + bed * 4,
+    2.3 * drag + 3.03 * pressure + rock * 0.96 + bed * 4,
     treble * (1.44 * rock + 1.62 * fractures * approach * volume + 0.52 * crack),
     treble *
       (0.078 * roar + 0.053 * under + 0.14 * volume * close * fractures + 0.062 * roar * close * grit),
-    swell * 3.68 + under * 0.61 * surge + 1.36 * pressure + bed * 1.6,
+    drag * 1.96 + swell * 3.68 + under * 0.61 * surge + 1.36 * pressure + bed * 1.6,
     volume * 3.1 * boom(beat - 0.12),
     flanks * (0.84 + 0.42 * Math.sin(2.17 * t + 0.96 * Math.sin(t * 2.6))),
     flanks * (0.84 + 0.42 * Math.cos(2.41 * t + 0.89 * Math.sin(t * 1.4))),
@@ -183,11 +191,11 @@ export function wormSound(
   const strike = volume * (surge + 0.56 * fractures) + 0.76 * crack + crush
   const thump = sub * (1 + 0.46 * surge + 0.21 * fractures)
   const bass = [
-    0.185 * pressure,
+    0.235 * pressure,
     0.08 * rock,
-    0.224 * pressure + 0.24 * strike,
-    0.123 * pressure + 0.21 * strike,
-    0.074 * pressure + 0.17 * strike,
+    0.12 * drag + 0.245 * pressure + 0.24 * strike,
+    0.11 * drag + 0.123 * pressure + 0.21 * strike,
+    0.077 * drag + 0.074 * pressure + 0.17 * strike,
     treble * (0.056 * rock + 0.12 * strike),
     0.54 * volume * roll,
     0.28 * volume * roll,

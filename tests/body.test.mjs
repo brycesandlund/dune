@@ -280,3 +280,35 @@ test('trained sprint preserves the irregular gait and nearly full running pace',
     assert.ok(p.shuffle > 0.99 && p.phase < 50)
   }
 })
+
+test('a latched sandwalk automatically leaves hard ground and resumes on sand', () => {
+  const p = new Player({ ...flat, conditions: (x) => ({ rock: x > 0 }) })
+  const keys = new Set(['KeyX', 'KeyW', 'ShiftLeft'])
+  p.x = -1
+  assert.equal(p.canSandwalk(keys), true)
+  p.x = 1
+  assert.equal(p.canSandwalk(keys), false)
+  p.x = -1
+  p.y = 3
+  assert.equal(p.canSandwalk(keys), false)
+  p.y = 0
+  keys.add('KeyC')
+  assert.equal(p.canSandwalk(keys), false)
+  keys.delete('KeyC')
+  assert.equal(p.canSandwalk(keys), true)
+  keys.delete('KeyX')
+  assert.equal(p.canSandwalk(keys), false)
+})
+
+test('suspensor thrust favours vertical lift at both speeds', () => {
+  for (const boost of [false, true]) {
+    const p = new Player(flat)
+    p.floating = true
+    const keys = new Set(['KeyW', 'Space'])
+    if (boost) keys.add('ShiftLeft')
+    for (let i = 0; i < 100; i++) p.move(0.04, keys, () => {}, 0)
+    const speed = Math.hypot(p.vx, p.vz)
+    assert.ok(speed > 4.9 && speed <= 10)
+    assert.ok(p.vy > speed * 1.5)
+  }
+})
