@@ -13,6 +13,7 @@ import {
   GRACE_MS,
   REVIVE_MS,
   type Pose,
+  type BeaconSignal,
   type Input,
   type Identity,
   type Down,
@@ -60,6 +61,7 @@ export interface SavedCharacter {
   spice?: SpiceMemory
   trial?: Trial
   threads?: Partial<Record<Speaker | 'memory', Thread>>
+  linkReady?: number
   provokedUntil?: number
   pose: Pose
   vy: number
@@ -127,6 +129,10 @@ export class Traveller {
   visibility = 1
   nextLight = 0
   sight?: Self['sight']
+  seeker?: import('../src/seeker.ts').Seeker
+  linkReady = 0
+  beacon?: BeaconSignal
+  lastBeacon = -Infinity
   lastSay = -Infinity
   lastPlant = -Infinity
   drink?: number
@@ -144,7 +150,11 @@ export class Traveller {
     this.identity = identity
     this.origin = saved?.origin
     this.spice = new Spice(saved?.spice)
-    const p = (this.p = new Player(field.ground, (q) => field.collide(q)))
+    const p = (this.p = new Player(
+      field.ground,
+      (q) => field.collide(q),
+      (p, v, d) => field.trace(p, v, d),
+    ))
     this.j = saved?.inventory ?? newJourney()
     this.j.solari ??= purse
     this.salvaged = new Set(saved?.salvaged)
@@ -156,6 +166,7 @@ export class Traveller {
       Object.assign(p.footing, saved.footing)
       this.trial = saved.trial
       this.threads = saved.threads ?? {}
+      this.linkReady = saved.linkReady ?? 0
       this.provokedUntil = saved.provokedUntil ?? 0
       this.life.water = saved.water
       this.pressure = saved.pressure
@@ -209,6 +220,7 @@ export class Traveller {
     this.count(now)
     this.engulf = undefined
     this.silence()
+    if (!connected) this.beacon = undefined
     this.online = connected
     this.grace = connected ? 0 : now + GRACE_MS
     this.stop()
@@ -217,6 +229,8 @@ export class Traveller {
   incapacitate(cause: Cause, now: number) {
     if (this.down) return
     this.silence()
+    this.seeker = undefined
+    this.beacon = undefined
     this.down = { cause, left: REVIVE_MS }
     this.countedAt = now
     this.keys.clear()
@@ -268,6 +282,7 @@ export class Traveller {
       down: !!this.down,
       slip: !this.down && (f.down || f.height || f.dx || f.dz) ? { ...f } : undefined,
       firing: this.battle.cooldown,
+      punching: this.battle.punching,
     }
   }
   self(riding?: number): Self {
@@ -279,6 +294,8 @@ export class Traveller {
       ...pose(this.p),
       vy: this.p.vy,
       ack: this.ack,
+      seeker: this.seeker ? { ...this.seeker } : undefined,
+      linkReady: this.linkReady > this.life.time ? this.linkReady : undefined,
       meal: this.spice.offer,
       trial: this.trial,
       water,
@@ -288,6 +305,7 @@ export class Traveller {
       cooldown,
       attack,
       stab,
+      punching: this.battle.punching || undefined,
       hit: hitMarker,
       shield,
       equipped,
@@ -312,6 +330,7 @@ export class Traveller {
       spice: this.spice.memory,
       trial: this.trial,
       threads: this.threads,
+      linkReady: this.linkReady,
       provokedUntil: this.provokedUntil,
       pose: pose(this.p),
       vy: this.p.vy,

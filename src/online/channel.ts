@@ -8,6 +8,7 @@ import {
   type WireFrame,
   STEP_SECONDS,
   type Action,
+  type Appearance,
   type Frame,
   type Identity,
   type Input,
@@ -20,6 +21,14 @@ import {
   type Sex,
   type Welcome,
 } from './protocol.ts'
+
+type Lobby = {
+  look(): { sex: Sex; appearance: Appearance }
+  waiting(packet: Gathering, start: () => void, leave: () => void): void
+  finish(): Promise<void>
+}
+
+export class WorldChanged extends Error {}
 
 // The transport consumes reliable deltas immediately, even when assets
 // are loading or rendering has been suspended in a background tab.
@@ -40,7 +49,8 @@ export class Channel {
   online = false
   received = 0
   seq = 0
-  private appearance?: Join['appearance']
+  private lobby?: Lobby
+  moved = false
   private sex: Sex
   private ws?: WebSocket
   // An automatic retry must never replace a newer tab or start a new life.
@@ -112,16 +122,9 @@ export class Channel {
       this.close()
     }
   }
-  private waiting?: (packet: Gathering, start: () => void, leave: () => void) => void
-  static async open(
-    seed: number,
-    sex: Sex,
-    waiting?: Channel['waiting'],
-    appearance?: Join['appearance'],
-  ) {
-    const c = new Channel(seed, sex)
-    c.waiting = waiting
-    c.appearance = appearance
+  static async open(seed: number, lobby: Lobby) {
+    const c = new Channel(seed, lobby.look().sex)
+    c.lobby = lobby
     await new Promise<void>((resolve, reject) => c.connect(resolve, reject))
     window.addEventListener('pagehide', () => c.close(), { once: true })
     window.addEventListener('pageshow', (e) => {
@@ -166,7 +169,11 @@ export class Channel {
   }
   private receive(raw: WireFrame) {
     const frame = decodeFrame(raw, this.frames.at(-1))
-    if (!!this.latest?.self.trial !== !!frame.self.trial) this.pending.length = 0
+    if (
+      !!this.latest?.self.trial !== !!frame.self.trial ||
+      !!this.latest?.self.seeker !== !!frame.self.seeker
+    )
+      this.pending.length = 0
     this.received = performance.now()
     this.nextSeed = frame.nextSeed
     this.latest = frame
@@ -182,6 +189,7 @@ export class Channel {
     this.epoch++
     this.online = true
     this.identity = packet.identity
+    this.sex = packet.identity.sex
     this.calendar = packet.calendar
     this.dialogue = !!packet.dialogue
     this.provider = packet.provider
@@ -215,7 +223,8 @@ export class Channel {
         visit: this.visit,
         seed: this.seed,
         sex: this.sex,
-        appearance: this.identity ? undefined : this.appearance,
+        appearance: this.lobby?.look().appearance,
+        confirmLook: this.lobby ? true : undefined,
         session: this.session,
         resume: this.identity?.id,
       }
@@ -227,21 +236,34 @@ export class Channel {
       if (packet.type === 'gathering') {
         if (starting) return
         clearTimeout(timeout)
-        this.waiting?.(
+        this.lobby?.waiting(
           packet,
           () => {
-            if (starting || !packet.host) return
+            if (starting || !packet.host || !this.lobby) return
             starting = true
             timeout = window.setTimeout(expire, 10500)
-            if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'start' }))
+            if (ws.readyState === WebSocket.OPEN)
+              ws.send(JSON.stringify({ type: 'start', ...this.lobby.look() }))
           },
           () => {
             this.close()
             failed?.(new Error(''))
           },
         )
+      } else if (packet.type === 'launch') {
+        if (starting || !this.lobby) return
+        starting = true
+        clearTimeout(timeout)
+        // An open wardrobe owns its draft until Done or Cancel. Let the
+        // player decide while the rest of the group enters the world.
+        const lobby = this.lobby
+        void lobby.finish().then(() => {
+          if (this.closed || ws.readyState !== WebSocket.OPEN) return
+          timeout = window.setTimeout(expire, 10500)
+          ws.send(JSON.stringify({ type: 'ready', ...lobby.look() }))
+        })
       } else if (packet.type === 'joined') {
-        this.waiting = undefined
+        this.lobby = undefined
         clearTimeout(timeout)
         if (this.identity && this.identity.id !== packet.identity.id) {
           this.ended = 'Your traveller changed. Return to the world list.'
@@ -259,6 +281,11 @@ export class Channel {
         }
       } else if (packet.type === 'frame') this.receive(packet)
       else if (packet.type === 'regroup') {
+        if (!this.identity) {
+          this.close()
+          return failed?.(new WorldChanged('Your party moved to a new world.'))
+        }
+        this.moved = !!packet.fresh
         this.ended ||= 'Your party is gathering in the new world.'
         this.nextSeed = packet.nextSeed
         this.close()
@@ -318,6 +345,7 @@ export class Channel {
     const delay = now - this.sent
     if (delay < STEP_SECONDS * 1000 - 1 && !this.pending.length) return
     const packet: Input = { type: 'input', seq: ++this.seq, mask, yaw, pitch }
+    if (this.latest.self.seeker) packet.remote = true
     if (arena) packet.arena = true
     if (aboard) packet.aboard = true
     if (this.pending.length) packet.actions = this.pending.splice(0, 4)

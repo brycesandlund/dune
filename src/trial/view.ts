@@ -6,7 +6,7 @@ import { Vector2, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { clamp, smooth, mix } from '../geography.ts'
 import { yawDelta } from '../people/patrol.ts'
 import type { Action } from '../online/protocol.ts'
-import { interlude, pit, type Trial } from './duel.ts'
+import { interlude, pit, pitRadius, type Trial } from './duel.ts'
 import { blackSun, highGallery, terraces } from './terraces.ts'
 import { fighter, arms } from './fighters.ts'
 import vertexSource from './pit.vert.glsl?raw'
@@ -282,7 +282,7 @@ export function arena(engine: AbstractEngine, send: (a: Action) => void) {
   shader.setVector2('pitSize', new Vector2(pit.x, pit.z))
   const refreshAudience = terraces(scene, shader)
   const players = [0, 1, 2].map((i) => fighter(scene, shader, i))
-  // The last shadow slot is the on-screen challenger during the briefing.
+  // The fourth slot is the local fighter, visible in the opening and defeat shots.
   players.push(fighter(scene, shader, 0, true))
   const casts = new Array<number>(32 * players.length).fill(0)
   const anchors = new Array<number>(4 * players.length).fill(0)
@@ -354,11 +354,27 @@ export function arena(engine: AbstractEngine, send: (a: Action) => void) {
         0,
       )
       camera.fov = 2 * Math.atan(Math.tan(0.6) / zoom)
+    } else if (dead) {
+      // Pull back across the sand to include both fighters. At the wall,
+      // keep the camera on the arena side of the fallen player.
+      const t = bob > 0 ? 1 - (1 - clamp((time - m.since) / 1.45)) ** 3 : 1
+      const edge = pitRadius(m, 8) > 1
+      const axis = edge ? Math.atan2(m.x, m.z) : Math.atan2(m.foe.x - m.x, m.foe.z - m.z) + 0.82
+      const bearing = m.yaw + yawDelta(axis, m.yaw) * t
+      const retreat = edge ? axis : bearing
+      camera.minZ = 0.095
+      camera.position.set(
+        m.x - 6.2 * t * Math.sin(retreat),
+        mix(1.63, 6.9, t),
+        m.z - 6.2 * t * Math.cos(retreat),
+      )
+      camera.rotation.set(mix(m.pitch, 0.78, t), bearing, 0)
+      camera.fov = 1.156
     } else {
       camera.minZ = 0.095
       const speed = clamp(Math.hypot(m.vx, m.vz) * 0.21)
       const heave = (speed * 0.024 * Math.cos(2 * m.phase) + 0.006 * Math.sin(2.7 * time)) * bob
-      camera.position.set(m.x, 1.631 + heave - (dead ? 1.397 * end : 0), m.z)
+      camera.position.set(m.x, 1.631 + heave, m.z)
       const recoil = bob * (m.hurt * 0.16 + m.flash * 0.17)
       const look = won ? yaw + yawDelta(0.136, yaw) * end : yaw
       // Glance up at the tiers on arrival. Raising the glasses during
@@ -373,7 +389,7 @@ export function arena(engine: AbstractEngine, send: (a: Action) => void) {
       camera.rotation.set(
         won ? mix(pitch, -0.582, end) : pitch - recoil - openingTilt,
         look,
-        dead ? 1.25 * end : heave * 0.3 - recoil * 0.45,
+        heave * 0.3 - recoil * 0.45,
       )
       camera.fov = 2 * Math.atan(Math.tan(0.578) / zoom)
     }
@@ -381,7 +397,7 @@ export function arena(engine: AbstractEngine, send: (a: Action) => void) {
     shader.setFloat('seconds', time)
     shader.setFloat('cheer', excitement)
     shader.setFloat('flare', won ? win : cheer < 7 ? cheer : -1)
-    shader.setVector2('entrant', feet.set(entry ? -5000 : m.x, m.z))
+    shader.setVector2('entrant', feet.set(entry || dead ? -5000 : m.x, m.z))
     // Grey light catching the personal field during a blocked cut. The
     // direction stays in the world when the fighter turns their head.
     shader.setVector3(
@@ -395,12 +411,12 @@ export function arena(engine: AbstractEngine, send: (a: Action) => void) {
       const at = i === 3 ? m : (fallen ?? m.foe)
       anchors[4 * i] = points ? at.x : -5000
       anchors[4 * i + 1] = at.z
-      anchors[4 * i + 2] = fallen ? time - fallen.at : -1
+      anchors[4 * i + 2] = i === 3 && dead ? time - m.since : fallen ? time - fallen.at : -1
       anchors[4 * i + 3] = at.yaw
     }
     shader.setArray4('fighters', anchors)
     shader.setArray4('limbSpans', casts)
-    hands(m, entry || zoom > 1.17)
+    hands(m, entry || dead || zoom > 1.17)
     info.render(
       state,
       yaw,

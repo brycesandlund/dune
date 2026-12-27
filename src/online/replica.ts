@@ -1,3 +1,4 @@
+import { turbulence } from '../airspace.ts'
 import { Playback, Timeline, approach, aircraft, peer } from './motion.ts'
 import {
   buttons,
@@ -47,7 +48,7 @@ export function replica(
   const timeline = new Timeline()
   const charges = new Map<number, Approach>()
   const flashes = new Playback()
-  const predicted = new Player(terrain, collide)
+  const predicted = new Player(terrain, collide, (p, v, d) => works.trace(p, v, d))
   const pending: Input[] = []
   let lifeId = channel.identity.id
   let revision = -1,
@@ -57,6 +58,7 @@ export function replica(
     errorZ = 0
   let sentYaw = 0,
     sentPitch = 0
+  let remote = false
   let correction = 0,
     confirmed = 0
   const silent = () => {}
@@ -65,6 +67,7 @@ export function replica(
       revision = channel.revision
       const { inventory, ledger } = channel
       j.war = ledger.war
+      j.sights = inventory.sights
       j.hookPair = inventory.hookPair
       j.ammo = inventory.ammo
       j.alarms = inventory.alarms
@@ -107,6 +110,7 @@ export function replica(
     battle.cooldown = s.cooldown
     battle.attack = s.attack
     battle.stab = s.stab
+    battle.punching = !!s.punching
     battle.hitMarker = s.hit
   }
   function canShuffle(x: number, z: number, keys: Set<string>) {
@@ -125,10 +129,11 @@ export function replica(
     const { x, y, z, yaw, pitch, phase, vx, vy, vz, airborne, stance, mounted } = s
     p.floating = predicted.floating = !!s.floating
     Object.assign(predicted, { x, y, z, yaw, pitch, phase, vx, vy, vz, airborne, stance, mounted })
-    if (!mounted && !s.down && !snap) {
+    if (!mounted && !s.down && !snap && !s.seeker) {
       // Stop extrapolating if only the return path is still working.
       const lead = Math.max(0, Math.round(6 * (1 - Math.max(0, silence - 180) / HOLD_MS)))
       for (const packet of pending.slice(Math.max(0, pending.length - lead))) {
+        if (packet.remote) continue
         const keys = unpack(packet.mask)
         predicted.yaw = packet.yaw
         if (packet.actions?.some((a) => a.kind === 'jump')) predicted.jump()
@@ -151,7 +156,7 @@ export function replica(
     errorX = predicted.x - p.x
     errorZ = predicted.z - p.z
     const jump = Math.hypot(errorX, errorZ)
-    if (snap || s.down || jump > 1.45) {
+    if (snap || s.down || s.seeker || remote || jump > 1.45) {
       p.x = predicted.x
       p.z = predicted.z
       p.y = predicted.y
@@ -162,11 +167,12 @@ export function replica(
       p.vy = predicted.vy
       p.bob = p.roll = p.sprint = 0
       errorX = errorZ = 0
-      if (snap || jump > 300) {
+      if (snap || jump > 300 || remote !== !!s.seeker) {
         p.yaw = yaw
         p.pitch = pitch
       }
     }
+    remote = !!s.seeker
     p.mounted = mounted
     if (mounted) {
       // Replay only the unacknowledged look deltas over the server's
@@ -270,6 +276,7 @@ export function replica(
         z: state.z,
         yaw: state.yaw,
         piloted: live.piloted,
+        tank: live.tank,
       })
       for (const prop of ['above', 'bank', 'blades', 'climb', 'power', 'pitch', 'threat'] as const)
         craft[prop] = state[prop]
@@ -278,7 +285,9 @@ export function replica(
     }
     flight.patrol(life.time, 0, p, battle, false)
     const pressed = active && channel.online && !s.down ? keys : idle
-    if (p.mounted) {
+    if (s.seeker) {
+      p.arrowLook(dt, pressed, zoom)
+    } else if (p.mounted) {
       p.arrowLook(dt, pressed, zoom)
       const at = a.self.mounted && b.self.mounted ? a.self : s
       const next = b.self.mounted ? b.self : s
@@ -302,7 +311,16 @@ export function replica(
         const elapsed = dt * (latest.travelRate ?? 1)
         const steps = Math.ceil(elapsed / (2 * STEP_SECONDS))
         for (let i = 0; i < steps; i++)
-          p.move(elapsed / steps, pressed, step, motion, life.pace, zoom, canShuffle(p.x, p.z, pressed))
+          p.move(
+            elapsed / steps,
+            pressed,
+            step,
+            motion,
+            life.pace,
+            zoom,
+            canShuffle(p.x, p.z, pressed),
+            p.floating ? turbulence(terrain.seed, life.time, p) : undefined,
+          )
       } else p.arrowLook(dt, pressed, zoom)
     }
     const sent = channel.input(

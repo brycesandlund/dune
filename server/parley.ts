@@ -29,6 +29,12 @@ const subjects: Record<Speaker, Grant[]> = {
   elder: ['oath'],
   prefect: ['trial'],
 }
+const lessons: Partial<Record<Grant, RegExp>> = {
+  step: /sand.?walk|walk|worm|quiet|silent|cross|foot|step|rhythm|sneak|vibrat|nois/i,
+  ride: /worm|mount|ride|riding|hook|maker|saddle/i,
+  blade: /blade|sword|fight|combat|knife|melee|duel|fenc|sparring/i,
+  voice: /voice|listen|command|compel|gesserit|water of life|control|obey|persuade|tone|pitch/i,
+}
 export type Thread = { turns: [string, string][]; memory: string; offer?: Grant }
 export type Prompt = Pick<Thread, 'turns' | 'memory'> & {
   first: string
@@ -75,9 +81,14 @@ function request(
       '',
     )
     .trim()
+  // A specific request can go directly to a practical lesson. For the
+  // more consequential pledges keep a conversation before any grant.
+  const direct =
+    /\b(teach|learn|show|train|practice|help me|can (?:you|i)|how (?:can|do|should) i)\b/i.test(line)
   for (const k of ready) {
     if (thread.offer !== k) choices.push('offer_' + k)
-    else if (substance) choices.push('give_' + k)
+    if (substance && (thread.offer === k || (direct && lessons[k]?.test(line))))
+      choices.push('give_' + k)
   }
   if (role === 'prefect' && !enlisted(t.j)) choices.push('hostile')
   const situation = [

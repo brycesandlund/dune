@@ -73,12 +73,45 @@ test('the muzzle respects hard cover, terrain and weapon range before registerin
   assert.equal(guard.fall, 1)
   assert.equal(traceShot(map, o, d, 100).person, undefined)
 })
-test('a guard issues a warning, fires at a stationary intruder, and loses sight behind cover', () => {
+test('a fist connects once at arm’s length, even with blade training, and cannot hit through cover', () => {
+  const { j, p, map, guard, battle, run } = scene()
+  j.marks.push('blade')
+  guard.z = 1.05
+  battle.punch(p)
+  run(10)
+  assert.equal(guard.hp, 1)
+  battle.punch(p)
+  run(6)
+  assert.ok(guard.hp > 0.9 && guard.hp < 0.95)
+  const after = guard.hp
+  run(17)
+  assert.equal(guard.hp, after)
+  assert.equal(battle.punching, false)
+  guard.z = 2.2
+  battle.punch(p)
+  run(32)
+  assert.equal(guard.hp, after)
+  guard.z = 1.05
+  map.trace = () => 0.25
+  battle.punch(p)
+  run(32)
+  assert.equal(guard.hp, after)
+  map.trace = (_o, _d, r) => r
+  battle.punch(p)
+  run(6)
+  battle.cancelAttack()
+  run(26)
+  assert.equal(guard.hp, after)
+  p.mounted = true
+  battle.punch(p)
+  assert.equal(battle.punching, false)
+})
+
+test('a guard fires on sight, then loses the intruder behind cover', () => {
   const { j, battle, listener, map, run, guard } = scene()
-  run(90, true)
+  run(1, true)
   assert.equal(listener[0], 'order')
-  assert.equal(battle.injury, 0)
-  run(180, true)
+  assert.ok(listener.includes('lasgun'))
   assert.ok(battle.injury > 0)
   const injury = battle.injury
   map.trace = () => 0.5

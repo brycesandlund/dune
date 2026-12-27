@@ -57,8 +57,11 @@ export function trial(trained = false) {
     soundAt: -1,
   }
 }
+export function pitRadius(a: { x: number; z: number }, margin: number) {
+  return ((a.x / (pit.x - margin)) ** 4 + (a.z / (pit.z - margin)) ** 4) ** 0.25
+}
 function boundary(a: { x: number; z: number }, margin = 0.85) {
-  const r = ((a.x / (pit.x - margin)) ** 4 + (a.z / (pit.z - margin)) ** 4) ** 0.25
+  const r = pitRadius(a, margin)
   if (r > 1) {
     a.x /= r
     a.z /= r

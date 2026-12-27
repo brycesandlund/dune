@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { Room } from '../server/room.ts'
 import { Snapshot } from '../server/snapshot.ts'
 import { act, validInput } from '../server/commands.ts'
+import { rememberSight, waypoint } from '../src/visionMap.ts'
 import { Spice, disturbance, glimpses } from '../src/spice.ts'
 import { STEP_SECONDS } from '../src/online/protocol.ts'
 import { stormSpeed, frontAt } from '../src/storm.ts'
@@ -117,13 +118,54 @@ test('the same roaming storm gives a vision only to the traveller standing on sp
     ['storm'],
   )
   assert.deepEqual(sightings(b), [])
+  const pin = new Snapshot().frame(r, a).inventory.sights[0]
+  assert.equal(pin.scene, sightings(a)[0].scene)
+  assert.equal(new Snapshot().frame(r, b).inventory.sights, undefined)
   const back = new Room(r.seed, structuredClone(r.save()))
   const q = back.join('a', 'woman', 3500, structuredClone(a.save()))
   assert.deepEqual(q.spice.memory.seen, [sightings(a)[0].scene])
+  assert.deepEqual(q.j.sights, [pin])
   ticks(back, 50)
   assert.equal(sightings(q).length, 0)
 })
 
+test('a vision routes through an intact entrance, then points to the source on the local map', () => {
+  const { r, a } = players()
+  const goal = rememberSight(a.j, 'pool', burrows[0], r.field.ground, [0])
+  assert.ok(goal.hall > 0 && !burrows[goal.hall].vault)
+  const hall = burrows[goal.hall]
+  const gate = waypoint(goal, { x: 40, z: 0 })
+  assert.equal(gate.z, under(hall, 0, -148).z)
+  const inside = waypoint(goal, under(hall, 0, 0))
+  assert.equal(inside.z, under(hall, 0, 27).z)
+  const sand = rememberSight(a.j, 'jaws', p, r.field.ground)
+  assert.ok(r.field.ground.conditions(sand.x, sand.z).wormTerritory)
+  rememberSight(a.j, 'jaws', { x: p.x + 200, z: p.z }, r.field.ground)
+  assert.equal(a.j.sights.length, 2)
+})
+test('travellers can re-pin a remembered scene without inventing a location or sharing private discoveries', () => {
+  const { r, a, b } = players()
+  const point = rememberSight(a.j, 'palace', a.p, r.field.ground)
+  const second = rememberSight(a.j, 'night', a.p, r.field.ground)
+  const packet = {
+    type: 'input',
+    seq: 1,
+    mask: 0,
+    yaw: 0,
+    pitch: 0,
+    actions: [{ kind: 'pin', scene: 'palace' }],
+  }
+  assert.ok(validInput(packet))
+  assert.ok(!validInput({ ...packet, actions: [{ kind: 'pin', scene: 'forged' }] }))
+  act(r, b, packet.actions[0])
+  assert.equal(b.j.sights, undefined)
+  act(r, a, { kind: 'pin', scene: 'pool' })
+  assert.equal(a.j.sights.at(-1).scene, 'night')
+  act(r, a, { ...packet.actions[0], x: 9999 })
+  assert.deepEqual(new Snapshot().frame(r, a).inventory.sights, [second, point])
+  assert.equal(a.save().inventory.sights.at(-1).scene, 'palace')
+  assert.equal(new Snapshot().frame(r, b).inventory.sights, undefined)
+})
 test('another player can raise the dust, but cannot pick a scene or send a vision', () => {
   const { r, a, b } = players()
   visit(r, a, { x: -260, z: 309 })

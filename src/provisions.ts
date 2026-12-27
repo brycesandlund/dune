@@ -22,7 +22,9 @@ export function rackSupply(stock: Stock, id: string, item: string, service = fal
   return slots(
     stock,
     id,
-    Object.hasOwn(weapons, item) || item === 'burner' || item === 'notes' ? 1 : stock.provisions,
+    Object.hasOwn(weapons, item) || item === 'burner' || item === 'seeker' || item === 'notes'
+      ? 1
+      : stock.provisions,
   )
 }
 function slots(stock: Stock, id: string, capacity: number) {

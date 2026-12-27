@@ -1,3 +1,4 @@
+import { launch as launchSeeker, endLink, sting } from './seeker.ts'
 import { converse, remember } from './parley.ts'
 import { yields } from '../src/campaign/fieldLife.ts'
 import { duelAction } from '../src/trial/duel.ts'
@@ -7,10 +8,12 @@ import { trail, rangeTo } from '../src/campaign/atlas.ts'
 import { signal } from './campaign.ts'
 import { ignite } from './equipment.ts'
 import { blade, weapons, type Weapon } from '../src/arms.ts'
-import { inReach } from '../src/spice.ts'
+import { pinSight, rememberSight } from '../src/visionMap.ts'
+import { glimpses, inReach } from '../src/spice.ts'
 import { distance } from '../src/combat.ts'
 import { diameters, firstCrawlerSize } from '../src/fieldTools.ts'
 import { clamp } from '../src/geography.ts'
+import { collectDrop } from '../src/loot.ts'
 import { placeDrop, withinReach } from '../src/drops.ts'
 import {
   cycle,
@@ -50,7 +53,14 @@ import {
 import { equipment, labels } from '../src/sites.ts'
 import { isTarget } from '../src/strikes.ts'
 import { thumperTarget } from '../src/works/operation.ts'
-import { HEARING, REACH, RESUPPLY, type Action, type Input } from '../src/online/protocol.ts'
+import {
+  BEACON_SECONDS,
+  HEARING,
+  REACH,
+  RESUPPLY,
+  type Action,
+  type Input,
+} from '../src/online/protocol.ts'
 import type { Traveller } from './character.ts'
 import type { Room } from './room.ts'
 
@@ -63,10 +73,15 @@ function validAction(a: Action) {
     case 'rise':
     case 'mount':
     case 'shield':
+    case 'punch':
     case 'refill':
     case 'drink':
     case 'float':
     case 'burner':
+    case 'beacon':
+    case 'seeker':
+    case 'sting':
+    case 'recall':
     case 'signal':
       return true
     case 'buy':
@@ -86,6 +101,8 @@ function validAction(a: Action) {
       return line
     case 'thumper':
       return diameters.includes(a.diameter)
+    case 'pin':
+      return glimpses.includes(a.scene)
     case 'cycle':
       return true
     case 'drop':
@@ -113,6 +130,8 @@ export function validInput(v: Input) {
     v.mask >= 0 &&
     v.mask <= 255 &&
     (v.arena === undefined || typeof v.arena === 'boolean') &&
+    (v.remote === undefined || typeof v.remote === 'boolean') &&
+    !(v.remote && (v.aboard || v.arena)) &&
     (v.aboard === undefined || typeof v.aboard === 'boolean') &&
     Number.isFinite(v.yaw) &&
     Math.abs(v.yaw) <= 1e6 &&
@@ -239,12 +258,16 @@ function take(room: Room, t: Traveller, id: string) {
     const drop = room.drops[index]
     if (!drop) return t.note('Already picked up')
     if (!withinReach(p, drop, field, t.battle.world)) return t.note('Move closer to the item')
-    if (!pickUpDrop(j, found, drop.item, drop.ammo))
-      return t.note('Already carrying ' + itemName(drop.item))
-    room.drops.splice(index, 1)
+    const result = collectDrop(j, found, drop)
+    if (!result)
+      return t.note(
+        drop.item === 'pack' ? 'Nothing else fits' : 'Already carrying ' + itemName(drop.item),
+      )
+    if (result.empty) room.drops.splice(index, 1)
+    life.stillsuit = has(j, 'stillsuit')
     t.battle.cancelAttack()
     t.notes.push({ type: 'pickup', water: false })
-    t.note('Picked up ' + itemName(drop.item))
+    t.note('Picked up ' + result.label)
     room.dirty = true
     return
   }
@@ -283,7 +306,7 @@ function take(room: Room, t: Traveller, id: string) {
       stillsuit: '  ·  Water recovery active',
     }
     const tip =
-      rack.id === 'extractor' || rack.id === 'burner'
+      rack.id === 'extractor' || rack.id === 'burner' || rack.id === 'beacon' || rack.id === 'seeker'
         ? toolHint(rack.id, inHand(j))
         : (tips[rack.id] ?? '')
     // Currency comes from the physical case once per traveller. Dropping,
@@ -343,13 +366,26 @@ export function act(room: Room, t: Traveller, a: Action) {
     return
   }
   if (t.down || j.defeat || t.drink) return
+  if (a.kind === 'pin') {
+    if (pinSight(j, a.scene)) room.dirty = true
+    return
+  }
   if (p.footing.down) {
     if (a.kind === 'rise' || a.kind === 'jump') p.footing.rise()
     return
   }
+  if (t.seeker) {
+    if (a.kind === 'sting') return sting(t)
+    if (t.seeker.dash || (a.kind !== 'recall' && a.kind !== 'cycle')) return
+    endLink(t, time, 'Hunter-Seeker   ·   Recalled', false)
+    if (a.kind === 'recall') return
+  }
+  if (a.kind === 'punch') return battle.punch(p)
+  if (a.kind === 'seeker') return launchSeeker(room, t)
   if (a.kind === 'eat') {
     const vision = t.spice.eat(a.id, time, p, battle, people)
     if (vision) {
+      rememberSight(j, vision.scene, p, room.field.ground, room.war.lost)
       t.notes.push({ type: 'vision', vision })
       room.dirty = true
     }
@@ -384,6 +420,22 @@ export function act(room: Room, t: Traveller, a: Action) {
       return buy(room, t, a.id, a.item)
     case 'share':
       return share(room, t, a)
+    case 'beacon': {
+      if (!t.online || j.tool !== 'beacon' || !has(j, 'beacon')) return
+      if (t.beacon && t.beacon.until > time) {
+        t.beacon = undefined
+        return t.note('Beacon off')
+      }
+      const wait = Math.ceil(t.lastBeacon + 5 - time)
+      if (wait > 0) return t.note('Beacon recharging  ·  ' + wait + ' s')
+      // Mark the transmitted spot once, never a live position feed. The
+      // command takes no coordinates or identity from the client.
+      const { x, y, z } = p
+      const { id, name } = t.identity
+      t.lastBeacon = time
+      t.beacon = { id, name, x, y, z, until: time + BEACON_SECONDS }
+      return t.note('Beacon sent  ·  Use again to cancel')
+    }
     case 'burner':
       if (j.tool === 'burner') ignite(room, t)
       return
@@ -438,6 +490,7 @@ export function act(room: Room, t: Traveller, a: Action) {
       if (!at) return t.note('Clear some ground for the drop')
       const ammo = isGun(a.item) ? j.ammo?.[a.item] : undefined
       if (!discard(j, t.found, a.item)) return
+      if (a.item === 'beacon') t.beacon = undefined
       room.drops.push({ ...at, id: 'drop/' + ++room.dropSerial, item: a.item, ammo })
       battle.cancelAttack()
       t.note('Dropped ' + itemName(a.item))

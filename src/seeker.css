@@ -1,0 +1,104 @@
+#seekerView {
+  --link: #ffe4b2;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  text-align: center;
+  background: radial-gradient(ellipse closest-side, transparent 47%, #120d0930 98%, #130c09a3 147%);
+  text-shadow: 0 1px 4px #201005;
+  color: var(--link);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+#seekerView .linkReadings,
+#seekerView .linkActions,
+#linkCue {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: clamp(10px, 0.87vw, 14px);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+#seekerView .linkReadings {
+  top: max(8%, env(safe-area-inset-top));
+  padding: 0.6em 1.3em;
+  display: flex;
+  gap: 1.5em;
+  background: linear-gradient(90deg, transparent, #20140794 10% 90%, transparent);
+  border-image: linear-gradient(90deg, transparent, var(--link), transparent) 1;
+  border-block: 1px solid;
+}
+#seekerView .linkReadings::after {
+  content: '';
+  height: 2px;
+  width: 100%;
+  position: absolute;
+  inset: auto 0 -2px;
+  transform-origin: center;
+  transform: scaleX(var(--cell));
+  background: var(--link);
+  transition: transform 0.12s;
+}
+#seekerView.low .linkReadings {
+  color: #ff9a79;
+  --link: #ff9a79;
+}
+#seekerView .linkActions {
+  bottom: 12%;
+  font-size: clamp(10px, 0.74vw, 13px);
+}
+#seekerView .needle {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: clamp(122px, 16vmin, 200px);
+  filter: drop-shadow(0 1px 2px #271508ba);
+}
+#seekerView:not([hidden]) ~ #stores #fuel {
+  display: none;
+}
+#seekerView[data-contact='Hostile'] {
+  --subject: #ff8d65;
+}
+#seekerView[data-contact='Friendly'] {
+  --subject: #98f2dd;
+}
+#seekerView[data-contact='Traveller'] {
+  --subject: #b3ecfc;
+}
+#seekerView .needle,
+#seekerView #linkCue {
+  color: var(--subject, var(--link));
+  filter: drop-shadow(0 1px 2px #271508);
+}
+#linkCue {
+  top: calc(50% + clamp(26px, 4vmin, 52px));
+}
+#seekerView.touch .linkActions {
+  display: none;
+}
+#seekerView.touch .linkReadings {
+  top: max(calc(env(safe-area-inset-top) + 8px), 5%);
+  gap: 1em;
+  letter-spacing: 0.075em;
+}
+@media (max-width: 590px) {
+  #seekerView .linkReadings {
+    top: 14%;
+  }
+  #seekerView .linkActions {
+    white-space: normal;
+    width: 84%;
+  }
+  #seekerView.touch .linkReadings {
+    top: max(calc(env(safe-area-inset-top) + 62px), 9%);
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 0 0.8em;
+    padding: 0.4em 0.7em;
+  }
+  #seekerView.touch .linkReadings span:first-child {
+    grid-column: span 2;
+  }
+}

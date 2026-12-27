@@ -206,6 +206,7 @@ test('a saved bout and conversation survive an offline interval and restore only
 test('losing the Trial retires the life permanently without consuming a revive window, even on disconnect', () => {
   for (const quit of [true, false]) {
     const { r, t } = setup()
+    award(t.j, 'lasgun')
     begin(r, t)
     for (let i = 0; i < 2000 && t.trial.stage !== 'dead'; i++) input(r, t)
     assert.equal(t.trial.stage, 'dead')
@@ -213,6 +214,10 @@ test('losing the Trial retires the life permanently without consuming a revive w
     if (quit) r.leave('p', 80500)
     for (let i = 0; i < (quit ? 1 : 100); i++) r.tick(80501 + i * 40)
     assert.ok(r.trialLosses.has('p'))
+    const packs = r.drops.filter((d) => d.item === 'pack' && d.contents.some((k) => k.item === 'lasgun'))
+    assert.equal(packs.length, 1)
+    assert.ok(Math.hypot(packs[0].x - t.p.x, packs[0].z - t.p.z) < 2)
+    assert.ok(!has(t.j, 'lasgun'))
     assert.equal(r.party.size, 0)
     assert.equal(r.departures.get('p'), null)
     const q = r.join('p', 'man', 91000)
@@ -227,13 +232,23 @@ test('one party, two allegiances. The same guard attacks a provoker, then the re
   const friend = r.join('friend', 'woman', 0)
   award(friend.j, iron)
   relocate(r, friend, { x: prefect.x + 1, z: prefect.z }, -1.57)
+  const hostileMark = (t, id) => !!(new Snapshot().frame(r, t).actors.find((a) => a[0] === id)[13] & 4)
+  r.tick(0)
+  assert.equal(hostileMark(t, 'prefect'), false)
   t.provokedUntil = r.time + 60
-  for (let i = 0; i < 136; i++) r.tick(i * 40)
+  r.tick(40)
+  assert.equal(hostileMark(t, 'prefect'), true)
+  assert.equal(hostileMark(friend, 'prefect'), false)
+  assert.ok(t.battle.injury > 0)
+  for (let i = 2; i < 136; i++) r.tick(i * 40)
   assert.ok(t.battle.injury > 0)
   assert.equal(friend.battle.injury, 0)
   assert.ok(!friend.foes.has('prefect'))
   assert.ok(t.foes.has('prefect'))
+  // At the new sight range an unrelated Harkonnen patrol can see this
+  // position from 125 m. Isolate the Atreides remnant for this check.
   const post = remnant[0]
+  award(r.history, recordFall('224,-193/patrol', { x: 224, z: -193 }))
   relocate(r, t, { x: post.x + 1, z: post.z }, -1.57)
   relocate(r, friend, { x: post.x + 2, z: post.z }, -1.57)
   t.battle.injury = 0
@@ -241,6 +256,7 @@ test('one party, two allegiances. The same guard attacks a provoker, then the re
   assert.equal(t.battle.injury, 0)
   assert.ok(friend.battle.injury > 0)
   assert.ok(friend.foes.has(post.id) && !t.foes.has(post.id))
+  assert.ok(hostileMark(friend, post.id) && !hostileMark(t, post.id))
 })
 
 test('the final kill, not streaming distance, resolves the shared war and the outcome persists', () => {

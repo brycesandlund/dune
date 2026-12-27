@@ -104,3 +104,44 @@ test('jump is ballistic, ignores midair presses and lands with one footfall', ()
     assert.equal(p.airborne, false)
   }
 })
+
+test('fall damage is independent of frame rate and horizontal sprint speed', () => {
+  for (const rate of [15, 25, 60, 144]) {
+    for (const height of [0.1, 3, 4, 4.5, 10, 15.5, 16, 800]) {
+      const p = new Player({ sample: () => 0 })
+      Object.assign(p, { y: height, airborne: true, vx: 29 })
+      const keys = new Set(['ShiftLeft', 'KeyW'])
+      const hits = []
+      for (let i = 0; i < rate * 16 && p.airborne; i++) {
+        const damage = p.move(1 / rate, keys, noop, 1)
+        if (damage) hits.push(damage)
+      }
+      assert.equal(p.y, 0)
+      assert.equal(p.move(1 / rate, keys, noop, 1), 0)
+      assert.equal(hits.length, Number(height > 4))
+      const expected = Math.min(1, Math.max(0, (height - 4) / 12))
+      assert.ok(Math.abs((hits[0] ?? 0) - expected) < 1e-8)
+    }
+  }
+})
+
+test('stepping over a ledge starts a real fall, ordinary downhill strides and jumps are safe', () => {
+  const keys = new Set(['ShiftLeft', 'KeyW'])
+  for (const rate of [25, 60, 144]) {
+    const cliff = new Player({ sample: (_x, z) => (z < 103 ? 10 : 0) })
+    const dune = new Player({ sample: (_x, z) => -0.59 * z })
+    let hurt = 0,
+      fell = false
+    for (let i = 0; i < 4 * rate; i++) {
+      hurt += cliff.move(1 / rate, keys, noop, 1)
+      if (cliff.z > 103 && cliff.airborne && cliff.y > 8) fell = true
+      if (i === rate) dune.jump()
+      assert.equal(dune.move(1 / rate, keys, noop, 1), 0)
+      if (i < rate) assert.equal(dune.airborne, false)
+    }
+    assert.ok(fell)
+    assert.equal(cliff.airborne, false)
+    assert.ok(Math.abs(hurt - 0.5) < 1e-8)
+    assert.equal(dune.airborne, false)
+  }
+})

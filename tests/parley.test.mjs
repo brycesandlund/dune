@@ -408,6 +408,46 @@ test('the hosted reader follows references, bounds its work and never accepts a 
   }
 })
 
+test('a direct practical lesson can be taught in one turn while strategic rewards require a conversation', async () => {
+  const { r, t, id } = visit('varro')
+  let choices
+  r.voices = async (p) => {
+    choices = p.choices
+    return choice('give_blade')
+  }
+  tell(r, t, id, 'Teach me to use my blade.', 1)
+  await tick()
+  assert.ok(choices.includes('give_blade'))
+  assert.ok(!choices.includes('give_vault'))
+  assert.ok(has(t.j, 'blade'))
+})
+
+test('the shortcut is specific to each teacher rather than any mention of a skill', async () => {
+  for (const [name, skill, ask] of [
+    ['nima', 'step', 'How can I cross the dunes quietly?'],
+    ['elya', 'voice', 'Can you teach me the Voice?'],
+    ['hadir', 'ride', 'Can I learn to use the hooks?'],
+  ]) {
+    const { r, t, id } = visit(name)
+    let choices
+    r.voices = async (prompt) => {
+      choices = prompt.choices
+      return choice('talk')
+    }
+    tell(r, t, id, 'Teach me blade fighting', 1)
+    await tick()
+    assert.ok(!choices.some((k) => k.startsWith('give_')))
+    r.voices = async (prompt) => {
+      choices = prompt.choices
+      return choice('give_' + skill)
+    }
+    tell(r, t, id, ask, 2)
+    await tick()
+    assert.ok(choices.includes('give_' + skill))
+    assert.ok(has(t.j, skill))
+  }
+})
+
 test('Stilgar keeps the challenge open after bare assent and a failed connection', async () => {
   const { r, t, id } = visit('hadir')
   r.voices = async () => choice('offer_ride', 'Where would you jump, and when?')

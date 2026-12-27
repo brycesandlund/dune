@@ -1,7 +1,7 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { magazine } from '../stores.ts'
 import { cuttingBeam } from './beam.ts'
-import { bladePose } from '../melee.ts'
+import { bladePose, punchPose } from '../melee.ts'
 import { Vector3, Quaternion } from '@babylonjs/core/Maths/math.vector'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Works } from './scene.ts'
@@ -19,9 +19,37 @@ import { clamp, smooth } from '../geography.ts'
 import { canvas, carbon, seam, ink } from '../people/cloth.ts'
 import { Burst } from './plume.ts'
 
+// Closed right glove, knuckles facing forward. The thumb folds across
+// curled fingers instead of following the grip of a missing weapon.
+function fist() {
+  const m = new Model()
+  const welt: Paint = [0.16, 0.146, 0.122, 4]
+  m.rail(carbon, [0.023, -0.011, -0.094], [0.017, -0.009, -0.024], 0.045, 18, 0.05)
+  m.rail(ink, [0.021, -0.01, -0.078], [0.02, -0.01, -0.057], 0.048, 18, 0.051)
+  m.rail(welt, [0.02, -0.01, -0.061], [0.02, -0.01, -0.058], 0.052, 18)
+  m.oval(carbon, 0.014, -0.005, -0.011, 0.052, 0.065, 0.065, 18)
+  m.oval(ink, 0.048, -0.003, -0.001, 0.021, 0.054, 0.056, 16)
+  for (let i = 0; i < 4; i++) {
+    const y = -0.049 + 0.029 * i,
+      z = 0.046 + 0.005 * Math.min(i, 2)
+    const knuckle: V = [0.037, y, z]
+    m.rail(carbon, [0.052, y * 0.68, -0.031], knuckle, 0.014, 12, 0.017)
+    m.oval(welt, 0.045, y, z - 0.007, 0.018, 0.015, 0.023)
+    m.rail(carbon, knuckle, [-0.021, y, z], 0.017, 12)
+    m.oval(carbon, -0.021, y, z, 0.017, 0.016, 0.017)
+    m.rail(ink, [-0.021, y, z], [-0.026, y, 0.015], 0.016, 12, 0.013)
+  }
+  m.rail(carbon, [-0.014, 0.031, -0.043], [-0.045, 0.038, 0.01], 0.024, 14, 0.019)
+  m.oval(carbon, -0.045, 0.038, 0.01, 0.02, 0.021, 0.02)
+  m.rail(carbon, [-0.045, 0.038, 0.01], [-0.045, -0.006, 0.033], 0.019, 14, 0.016)
+  m.oval(ink, -0.045, -0.006, 0.033, 0.016, 0.015, 0.016)
+  return m
+}
+
 // Weapon, gloves and the section of sleeve in the field of view share
 // a grip transform. The muzzle follows the recoil and breath animation.
-export function wielded(w: Weapon | HandTool, suited: boolean) {
+export function wielded(w: Weapon | HandTool | 'fist', suited: boolean) {
+  if (w === 'fist') return fist()
   const jacket = suited ? carbon : canvas
   const device = isHandTool(w)
   const m = device ? carriedTool(w) : weapon(w)
@@ -116,7 +144,7 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
     draw = 0
   function render(p: Player, time: number, dt: number, show: boolean, scope: boolean) {
     const { j } = battle
-    const w = show && !scope ? (j.equipped ?? j.tool) : undefined
+    const w = show && !scope ? (battle.punching ? 'fist' : (j.equipped ?? j.tool)) : undefined
     const device = isHandTool(w)
     const suited = j.marks.includes('stillsuit')
     const key = w ? (suited ? 'suited ' : 'held ') + w : ''
@@ -140,7 +168,7 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
     if (name.textContent !== label) name.textContent = label
     name.hidden = !label
     aim.hidden = !scope
-    dot.hidden = !w || device || blade(w)
+    dot.hidden = !w || device || (w === 'fist' ? !battle.hitMarker : blade(w))
     dot.classList.toggle('hit', battle.hitMarker > 0)
     vignette.hidden = battle.injury === 0
     if (!vignette.hidden) vignette.style.opacity = String(clamp(battle.injury * 1.12))
@@ -162,7 +190,7 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
         0.048 * p.sprint + 0.017 * Math.sin(p.phase * Math.PI) * clamp(Math.hypot(p.vx, p.vz) * 0.27)
       const lower =
         0.34 * (1 - smooth(draw)) + shift * 0.54 + p.bob * 0.24 + 0.004 * Math.sin(time * 1.43)
-      const cb = !device && blade(w),
+      const cb = w === 'fist' || (!device && blade(w)),
         big = w === 'cutter' || w === 'launcher'
       const far = w === 'maula'
       const hand = big ? 0.259 : far ? 0.177 : 0.18
@@ -174,11 +202,12 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
         item.position.set(0.211 * scale + shift, -0.22 - lower, 0.407)
         item.rotation.set(0.15, -0.26, -0.105 + shift)
       } else if (cb) {
-        const cut = bladePose(phase, battle.stab, w === 'sword')
-        item.position.set(cut.x * scale + shift, cut.y - lower, cut.z)
+        const cut = w === 'fist' ? punchPose(phase) : bladePose(phase, battle.stab, w === 'sword')
+        const drop = w === 'fist' ? 0 : lower
+        item.position.set(cut.x * scale + (w === 'fist' ? 0 : shift), cut.y - drop, cut.z)
         item.rotationQuaternion = Quaternion.RotationYawPitchRoll(
           0,
-          cut.pitch + lower * 0.5,
+          cut.pitch + drop * 0.5,
           cut.roll,
         ).multiply(Quaternion.RotationAxis(Vector3.Up(), cut.twist))
         let sleeve = sleeves.get(suited)
@@ -193,7 +222,7 @@ export function effects(works: Works, camera: Camera, battle: Battle, plume: Bur
           item.computeWorldMatrix(true),
         )
         const point = Vector3.TransformCoordinates(wrist, camera.getViewMatrix())
-        sleeve.position.set((0.33 + cut.x * 0.26) * scale, -0.415 - lower, 0.037)
+        sleeve.position.set((0.33 + cut.x * 0.26) * scale, -0.415 - drop, 0.037)
         const axis = point.subtract(sleeve.position)
         sleeve.scaling.z = axis.length()
         sleeve.rotation.set(-Math.asin(axis.y / sleeve.scaling.z), Math.atan2(axis.x, axis.z), 0)

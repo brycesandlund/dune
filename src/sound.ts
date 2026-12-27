@@ -7,6 +7,7 @@ import type { Journey } from './journey.ts'
 import { relayImpact } from './strikes.ts'
 import type { Person } from './people/patrol.ts'
 import type { Flight } from './flight.ts'
+import type { PublicSeeker, Seeker } from './seeker.ts'
 import type { Flash } from './combat.ts'
 import type { rigging } from './works/yards.ts'
 import type { EngineSound } from './works/scene.ts'
@@ -261,7 +262,7 @@ export class Soundscape {
       this.harmonics.push(level)
     }
   }
-  private layer(freq: number, q: number, output = this.bus, buffer = this.buffer) {
+  private layer(freq: number, q: number, output: AudioNode = this.bus, buffer = this.buffer) {
     const c = this.ctx!
     const source = c.createBufferSource(),
       filter = c.createBiquadFilter()
@@ -1037,6 +1038,64 @@ export class Soundscape {
     tone.start(t)
     tone.stop(t + 0.2)
   }
+  // A close dart is audible even behind the listener. Mix the nearest
+  // one only and give the operator a quiet return over the link.
+  private buzz?: ReturnType<Soundscape['dartMotor']>
+  private dartMotor() {
+    const c = this.ctx!,
+      rotor = c.createOscillator(),
+      low = c.createBiquadFilter()
+    const pan = c.createStereoPanner(),
+      gain = c.createGain()
+    gain.gain.value = 0
+    low.type = 'lowpass'
+    low.Q.value = 1
+    rotor.type = 'sawtooth'
+    rotor.connect(low).connect(gain).connect(pan).connect(this.bus)
+    const hiss = this.layer(1550, 3, pan)
+    rotor.start()
+    return { rotor, low, pan, gain, hiss }
+  }
+  seekers(p: Player, link?: Seeker, others?: readonly PublicSeeker[]) {
+    if (!this.ctx) return
+    const t = this.ctx.currentTime
+    let level = link ? 0.014 : 0,
+      balance = 0,
+      dart = !!link?.dash
+    if (others)
+      for (const other of others) {
+        const dx = other.x - p.x,
+          dz = other.z - p.z
+        const d = Math.hypot(dx, other.y - p.y - p.eye, dz)
+        const volume = 0.068 * clamp(1 - d / 16) ** 2
+        if (volume <= level) continue
+        level = volume
+        dart = !!other.strike
+        balance = (0.86 * (dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw))) / Math.max(0.5, d)
+      }
+    if (!this.playing || !this.volume || level <= 0) {
+      if (this.buzz) {
+        const { gain, rotor, hiss } = this.buzz
+        gain.gain.setTargetAtTime(0, t, 0.022)
+        hiss.amp.gain.setTargetAtTime(0, t, 0.022)
+        rotor.stop(t + 0.14)
+        hiss.source.stop(t + 0.14)
+        this.buzz = undefined
+      }
+      return
+    }
+    const { rotor, low, gain, pan, hiss } = (this.buzz ??= this.dartMotor())
+    const flutter = 0.92 + 0.08 * Math.sin(t * 74)
+    rotor.frequency.setTargetAtTime(
+      (dart ? 370 : 178) + 8 * Math.sin(t * 12) + 3 * Math.cos(t * 39),
+      t,
+      0.019,
+    )
+    low.frequency.setTargetAtTime(dart ? 2350 : 860 + 140 * Math.sin(t * 8), t, 0.03)
+    gain.gain.setTargetAtTime(level * flutter, t, 0.022)
+    hiss.amp.gain.setTargetAtTime(level * (dart ? 1.2 : 0.35), t, 0.022)
+    pan.pan.setTargetAtTime(balance, t, 0.032)
+  }
   pickup(kind: 'flask' | 'clasp') {
     if (this.ctx && this.playing) void this.recordings.pickup(this.ctx, this.bus, kind)
   }
@@ -1070,6 +1129,24 @@ export class Soundscape {
       dust.connect(filter).connect(gain).connect(pan).connect(this.bus)
       dust.start(t, side > 0 ? 0.91 : 0)
       dust.stop(t + 5.8)
+    }
+  }
+  // A short double chirp from the receiver, once per transmission.
+  beacon() {
+    const ctx = this.ctx
+    if (!ctx || !this.playing || !this.volume) return
+    for (const delay of [0, 0.17]) {
+      const at = ctx.currentTime + delay
+      const radio = ctx.createOscillator(),
+        level = ctx.createGain()
+      radio.frequency.setValueAtTime(690, at)
+      radio.frequency.exponentialRampToValueAtTime(1070, at + 0.08)
+      level.gain.setValueAtTime(0, at)
+      level.gain.linearRampToValueAtTime(0.072, at + 0.009)
+      level.gain.exponentialRampToValueAtTime(0.0001, at + 0.16)
+      radio.connect(level).connect(this.bus)
+      radio.start(at)
+      radio.stop(at + 0.17)
     }
   }
   alarm(count: number, flash: boolean) {
@@ -1256,6 +1333,16 @@ export class Soundscape {
       }
       env.connect(pan)
       source.stop(at + span)
+    }
+    if (k === 'punch') {
+      // Short cloth rush, then a muffled contact. No metal ring on a miss.
+      band(1050, 380, 0.72, 0.085, 0.106)
+      if (f.size) {
+        band(175, 69, 0.7, 0.27, 0.109, true, 0.012)
+        band(575, 134, 0.65, 0.41, 0.121, false, 0.012)
+        band(2800, 1180, 0.98, 0.16, 0.047, false, 0.012)
+      }
+      return
     }
     if (k === 'atomic') {
       // The camera sees the flash first. The pressure front arrives with

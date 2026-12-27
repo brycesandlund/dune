@@ -72,5 +72,10 @@ export function drift(scene: Scene) {
   data.applyToMesh(flecks)
   flecks.alwaysSelectAsActiveMesh = true
   flecks.material = material
-  return material
+  // Ambient grains come first. Storm visibility itself is volumetric and
+  // never depends on the number of individual particles.
+  function density(fraction: number) {
+    flecks.subMeshes[0].indexCount = 6 * Math.round(ambient + driven * fraction)
+  }
+  return { material, density }
 }

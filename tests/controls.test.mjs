@@ -16,7 +16,7 @@ test('a fresh traveller learns only basic movement, chat, interactions and menus
     assert.equal(rows['Speak nearby'], touch ? 'Chat icon' : 'Y')
     assert.doesNotMatch(
       JSON.stringify(rows),
-      /hook|worm|weapon|jump then|suspensor|sandwalk|flight|gear|thumper|memory|notes|shield|diagnostic|sword|blade|crew|game speed|scope|food|vision|reload|voice|\btab\b/i,
+      /beacon|hook|worm|weapon|jump then|suspensor|sandwalk|flight|gear|thumper|memory|notes|shield|diagnostic|sword|blade|crew|game speed|scope|food|vision|reload|voice|\btab\b/i,
     )
   }
 })
@@ -62,6 +62,7 @@ test('touch hints and buttons require the same gear and training as the keyboard
     'suspensor',
     'shield',
     'burner',
+    'beacon',
     'extractor',
   ])
     award(j, mark)
@@ -74,6 +75,9 @@ test('touch hints and buttons require the same gear and training as the keyboard
   )
   assert.equal(hints['Ancestral memory'], 'Pack → Ask')
   assert.equal(hints['Tune / cancel thumper'], 'Tune / Cancel')
+  assert.equal(hints['Send / cancel beacon'], 'Signal / Cancel')
+  assert.equal(pack(j)['Send / cancel beacon'], 'Left click')
+  assert.ok(!pack(j, [], { mode: 'field' })['Send / cancel beacon'])
   assert.ok(hints.Suspensors && hints['Shield belt'] && hints['Plant stone burner'])
   assert.ok(!hints['Field notes'])
   j.hookPair = false

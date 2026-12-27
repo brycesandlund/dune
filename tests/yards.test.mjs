@@ -62,6 +62,24 @@ test('field notes occasionally appear at remote works and never in the starting 
   assert.ok(eligible > 300 && journals / eligible > 0.12 && journals / eligible < 0.28)
 })
 
+test('salvage yards give a beacon room to stand and to reach from all sides', () => {
+  for (const seed of [0, 18, 2239, 7109, 123456]) {
+    const n = noiseSeed(seed)
+    for (const site of basinsIn(seed, 0, 0, 5000, n)) {
+      const cases = crewCamp(site, 16)
+      const beacon = cases.find((q) => q.id === 'beacon')
+      if (site.rich) {
+        assert.ok(!beacon)
+        continue
+      }
+      assert.ok(beacon)
+      const at = { ...beacon, y: floorHeight(n, beacon.x, beacon.z, site) }
+      assert.equal(resolve(at, works(site), 2.25), false)
+      for (const q of cases) if (q !== beacon) assert.ok(Math.hypot(q.x - at.x, q.z - at.z) > 4)
+    }
+  }
+})
+
 test('the original works, stripped wind traps and wrecked freight fan stream independently', () => {
   assert.equal(nearest('tower').x, 224)
   for (const kind of ['derelict', 'traps', 'tower']) {

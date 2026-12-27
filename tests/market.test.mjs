@@ -227,3 +227,32 @@ test('wire commands validate the gift and allow only public market stock', () =>
   assert.ok(ok({ kind: 'share', id: 'other', gift: 'flask' }))
   assert.ok(!ok({ kind: 'share', id: 'other', gift: 0 }))
 })
+
+test('a market beacon is affordable, goes to the hand and cannot be double charged', () => {
+  const room = new Room(7109)
+  const t = room.join('visitor', 'man', 0)
+  const id = stand(room, t)
+  const buy = { kind: 'buy', id, item: 'beacon' }
+  act(room, t, buy)
+  act(room, t, buy)
+  assert.equal(t.j.solari, purse - 20)
+  assert.ok(has(t.j, 'beacon'))
+  assert.equal(t.j.tool, 'beacon')
+  act(room, t, { kind: 'beacon' })
+  assert.ok(t.beacon)
+  const back = new Room(room.seed, copy(room.save())).join('visitor', 'man', 500, copy(t.save()))
+  assert.equal(back.j.tool, 'beacon')
+  assert.ok(!back.beacon)
+})
+test('a new traveller can buy and equip one Hunter-Seeker and keep it on rejoin', () => {
+  const room = new Room(7109)
+  const t = room.join('visitor', 'man', 0)
+  const buy = { kind: 'buy', id: stand(room, t), item: 'seeker' }
+  act(room, t, buy)
+  act(room, t, buy)
+  assert.equal(t.j.solari, purse - 80)
+  assert.equal(t.j.tool, 'seeker')
+  const back = new Room(room.seed, copy(room.save())).join('visitor', 'man', 500, copy(t.save()))
+  assert.ok(has(back.j, 'seeker'))
+  assert.equal(back.j.tool, 'seeker')
+})

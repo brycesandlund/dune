@@ -19,6 +19,7 @@ export const REVIVE_MS = 30 * 60_000
 export const HEARING = 45
 export const REACH = 3
 export const RESUPPLY = 300
+export const BEACON_SECONDS = 90
 export const MAX_SEED = 0xffffffff
 export const controls = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyC', 'ShiftLeft', 'KeyX', 'Space'] as const
 export function buttons(keys: Set<string>) {
@@ -36,15 +37,17 @@ export function unpack(mask: number) {
 export const rackId = (p: { x: number; z: number }) => 's' + Math.round(p.x) + ',' + Math.round(p.z)
 export type Sex = 'man' | 'woman'
 export type Identity = { id: string; name: string; sex: Sex; outfit: number }
-export type Appearance = { nameCode: number; outfit: number }
+export type Appearance = { outfit: number } & (
+  { name: string; nameCode?: never } | { nameCode: number; name?: never }
+)
 export type Entry = Identity & { seed: number; down: boolean; left: number }
-export type Profile = { current: number; worlds: Entry[] }
+export type Profile = { current: number; worlds: Entry[]; stage?: 'gathering' | 'live' }
 export const meetings = ['nima', 'elya', 'hadir', 'varro', 'sura', 'ordan'] as const
 export type Meeting = (typeof meetings)[number]
 // A previous tab can reconnect after a host restart. Check before loading
 // a life so players always have the matching resource HUD and controls.
 // Bump when changing generated locations too. Pickup IDs can survive a map change.
-export const PROTOCOL = 10
+export const PROTOCOL = 13
 export type Join = {
   type: 'join'
   protocol: typeof PROTOCOL
@@ -52,14 +55,32 @@ export type Join = {
   seed: number
   sex: Sex
   appearance?: Appearance
+  confirmLook?: boolean
   session?: string
   resume?: string
 }
 export type Action =
-  | { kind: 'jump' | 'rise' | 'mount' | 'shield' | 'refill' | 'drink' | 'float' | 'burner' | 'signal' }
+  | {
+      kind:
+        | 'jump'
+        | 'rise'
+        | 'mount'
+        | 'shield'
+        | 'refill'
+        | 'drink'
+        | 'float'
+        | 'burner'
+        | 'beacon'
+        | 'seeker'
+        | 'sting'
+        | 'recall'
+        | 'signal'
+    }
   | { kind: 'buy'; id: string; item: import('../market.ts').Ware }
   | { kind: 'share'; id: string; gift: 'water' | 'flask' }
+  | { kind: 'pin'; scene: import('../spice.ts').Glimpse }
   | { kind: 'cycle' }
+  | { kind: 'punch' }
   | { kind: 'drop'; item: HandItem }
   | { kind: 'thumper'; diameter: number }
   | { kind: 'reload'; rocket?: boolean }
@@ -74,6 +95,7 @@ export type Input = {
   seq: number
   // A mount can rotate underneath the player. While aboard, transmit only
   // changes in look relative to that motion. On foot angles are absolute.
+  remote?: boolean
   aboard?: boolean
   arena?: boolean
   mask: number
@@ -94,6 +116,8 @@ export type Pose = Direction & {
   mounted: boolean
 }
 export type Self = Pose & {
+  seeker?: import('../seeker.ts').Seeker
+  linkReady?: number
   trial?: import('../trial/duel.ts').Trial
   ack: number
   rescue?: string
@@ -113,6 +137,7 @@ export type Self = Pose & {
   cooldown: number
   attack: number
   stab: boolean
+  punching?: boolean
   hit: number
   shield: boolean
   equipped?: Weapon
@@ -135,6 +160,7 @@ export type Other = Pose & {
   down: boolean
   slip?: object
   firing: number
+  punching?: boolean
 }
 export type Ship = Airframe & {
   driver?: string
@@ -164,11 +190,12 @@ export type Actor = [
   hp: number,
   fall: number,
   hurt: number,
-  combatFlags: number, // bit 0 disarmed, bit 1 charging
+  combatFlags: number, // bit 0 disarmed, bit 1 charging, bit 2 hostile to the observer
   footing?: object,
 ]
 export type Effects = Flash & { id: number }
 export type Journal = {
+  sights?: import('../visionMap.ts').Sight[]
   solari?: number
   alarms?: import('../people/alarm.ts').Alarms
   ammo?: import('../stores.ts').Armory
@@ -178,8 +205,10 @@ export type Journal = {
   hookPair?: boolean
 }
 export type Beacon = Pick<Identity, 'id' | 'name'> & Direction
+export type BeaconSignal = Beacon & { until: number }
 export type Ledger = {
   beacons: Beacon[]
+  signals: BeaconSignal[]
   war: import('../campaign/state.ts').War
   marks: string[]
   damage: Record<string, number>
@@ -204,6 +233,7 @@ export type Frame = {
   nextSeed?: number
   self: Self
   players: Other[]
+  seekers?: import('../seeker.ts').PublicSeeker[]
   actors: Actor[]
   worms: Approach[]
   scour: number[]
@@ -273,7 +303,10 @@ export function packOther(p: Other): PackedOther {
     (+(p.tool === 'extractor') << 7) |
     (+(p.tool === 'burner') << 8) |
     (+(p.tool === 'scope') << 9) |
-    (+(p.tool === 'thumper') << 10)
+    (+(p.tool === 'thumper') << 10) |
+    (+(p.tool === 'beacon') << 11) |
+    (+(p.tool === 'seeker') << 12) |
+    (+!!p.punching << 13)
   const row: PackedOther = [
     p.id,
     q(p.x),
@@ -309,6 +342,7 @@ function unpackOther(row: PackedOther): Other {
     phase,
     stance,
     firing,
+    punching: !!(f & 8192),
     outfit,
     equipped: equipped ?? undefined,
     slip,
@@ -317,7 +351,19 @@ function unpackOther(row: PackedOther): Other {
     shield: !!(f & 4),
     hooks: !!(f & 8),
     tool:
-      f & 128 ? 'extractor' : f & 256 ? 'burner' : f & 512 ? 'scope' : f & 1024 ? 'thumper' : undefined,
+      f & 128
+        ? 'extractor'
+        : f & 256
+          ? 'burner'
+          : f & 512
+            ? 'scope'
+            : f & 1024
+              ? 'thumper'
+              : f & 2048
+                ? 'beacon'
+                : f & 4096
+                  ? 'seeker'
+                  : undefined,
     down: !!(f & 16),
     mounted: !!(f & 32),
     airborne: !!(f & 64),
@@ -401,4 +447,5 @@ export type Packet =
   | WireFrame
   | Notice
   | Gathering
-  | { type: 'regroup'; nextSeed: number }
+  | { type: 'launch' }
+  | { type: 'regroup'; nextSeed: number; fresh?: boolean }

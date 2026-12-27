@@ -1,3 +1,5 @@
+import type { Gust } from './airspace.ts'
+import type { Direction } from './cycle.ts'
 import { headwind } from './campaign/atlas.ts'
 import { footfall, gait, sandPace, stepSpan, strideRise } from './gait.ts'
 import { Terrain, clamp, mix } from './terrain.ts'
@@ -5,6 +7,18 @@ import { Footing } from './footing.ts'
 import type { WormView } from './worm.ts'
 
 export const SPRINT_SPEED = 7.7
+const gravity = 10.5
+
+// Use energy at contact rather than speed at the end of a frame. Running
+// along a descending slope already carries the feet down with the sand.
+function landingDamage(velocity: number, height: number, floorVelocity: number) {
+  if (velocity >= 0) return 0
+  const speed = Math.sqrt(Math.max(0, velocity ** 2 + 2 * gravity * height))
+  const relative = Math.max(0, speed + Math.min(0, floorVelocity))
+  const drop = relative ** 2 / (2 * gravity)
+  // Four metres are safe. Sixteen will down a healthy traveller.
+  return drop >= 16 - 1e-8 ? 1 : drop <= 4 + 1e-8 ? 0 : (drop - 4) / 12
+}
 
 // Side zero denotes a single landing impact centred between both boots.
 export type Step = (x: number, z: number, yaw: number, side: number, speed: number) => void
@@ -43,7 +57,9 @@ export class Player {
   readonly footing = new Footing(true)
   readonly ground: Terrain
   private readonly collide?: (p: Player) => void
-  constructor(ground: Terrain, collide?: (p: Player) => void) {
+  private readonly flightTrace?: (p: Direction, v: Direction, d: number) => number
+  constructor(ground: Terrain, collide?: (p: Player) => void, trace?: Player['flightTrace']) {
+    this.flightTrace = trace
     this.collide = collide
     this.ground = ground
     this.y = ground.sample(this.x, this.z)
@@ -99,7 +115,16 @@ export class Player {
     this.footing.reset()
     if (!this.free) this.y = this.ground.sample(this.x, this.z)
   }
-  move(dt: number, keys: Set<string>, step: Step, motion: number, pace = 1, zoom = 1, sandwalk = false) {
+  move(
+    dt: number,
+    keys: Set<string>,
+    step: Step,
+    motion: number,
+    pace = 1,
+    zoom = 1,
+    sandwalk = false,
+    gust?: Gust,
+  ) {
     const pressed = (key: string) => Number(!this.footing.down && keys.has(key))
     const walk = pressed('KeyW') - pressed('KeyS'),
       strafe = pressed('KeyD') - pressed('KeyA')
@@ -109,13 +134,17 @@ export class Player {
     const sin = Math.sin(this.yaw),
       cos = Math.cos(this.yaw)
     if (this.floating && !this.mounted && !this.free) {
-      const speed = (run ? 29 : 13) / Math.max(1, Math.hypot(strafe, walk))
+      let impact = 0
+      const force = gust ? clamp((this.y - this.surfaceAt(this.x, this.z)) / 2) : 0
+      const speed =
+        ((1 - 0.45 * force * (gust?.strength ?? 0)) * (run ? 29 : 13)) /
+        Math.max(1, Math.hypot(strafe, walk))
       const f = 1 - Math.exp(-dt * 3.7)
-      this.vx = mix(this.vx, speed * (sin * walk + cos * strafe), f)
-      this.vz = mix(this.vz, speed * (cos * walk - sin * strafe), f)
+      this.vx = mix(this.vx, speed * (sin * walk + cos * strafe) + force * (gust?.x ?? 0), f)
+      this.vz = mix(this.vz, speed * (cos * walk - sin * strafe) + force * (gust?.z ?? 0), f)
       headwind(this)
       const up = pressed('Space') - Number(crouch)
-      this.vy = mix(this.vy, (run ? 17 : 9) * up, 1 - Math.exp(-dt * 5))
+      this.vy = mix(this.vy, (run ? 17 : 9) * up + force * (gust?.y ?? 0), 1 - Math.exp(-dt * 5))
       this.bob = mix(this.bob, 0, f)
       this.roll = mix(this.roll, -strafe * 0.071 * motion, f)
       this.sprint = 0
@@ -128,16 +157,47 @@ export class Player {
         if (floor <= this.y + 0.38) {
           this.x = x
           this.z = z
+        } else {
+          impact = Math.max(impact, Math.hypot(this.vx, this.vz))
+          this.vx = this.vz = 0
         }
         const bed = this.surfaceAt(this.x, this.z)
-        const h = this.y + (this.vy * dt) / parts
+        let h = this.y + (this.vy * dt) / parts
+        // A sideways push out of a building would teleport a harness
+        // flyer across its roof. Sweep the head or feet first instead.
+        if (this.vy && this.flightTrace) {
+          const sign = Math.sign(this.vy)
+          const y = this.y + (sign > 0 ? 1.8 : 0)
+          const length = Math.abs(h - this.y) + 0.025
+          const gap = this.flightTrace({ x: this.x, y, z: this.z }, { x: 0, y: sign, z: 0 }, length)
+          if (gap < length) {
+            impact = Math.max(impact, Math.abs(this.vy))
+            h = this.y + sign * Math.max(0, gap - 0.025)
+            this.vy = 0
+          }
+        }
         this.y = clamp(h, bed + 0.1, Math.max(850, bed + 4))
-        if (this.y !== h) this.vy = 0
+        if (this.y !== h) {
+          if (h < bed + 0.1) impact = Math.max(impact, -this.vy)
+          this.vy = 0
+        }
+        const bx = this.x,
+          bz = this.z
         this.collide?.(this)
+        const dx = this.x - bx,
+          dz = this.z - bz
+        const shift = Math.hypot(dx, dz)
+        if (shift > 1e-5) {
+          const closing = Math.max(0, -(dx * this.vx + dz * this.vz) / shift)
+          impact = Math.max(impact, closing)
+          this.vx += (dx / shift) * closing
+          this.vz += (dz / shift) * closing
+        }
       }
       this.airborne = true
-      return
+      return clamp((impact - 11) / 9)
     }
+    let damage = 0
     const shuffle = sandwalk && !crouch && !this.free && !this.airborne && !this.footing.down
     this.shuffle = mix(this.shuffle, Number(shuffle), 1 - Math.exp(-dt * 12))
     const speed = this.free
@@ -222,12 +282,26 @@ export class Player {
     } else {
       const oldPhase = this.phase
       const prev = Math.floor(oldPhase)
+      // Walk down normal dunes, but release the feet at a ledge. Use
+      // distance actually covered so a late frame or a wall slide can't
+      // manufacture a cliff. A collapsing floor can also leave a gap.
+      if (
+        !this.airborne &&
+        !this.footing.down &&
+        this.y > h &&
+        (current - bed > Math.max(0.015, length * 1.25) || this.y > current + this.footing.height + 0.5)
+      ) {
+        this.airborne = true
+        this.vy = 0
+      }
       const jumping = this.airborne
       if (this.airborne) {
-        const gravity = 10.5
+        const height = this.y - h,
+          velocity = this.vy
         this.y += this.vy * dt - 0.5 * gravity * dt * dt
         this.vy -= gravity * dt
         if (this.y <= h) {
+          damage = landingDamage(velocity, height, (bed - current) / dt)
           this.y = h
           this.airborne = false
           const impact = Math.max(length / dt, -this.vy)
@@ -272,5 +346,6 @@ export class Player {
     this.sprint = mix(this.sprint, stride.run * effort, 1 - Math.exp(-dt * 6))
     const shelter = g.sample(x - 14, z - 3) - bed
     this.exposure = mix(this.exposure, clamp(0.83 - shelter * 0.08, 0.18, 1.23), dt * 2)
+    return damage
   }
 }

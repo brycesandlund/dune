@@ -1,6 +1,7 @@
 // A point on the blade crosses the sight line as damage lands, part-way
 // through the motion. The fist stays below the edge even in a thrust.
 export const contact = 0.44
+export const punchSeconds = 0.5
 type Key = [number, number, number, number, number, number, number]
 const rest: Key = [0, 0.247, -0.214, 0.404, 0.87, 0.25, -0.41]
 const slash: Key[] = [
@@ -20,10 +21,26 @@ const thrust: Key[] = [
   [1, ...rest.slice(1)] as Key,
 ]
 
+// Pull the elbow in and turn the palm down as the knuckles extend.
+const jab: Key[] = [
+  [0, 0.24, -0.43, 0.31, -0.27, 0.38, -0.28],
+  [0.18, 0.215, -0.16, 0.33, -0.21, 0.54, -0.24],
+  [contact, 0.009, -0.021, 0.67, -0.09, 1.32, -0.22],
+  [0.52, 0.004, -0.026, 0.678, -0.04, 1.37, -0.19],
+  [0.79, 0.176, -0.174, 0.37, -0.24, 0.69, -0.32],
+  [1, 0.24, -0.43, 0.31, -0.27, 0.38, -0.28],
+]
+export function punchPose(t: number) {
+  return pose(jab, t)
+}
+
 // Non-uniform Hermite interpolation carries angular speed through the
 // strike, then slows as the elbow folds back into guard.
 export function bladePose(t: number, stab: boolean, long: boolean) {
-  const frames = stab ? thrust : slash
+  return pose(stab ? thrust : slash, t, long, stab)
+}
+
+function pose(frames: Key[], t: number, long = false, stab = false) {
   const i = frames.findIndex((f, n) => n > 0 && f[0] >= t)
   const a = frames[Math.max(0, i - 2)],
     b = frames[i - 1],

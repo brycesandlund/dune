@@ -79,7 +79,8 @@ export function newWar(seed: number, epoch = START): War {
   const roll = rand(cellSeed(seed, 51, 715))
   // Late arrivals still get the warning. Even the latest battle ends before dawn.
   const late = roll()
-  const night = (19.5 + 7 * late) / 24
+  const last = Math.min(26.5 / 24, 1.25 - (invasionLength + 5) / DAY)
+  const night = 19.5 / 24 + (last - 19.5 / 24) * late
   const invasion = (Math.ceil((epoch + 240) / DAY - night) + night) * DAY
   const occupied = invasion + invasionLength
   const interval = clamp(2.8 - late * 1.6 + (roll() - 0.5) * 0.65, 1, 3)

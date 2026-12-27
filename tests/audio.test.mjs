@@ -37,11 +37,13 @@ function instrument(t) {
       frequency: param(),
       playbackRate: param(),
       setPeriodicWave() {},
-      start(_time, _offset, duration) {
+      start(time, _offset, duration) {
+        this.began = time
         this.transient = !!duration
         sources.push(this)
       },
-      stop() {
+      stop(time) {
+        this.ended = time
         this.stopped = true
       },
     })
@@ -84,6 +86,26 @@ function instrument(t) {
   sources.length = pans.length = 0
   return { sound, sources, pans }
 }
+
+test('a beacon schedules two short chirps through effects and respects pause and mute', (t) => {
+  const { sound, sources } = instrument(t)
+  sound.beacon()
+  assert.equal(sources.length, 2)
+  assert.equal(sources[0].ended, sources[1].began)
+  for (const chirp of sources) {
+    assert.ok(chirp.stopped)
+    assert.ok(chirp.ended - chirp.began < 0.2)
+    assert.equal(chirp.output.output, sound.bus)
+  }
+  sound.level(0)
+  sound.beacon()
+  assert.equal(sources.length, 2)
+  sound.level(1)
+  sound.pause()
+  sources.length = 0
+  sound.beacon()
+  assert.equal(sources.length, 0)
+})
 
 test('an approaching wall builds in the bass and low mids before local wind, then releases its sources', (t) => {
   const { sound, sources } = instrument(t)
@@ -171,4 +193,33 @@ test('each charge ruptures independently and exits without restarting its neighb
   assert.equal(running(), both / 2)
   sound.quake(new Map(), 0, 0, listener)
   assert.equal(running(), 0)
+})
+test('the closest Hunter-Seeker warns nearby listeners and releases its sound on recall or mute', (t) => {
+  const { sound, sources, pans } = instrument(t)
+  const p = { x: 0, y: 0, z: 0, eye: 1.7, yaw: 0 }
+  const d = { x: 20, y: 1.7, z: 0 }
+  sound.seekers(p, undefined, [d])
+  assert.equal(sources.length, 0)
+  d.x = 6
+  sound.seekers(p, undefined, [d])
+  assert.equal(sources.length, 2)
+  assert(pans[0].value > 0)
+  const rotor = sources.find((q) => !q.loop)
+  const distanceGain = rotor.output.output.gain.value
+  d.x = -1
+  sound.seekers(p, undefined, [
+    { ...d, x: 5 },
+    { ...d, strike: true },
+  ])
+  assert.equal(sources.length, 2)
+  assert(pans[0].value < 0)
+  assert(rotor.output.output.gain.value > distanceGain)
+  assert(rotor.frequency.value > 300)
+  sound.seekers(p)
+  assert(sources.every((q) => q.stopped))
+  sound.seekers(p, { dash: 0 })
+  assert.equal(sources.length, 4)
+  sound.level(0)
+  sound.seekers(p, { dash: 0 })
+  assert(sources.every((q) => q.stopped))
 })

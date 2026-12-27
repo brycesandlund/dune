@@ -1,5 +1,7 @@
 import { yields } from './campaign/fieldLife.ts'
 import { SPRINT_SPEED } from './player.ts'
+import { airEndurance } from './airspace.ts'
+import { cellSeconds, linkRadius, stingRange } from './seeker.ts'
 import { boost } from './flight.ts'
 import { maxFlasks } from './stores.ts'
 import { reserve } from './sites.ts'
@@ -11,6 +13,36 @@ import { maxWorms, disturbance } from './worm.ts'
 // references select source snippets for the hosted and local readers.
 export function recall(line: string) {
   const asks = (t: RegExp) => t.test(line.toLowerCase())
+  if (asks(/hunter.?seeker|seeker|drone|remote dart/))
+    return {
+      source: 'seeker.ts',
+      symbol: 'const linkRadius',
+      words: `Buy a Hunter-Seeker in Arrakeen or look in the hidden reserve. Equip it with Q, then click from cover. Your body stays there. Steer with the mouse and WASD, use Space and C to rise and descend. The link lasts ${cellSeconds} seconds within ${linkRadius} metres. Click again to strike straight ahead up to ${stingRange} metres or press E to recall it. A shield can stop the dart.`,
+    }
+  if (asks(/fuel|refill|tank|endurance/) && asks(/thopter|aircraft|plane|pilot|wing|ship/))
+    return {
+      source: 'airspace.ts',
+      symbol: 'const airEndurance',
+      words: `Each ornithopter has one tank for the crew. You have about ${airEndurance / 60} minutes at cruise, less if you boost. Land within 45 metres of an intact pad, stop and have everyone exit. Your last crewmate out triggers the refill.`,
+    }
+  if (
+    asks(
+      /crash|collis|collid|turbulen|storm.*(?:fly|flight|wing)|(?:pilot|fly|flight|thopter|aircraft|harness).*storm/,
+    )
+  )
+    return {
+      source: 'airspace.ts',
+      symbol: 'function turbulence',
+      words:
+        'Keep height and look for open ground. Storm gusts can carry you sideways or push you down. Give your wings room around towers and ships. Descend gently with C. Boosting into a dive can kill the whole crew.',
+    }
+  if (asks(/vision|glimpse/) && asks(/map|find|pin|where|direction|bearing/))
+    return {
+      source: 'visionMap.ts',
+      symbol: 'function waypoint',
+      words:
+        'Open Inventory and look under Spice visions. Each place has a bearing and a distance from here. Pin a destination if you have a paracompass. Follow the bearing to the entrance first, then check it again inside.',
+    }
   if (asks(/\bfield notes\b|surveyor.s journal/))
     return {
       source: 'landmarks.ts',
@@ -27,7 +59,7 @@ export function recall(line: string) {
       source: 'spice.ts',
       symbol: 'function disturbance',
       words:
-        'Stand on spice where a storm, low wings, a harvester or a blast lifts sand. In a sietch, linger near a water keeper. Press B to accept food or to leave a vision. Time keeps moving while you see it.',
+        'Stand on spice where a storm, low wings, a harvester or a blast lifts sand. In a sietch, linger near a water keeper. Press B to accept food or to leave a vision. Your pack remembers the bearing and distance.',
     }
   if (
     asks(
@@ -69,12 +101,19 @@ export function recall(line: string) {
       words:
         'Follow the rescue cross towards your fallen companion. Get within three metres with a clear view and press E. A fallen traveller has thirty minutes of connected time to be revived.',
     }
+  if (asks(/beacon|signal.*(?:party|friend|traveller)/))
+    return {
+      source: 'online/protocol.ts',
+      symbol: 'const BEACON_SECONDS',
+      words:
+        'Find a signal beacon in a salvage yard or buy one at the market. Cycle to it with Q and click to mark this spot for ninety seconds. Other travellers hear a chirp and see a turquoise bearing. Click again to cancel it.',
+    }
   if (asks(/suspens|harness|fuel/))
     return {
       source: 'stores.ts',
       symbol: 'function burnFuel',
       words:
-        'Toggle the harness with V. A full tank lasts about two minutes in level flight. Hovering costs fuel too. Climbing and boosting burn it faster. Find a stocked harness case in a salvage yard and press E there to refuel.',
+        'Toggle the harness with V. A full tank lasts about four minutes in level flight. Hovering costs fuel too. Climbing and boosting burn it faster. Find a stocked harness case in a salvage yard and press E there to refuel.',
     }
   if (asks(/reload|ammo|ammunition|magazines?|\bclips?\b/))
     return {
@@ -149,7 +188,7 @@ export function recall(line: string) {
   if (asks(/fly|thopter|pilot|flight|land(ing)?\b|take off|aircraft/))
     return {
       source: 'flight.ts',
-      symbol: 'fly(dt',
+      symbol: '  fly(',
       words:
         'Press E to board at the old tower or at one of four city pads. First aboard pilots. Six more can aim the laser, fire rockets, mark targets and reload. Space lifts you. Shift boosts you to ' +
         Math.round(3.6 * boost) +

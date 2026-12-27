@@ -38,6 +38,8 @@ export const supplies = {
   handbook: 'Atreides handbook',
   notes: 'Field notes',
   burner: 'Stone burner',
+  beacon: 'Signal beacon',
+  seeker: 'Hunter-Seeker',
   suspensor: 'Suspensor harness',
   stillsuit: 'Stillsuit',
   extractor: 'Deathstill siphon',
@@ -65,6 +67,7 @@ export function camp(site: Basin): Find[] {
     cache('sword', 29, -13),
     cache('shield', 44, 18),
     cache('suspensor', 39, 18),
+    cache('beacon', -1, 3),
   ]
   // A surveyor's journal sometimes survives in an outlying salvage yard.
   // Use the yard, not its visitor count, so every traveller sees the same case.
@@ -113,7 +116,10 @@ export function crewCamp(site: Basin, players: number): Find[] {
 export function buriedLoot(): Find[] {
   return burrows.flatMap<Find>((b) =>
     b.vault
-      ? [{ id: 'burner', ...under(b, 9, -15) }]
+      ? [
+          { id: 'burner', ...under(b, 9, -15) },
+          { id: 'seeker', ...under(b, -9, -15) },
+        ]
       : [
           { id: 'stillsuit', ...under(b, -7.8, -16) },
           { id: 'crysknife', ...under(b, 10, -14) },

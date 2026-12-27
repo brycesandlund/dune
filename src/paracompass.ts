@@ -3,7 +3,7 @@ import { inSouth } from './campaign/atlas.ts'
 import { DEEP } from './geography.ts'
 import { west } from './cycle.ts'
 import type { Site } from './sites.ts'
-import { CELL, cellKey, type Exploration } from './exploration.ts'
+import { CELL, cellKey, cellLocation, type Exploration } from './exploration.ts'
 import { clamp, HALF, N, STEP, type Terrain } from './terrain.ts'
 
 // Paint a small, world-aligned chart with a margin. Walking translates it
@@ -20,12 +20,13 @@ const colors = {
 const REVEAL = 54
 const SIZE = 544
 const MARGIN = 20
+export const MAX_RADIUS = 900
 
 // Normalize trackpad pixels and mouse notches. Limit large momentum
 // events so a single flick never skips the entire range.
 export function zoomRadius(radius: number, deltaY: number, mode: number) {
   const pixels = deltaY * (mode === 1 ? 32 : mode === 2 ? 300 : 1)
-  return clamp(radius * Math.exp(clamp(pixels * 0.002, -0.55, 0.55)), 45, 270)
+  return clamp(radius * Math.exp(clamp(pixels * 0.002, -0.55, 0.55)), 45, MAX_RADIUS)
 }
 // East points right and north points up, using the same pole as coordinates().
 export const northRotation = Math.atan2(-west.z, -west.x)
@@ -62,11 +63,17 @@ function relief(ctx: CanvasRenderingContext2D, terrain: Terrain, x: number, z: n
   const pixels = image.data
   let p = 0
   for (let row = 0; row < SIZE; row++) {
-    const base = (top - Math.floor(row / detail)) * N + left
-    const v = (row % detail) / detail
+    const y = top - Math.floor(row / detail)
+    const base = y * N + left
+    const v = row / detail - Math.floor(row / detail)
     for (let col = 0; col < SIZE; col++) {
       const k = base + Math.floor(col / detail)
-      const u = (col % detail) / detail
+      if (y <= 0 || y >= N || k < y * N || k >= (y + 1) * N - 1) {
+        // Never wrap into the next terrain row while streaming a new strip.
+        p += 4
+        continue
+      }
+      const u = col / detail - Math.floor(col / detail)
       const h = height[k]
       const dx = height[k + 1] - h,
         dy = height[k - N] - h
@@ -125,7 +132,13 @@ export function paracompass(terrain: Terrain, exploration: Exploration) {
     halfChart = SIZE / (2 * scale)
   let hideBar: number
   function zoom(delta: number, mode: number) {
-    target = zoomRadius(target, delta, mode)
+    setRadius(zoomRadius(target, delta, mode))
+  }
+  // On touchscreens the instrument cycles through four readable ranges.
+  bezel.onclick = () =>
+    setRadius(target < 90 ? 90 : target < 300 ? 300 : target < MAX_RADIUS ? MAX_RADIUS : 45)
+  function setRadius(value: number) {
+    target = value
     bar.classList.add('show')
     clearTimeout(hideBar)
     hideBar = window.setTimeout(() => bar.classList.remove('show'), 1500)
@@ -136,13 +149,24 @@ export function paracompass(terrain: Terrain, exploration: Exploration) {
     const reach = halfChart + REVEAL
     const brush = REVEAL * scale
     revealed.clearRect(0, 0, SIZE, SIZE)
-    for (let j = Math.ceil((centerZ - reach) / CELL); j * CELL <= centerZ + reach; j++) {
-      for (let i = Math.ceil((centerX - reach) / CELL); i * CELL <= centerX + reach; i++) {
-        if (!exploration.cells.has(cellKey(i, j))) continue
-        const x = (halfChart + i * CELL - centerX) * scale
-        const y = (halfChart + centerZ - j * CELL) * scale
-        revealed.drawImage(stamp.canvas, x - brush, y - brush, 2 * brush, 2 * brush)
+    const xi = Math.ceil((centerX - reach) / CELL),
+      xf = Math.floor((centerX + reach) / CELL)
+    const zi = Math.ceil((centerZ - reach) / CELL),
+      zf = Math.floor((centerZ + reach) / CELL)
+    const mark = (i: number, j: number) => {
+      const x = (halfChart + i * CELL - centerX) * scale
+      const y = (halfChart + centerZ - j * CELL) * scale
+      revealed.drawImage(stamp.canvas, x - brush, y - brush, 2 * brush, 2 * brush)
+    }
+    // Wide views are usually sparse. Visit the shorter of the two lists.
+    if (exploration.cells.size < (xf - xi + 1) * (zf - zi + 1)) {
+      for (const key of exploration.cells) {
+        const { i, j } = cellLocation(key)
+        if (i >= xi && i <= xf && j >= zi && j <= zf) mark(i, j)
       }
+    } else {
+      for (let j = zi; j <= zf; j++)
+        for (let i = xi; i <= xf; i++) if (exploration.cells.has(cellKey(i, j))) mark(i, j)
     }
     revealed.globalCompositeOperation = 'source-in'
     revealed.drawImage(ground.canvas, 0, 0)
@@ -175,24 +199,42 @@ export function paracompass(terrain: Terrain, exploration: Exploration) {
     chart.globalCompositeOperation = 'source-over'
   }
 
-  function markRescues(x: number, z: number, beacons: Beacon[]) {
+  type Pin = Pick<Beacon, 'x' | 'z' | 'name'>
+  function markCalls(x: number, z: number, beacons: Beacon[], signals: Beacon[], sights: Pin[]) {
     let count = 0
-    for (const b of beacons) {
-      if (inSouth(b) !== inSouth({ x, z })) continue
-      let pin = pins.children[count++] as HTMLElement | undefined
-      if (!pin) {
-        pin = document.createElement('i')
-        pins.append(pin)
+    // Draw the rescue crosses last so a shared bearing stays readable.
+    for (const group of [sights, signals, beacons])
+      for (const b of group) {
+        if (inSouth(b) !== inSouth({ x, z })) continue
+        // The most recent vision keeps a rim pointer while out of range.
+        if (group === sights && b !== sights.at(-1) && Math.hypot(b.x - x, b.z - z) > radius) continue
+        let pin = pins.children[count++] as HTMLElement | undefined
+        if (!pin) {
+          pin = document.createElement('i')
+          pins.append(pin)
+        }
+        const { left, top, angle, edge } = rescuePin(b.x - x, b.z - z, radius)
+        pin.style.left = left + '%'
+        pin.style.top = top + '%'
+        pin.style.setProperty('--toward', angle + 'rad')
+        pin.classList.toggle('edge', edge)
+        pin.classList.toggle('signal', group === signals)
+        pin.classList.toggle('sight', group === sights)
+        pin.classList.toggle('tracked', group === sights && b === sights.at(-1))
+        if (pin.title !== b.name) pin.title = b.name
       }
-      const { left, top, angle, edge } = rescuePin(b.x - x, b.z - z, radius)
-      pin.style.left = left + '%'
-      pin.style.top = top + '%'
-      pin.style.setProperty('--toward', angle + 'rad')
-      pin.classList.toggle('edge', edge)
-    }
     while (pins.childElementCount > count) pins.lastElementChild!.remove()
   }
-  function update(x: number, z: number, yaw: number, flags: Site[], dt: number, beacons: Beacon[] = []) {
+  function update(
+    x: number,
+    z: number,
+    yaw: number,
+    flags: Site[],
+    dt: number,
+    beacons: Beacon[] = [],
+    signals: Beacon[] = [],
+    sights: Pin[] = [],
+  ) {
     bezel.hidden = false
     const bed = terrain.conditions(x, z)
     const label = bed.drum > 0.1 ? 'Drum sand' : bed.wormTerritory ? 'Worm territory' : ''
@@ -205,16 +247,20 @@ export function paracompass(terrain: Terrain, exploration: Exploration) {
       radius += (target - radius) * (1 - Math.exp(-dt * 18))
       if (Math.abs(target - radius) < 0.1) radius = target
       // The circular opening occupies 86% of the housing diameter.
-      const metres = radius < 75 ? 25 : radius < 150 ? 50 : 100
+      const metres = radius < 75 ? 25 : radius < 150 ? 50 : radius < 350 ? 100 : radius < 700 ? 200 : 500
       bar.style.width = (43 * metres) / radius + '%'
       if (bar.textContent !== metres + ' m') bar.textContent = metres + ' m'
     }
     // More samples per terrain cell at close range. Leave a small dead
     // band at each boundary so trackpad jitter doesn't rebuild the chart.
     let next = detail
-    if (radius < 55) next = 4
-    else if (radius > 130) next = 1
-    else if ((detail === 4 && radius > 62) || (detail === 1 && radius < 115)) next = 2
+    // At full range sample every third terrain point. The chart always
+    // includes the visible circle plus the margin for recentring.
+    if (radius > 630) next = 1 / 3
+    else if (radius > 300 && (detail !== 1 / 3 || radius < 590)) next = 1 / 2
+    else if (radius > 130 && radius <= 300 && (detail >= 1 || radius < 265)) next = 1
+    else if (radius < 55) next = 4
+    else if ((detail === 4 && radius > 62) || (detail <= 1 && radius < 115)) next = 2
     if (next !== detail || Math.max(Math.abs(x - centerX), Math.abs(z - centerZ)) > MARGIN) {
       detail = next
       scale = detail / STEP
@@ -230,7 +276,8 @@ export function paracompass(terrain: Terrain, exploration: Exploration) {
     const dx = ((centerX - x) * 50) / halfChart
     const dy = ((z - centerZ) * 50) / halfChart
     map.style.transform = `translate(-50%, -50%) scale(${halfChart / radius}) rotate(${northRotation}rad) translate(${dx}%, ${dy}%)`
-    if (beacons.length || pins.childElementCount) markRescues(x, z, beacons)
+    if (sights.length || beacons.length || signals.length || pins.childElementCount)
+      markCalls(x, z, beacons, signals, sights)
     needle.style.transform = `rotate(${yaw + northRotation}rad)`
   }
   return { update, zoom }

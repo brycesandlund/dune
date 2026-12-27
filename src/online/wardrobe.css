@@ -177,7 +177,9 @@
 #lobby #chosenName {
   display: block;
   margin: -4px 0 17px;
-  font-size: 29px;
+  height: 46px;
+  width: 100%;
+  font-size: 22px;
   line-height: 1.2;
   color: #ffdda7;
   letter-spacing: 0.025em;

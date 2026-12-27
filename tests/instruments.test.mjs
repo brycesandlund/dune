@@ -142,7 +142,7 @@ test('paracompass normalizes wheel units, reverses small scrolls and bounds larg
     high = zoomRadius(high, 1, 2)
   }
   assert.equal(low, 45)
-  assert.equal(high, 270)
+  assert.equal(high, 900)
 })
 
 test('the scope preserves the paracompass bearing and magnifies the projection at every power', async () => {

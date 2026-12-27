@@ -1,7 +1,7 @@
 import './online.css'
 import { wardrobe } from './wardrobe.ts'
 import { lobbyMusic } from '../music/lobby.ts'
-import { Channel } from './channel.ts'
+import { Channel, WorldChanged } from './channel.ts'
 import { CAPACITY, type Profile, type Sex } from './protocol.ts'
 
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -49,7 +49,7 @@ async function request<T>(path = '', body?: object): Promise<T> {
   return reply.json()
 }
 
-export function lobby(params: URLSearchParams, level: number) {
+export function lobby(params: URLSearchParams, level: number, canManage: boolean) {
   return new Promise<Channel>((resolve) => {
     const root = get('lobby'),
       form = get<HTMLFormElement>('joinWorld')
@@ -67,21 +67,36 @@ export function lobby(params: URLSearchParams, level: number) {
       generate = get<HTMLButtonElement>('generateKey')
     const gathering = get('gathering')
     const start = get<HTMLButtonElement>('startWorld')
+    const fresh = get<HTMLButtonElement>('freshWorld')
+    const archive = get<HTMLDialogElement>('archiveWorld')
+    const confirm = get<HTMLButtonElement>('confirmArchive')
     const invite = get('inviteParty')
-    let party: Sex | undefined
     let launching = false
     let theme: ReturnType<typeof lobbyMusic> | undefined
-    let worlds: Profile['worlds'] = []
+    let stage: Profile['stage']
     let loading = false,
       available = false
     root.hidden = false
-    function refresh() {
+    function refresh(data: Profile, keepLook = false) {
+      seed = data.current
+      stage = data.stage
       status.textContent = ''
-      const old = worlds[0]
-      clothes.restore(old)
+      const old = data.worlds[0]
+      if (old || !keepLook) clothes.restore(old)
       get('chooseTraveller').hidden = !!old
       past.hidden = !old
-      join.querySelector('span')!.textContent = old ? 'Continue' : 'Join world'
+      fresh.hidden = !canManage || data.stage !== 'live'
+      get('joinLead').textContent =
+        data.stage === 'live'
+          ? 'Join your party in the shared desert.'
+          : data.stage === 'gathering'
+            ? 'Your party is gathering for Day 1.'
+            : 'Gather your party before Day 1 begins.'
+      join.querySelector('span')!.textContent = old
+        ? 'Continue'
+        : canManage && !data.stage
+          ? 'New world'
+          : 'Join world'
       if (old) {
         past.querySelector('strong')!.textContent = old.sex === 'woman' ? 'Woman' : 'Man'
         past.querySelector('small')!.textContent = old.down
@@ -89,29 +104,28 @@ export function lobby(params: URLSearchParams, level: number) {
           : 'Returning'
       }
     }
-    function show(data: Profile) {
-      worlds = data.worlds
+    function show(data: Profile, keepLook = false) {
       theme ??= lobbyMusic(get<HTMLButtonElement>('lobbyMusic'), level)
-      seed = data.current
-      party = partyInvite(seed)
-      refresh()
+      refresh(data, keepLook)
+      const party = partyInvite(seed)
       available = true
       join.disabled = recovery.disabled = false
-      if (party) {
-        const sex = party
-        party = undefined
-        if (!worlds.length) {
-          form.querySelector<HTMLInputElement>('input[name="traveller"][value="' + sex + '"]')!.checked =
-            true
-          form.requestSubmit()
-        }
+      if (party && !data.worlds.length) {
+        form.querySelector<HTMLInputElement>('input[name="traveller"][value="' + party + '"]')!.checked =
+          true
+        get('chooseTraveller').dispatchEvent(new Event('change'))
+        form.requestSubmit()
       }
     }
-    function load() {
-      join.disabled = true
+    function load(keepLook = false, message = '') {
+      available = false
+      join.disabled = recovery.disabled = fresh.hidden = true
       status.textContent = 'Connecting…'
       request<Profile>()
-        .then(show)
+        .then((data) => {
+          show(data, keepLook)
+          if (!loading) status.textContent = message
+        })
         .catch(() => {
           status.textContent = 'World server unavailable.'
           join.querySelector('span')!.textContent = 'Reconnect'
@@ -119,6 +133,27 @@ export function lobby(params: URLSearchParams, level: number) {
         })
     }
     load()
+    fresh.onclick = () => archive.showModal()
+    get('closeArchive').onclick = get('cancelArchive').onclick = () => archive.close()
+    confirm.onclick = async () => {
+      if (loading || fresh.hidden) return
+      loading = confirm.disabled = form.inert = recovery.disabled = true
+      archive.close()
+      status.textContent = 'Opening a new lobby…'
+      try {
+        const data = await request<Profile>('/fresh', { current: seed })
+        refresh(data, true)
+      } catch {
+        // If the reply was lost or someone already switched, find the
+        // current lobby instead of submitting a second archive request.
+        load(true, 'The lobby has been refreshed. Check the world before continuing.')
+        return
+      } finally {
+        loading = confirm.disabled = form.inert = false
+        recovery.disabled = !available
+      }
+      form.requestSubmit()
+    }
     recovery.onclick = () => backup.showModal()
     backup.querySelector('button')!.onclick = () => backup.close()
     backup.onclose = () => {
@@ -164,6 +199,17 @@ export function lobby(params: URLSearchParams, level: number) {
         button.disabled = false
       }
     }
+    function showGathering(active: boolean) {
+      gathering.hidden = get('waitingActions').hidden = !active
+      get('arrival').hidden = get('arrivalActions').hidden = active
+      form.inert = false
+      status.textContent = ''
+    }
+    function launch() {
+      launching = true
+      get('groupMessage').textContent = 'Opening the desert…'
+      form.inert = true
+    }
     form.onsubmit = async (e) => {
       e.preventDefault()
       if (!available) {
@@ -171,25 +217,37 @@ export function lobby(params: URLSearchParams, level: number) {
         return
       }
       if (loading) return
-
-      const sex = new FormData(form).get('traveller') === 'woman' ? 'woman' : 'man'
       loading = true
       form.inert = recovery.disabled = true
       status.textContent = 'Joining world…'
       try {
         launching = false
-        const channel = await Channel.open(
-          seed,
-          sex,
-          ({ host, count }, begin, leave) => {
+        // Someone else can start Day 1 while the Mac is still on its
+        // original New world screen. Never silently turn that into Join.
+        if (canManage && !stage) {
+          const current = await request<Profile>()
+          if (current.stage === 'live') {
+            refresh(current, true)
+            form.inert = loading = recovery.disabled = false
+            archive.showModal()
+            return
+          }
+          seed = current.current
+        }
+        const channel = await Channel.open(seed, {
+          look: clothes.look,
+          async finish() {
+            launch()
+            await clothes.finish()
+          },
+          waiting({ host, count }, begin, leave) {
             if (launching) return
-            form.hidden = true
-            gathering.hidden = false
+            showGathering(true)
             get('groupSeed').textContent = 'Dune World'
             get('groupTitle').textContent = host ? 'Start world?' : 'Gathering'
             get('groupMessage').textContent = host
               ? 'Invite your group or set out alone. Day 1 begins in the morning.'
-              : 'Waiting for the host to start Day 1. Everyone here will enter together.'
+              : 'Waiting for the host to start Day 1.'
             get('groupCount').textContent =
               count + (count === 1 ? ' traveller' : ' travellers') + ' ready'
             const seats = get('partySeats')
@@ -202,9 +260,7 @@ export function lobby(params: URLSearchParams, level: number) {
             start.hidden = !host
             start.onclick = () => {
               if (launching) return
-              launching = true
-              get('groupMessage').textContent = 'Opening the desert…'
-              gathering.inert = true
+              launch()
               begin()
             }
             get('backSeed').onclick = leave
@@ -212,19 +268,18 @@ export function lobby(params: URLSearchParams, level: number) {
               invite.textContent = (await copyLink()) || 'Copy invite'
             }
           },
-          clothes.choose(),
-        )
+        })
         clothes.remember()
         theme?.stop()
         root.remove()
         resolve(channel)
       } catch (error) {
-        gathering.hidden = true
-        gathering.inert = form.hidden = false
+        showGathering(false)
         invite.textContent = 'Copy invite'
-        status.textContent = (error as Error).message
-        loading = false
-        form.inert = recovery.disabled = false
+        loading = recovery.disabled = false
+        const message = (error as Error).message
+        if (error instanceof WorldChanged || launching) load(true, message)
+        else status.textContent = message
       }
     }
   })

@@ -48,7 +48,37 @@
   min-height: 36px;
   color: #fff0d6dc;
 }
+#lobbyGraphics {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  position: relative;
+  height: 40px;
+  cursor: pointer;
+  border: 0;
+  white-space: nowrap;
+}
+#lobbyGraphics select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  font-size: 16px;
+}
+#lobbyGraphics:focus-within {
+  outline: 1px solid #ffcf87;
+  outline-offset: 3px;
+}
+#lobbyGraphics strong {
+  color: #ffcf87;
+  font-weight: 500;
+}
+#lobbyGraphics:hover {
+  color: #ffcf87;
+}
 #testVisit {
+  margin-right: clamp(16px, 3vw, 50px);
   gap: 12px;
   text-decoration: none;
   color: inherit;
@@ -63,7 +93,7 @@
 #testVisit:hover {
   color: #ffcf87;
 }
-:is(#joinWorld, #gathering) {
+#joinWorld {
   margin: 32px 0 16px clamp(0px, 3.3vw, 74px);
   width: min(386px, 100%);
   flex-shrink: 0;
@@ -77,7 +107,7 @@
   margin: 0 0 0 -0.04em;
   text-transform: uppercase;
 }
-:is(#joinWorld, #gathering) p {
+#joinWorld p {
   font-size: clamp(16px, 1.35vw, 19px);
   line-height: 1.4;
   letter-spacing: 0.025em;
@@ -224,6 +254,47 @@
   justify-content: space-between;
   height: 59px;
 }
+#arrivalActions:has(#freshWorld:not([hidden])) {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 10px;
+}
+#arrivalActions:has(#freshWorld:not([hidden])) #join {
+  padding: 0 18px;
+  min-width: 0;
+  gap: 8px;
+}
+#freshWorld {
+  border: 1px solid #ffe5bd80;
+  background: #20150f80;
+  border-radius: 2px;
+  min-height: 48px;
+  gap: 7px;
+  letter-spacing: 0.13em;
+}
+#freshWorld:hover {
+  background: #e1ae692d;
+  border-color: #ffcf87;
+}
+#archiveWorld::backdrop {
+  background: #10090694;
+  backdrop-filter: blur(6px);
+}
+.archiveActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 24px;
+}
+#confirmArchive {
+  min-width: 0;
+  padding: 0 22px;
+  height: 48px;
+}
+#joinStatus:empty {
+  display: none;
+}
 #gathering h1 {
   font-size: clamp(26px, 7vw, 43px);
   letter-spacing: 0.075em;
@@ -239,7 +310,7 @@
 #partySeats {
   display: flex;
   gap: 7px;
-  margin: 13px 0 34px;
+  margin: 11px 0 0;
 }
 #partySeats i {
   flex: 1;
@@ -250,10 +321,13 @@
   background: #ffd08a;
   box-shadow: 0 0 12px #ffb76960;
 }
-#gathering .seedLabel {
+#joinWorld #groupMessage {
+  margin-bottom: 18px;
+}
+#waitingActions .seedLabel {
   margin-top: 20px;
 }
-#gathering .mono:hover,
+#waitingActions .mono:hover,
 #lobbyMusic:hover {
   color: #ffc578;
 }
@@ -268,12 +342,34 @@
 #lobbyMusic[aria-pressed='true'] svg {
   color: #ffd08a;
 }
+@media (max-width: 700px) {
+  #lobbyMusic + span {
+    display: none;
+  }
+  #lobbyGraphics {
+    gap: 6px;
+  }
+}
 @media (max-width: 540px) {
   #lobbyMusic {
     margin-right: 0;
   }
-  #lobbyMusic + span {
+  #testVisit:not([hidden]) + #lobbyGraphics span {
     display: none;
+  }
+}
+@media (max-width: 390px) {
+  #testVisit:not([hidden]) ~ #lobbyMusic span,
+  #lobbyGraphics > svg:first-child {
+    display: none;
+  }
+  #testVisit {
+    margin-right: 4px;
+    gap: 6px;
+  }
+  #lobbyMusic {
+    padding-inline: 2px;
+    gap: 6px;
   }
 }
 #lobby button:disabled {
@@ -361,7 +457,7 @@
     background-size: cover;
     background-position: 66% center;
   }
-  :is(#joinWorld, #gathering) {
+  #joinWorld {
     margin: auto 0 2vh;
     padding-top: 19vh;
     align-self: center;
@@ -385,16 +481,29 @@
     gap: 8px;
   }
 }
+@media (max-width: 370px) {
+  #arrivalActions:has(#freshWorld:not([hidden])) {
+    grid-template-columns: 1fr 1fr;
+  }
+  #arrivalActions:has(#freshWorld:not([hidden])) #join {
+    justify-content: center;
+    padding: 0 5px;
+    font-size: 11px;
+  }
+  #arrivalActions:has(#freshWorld:not([hidden])) #join svg {
+    display: none;
+  }
+}
 @media (max-height: 680px) {
-  :is(#joinWorld, #gathering) {
+  #joinWorld {
     padding-top: 0;
     margin-top: 14px;
     margin-bottom: 0;
   }
-  :is(#joinWorld, #gathering) h1 {
+  #joinWorld h1 {
     font-size: clamp(34px, 7vh, 56px);
   }
-  :is(#joinWorld, #gathering) p {
+  #joinWorld p {
     margin: 6px 0 14px;
   }
   #chooseTraveller,
@@ -406,6 +515,138 @@
   }
 }
 
+@media (max-height: 650px) and (max-width: 559px) {
+  #lobby {
+    padding-block: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-bottom));
+  }
+  #groupSeed {
+    display: none;
+  }
+  #lobby #gathering h1 {
+    font-size: clamp(25px, 7.4vw, 34px);
+  }
+  #joinWorld #groupMessage {
+    margin-bottom: 10px;
+    font-size: 15px;
+  }
+  #lobby #joinWorld {
+    margin: auto 0;
+  }
+  #lobby #joinWorld #chooseTraveller {
+    margin: 12px 0 8px;
+  }
+  #chooseTraveller span {
+    height: 43px;
+  }
+  #lobby #joinWorld #tailor {
+    margin-bottom: 10px;
+    gap: 9px;
+  }
+  #tailor .editLook {
+    font-size: 11px;
+  }
+  #lobby #waitingActions .seedLabel {
+    margin: 9px 0 0;
+  }
+  #partySeats {
+    margin-top: 7px;
+  }
+  #joinWorld :is(#join, #startWorld) {
+    height: 48px;
+  }
+}
+/* Short landscape screens keep the party together on the left and the
+   traveller and launch controls in a single stack on the right. */
+@media (min-width: 560px) and (max-height: 550px) {
+  #lobby {
+    padding-block: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-bottom));
+    background-image:
+      linear-gradient(95deg, #1d1310df, #1d13106b 54%, #1d131096), url('/first-light.webp');
+    background-size: cover;
+    background-position: 60% center;
+  }
+  #lobby .ergTitle img {
+    width: 30px;
+    height: 30px;
+  }
+  #lobby header .secondary {
+    padding: 7px 0;
+  }
+  #lobby #joinWorld {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(272px, 1.1fr);
+    width: min(100%, 890px);
+    column-gap: clamp(14px, 5vw, 70px);
+    margin: auto 0;
+    padding: 0;
+    align-self: center;
+  }
+  #joinWorld > * {
+    grid-column: 2;
+    min-width: 0;
+  }
+  #joinWorld :is(#arrival, #gathering) {
+    grid-column: 1;
+    grid-row: 1 / span 5;
+    align-self: center;
+  }
+  #arrival h1 {
+    font-size: clamp(28px, 5.5vw, 48px);
+  }
+  #joinWorld #gathering h1 {
+    font-size: clamp(20px, 3.7vw, 35px);
+  }
+  #joinWorld p {
+    font-size: 15px;
+    margin-block: 10px;
+  }
+  #groupSeed {
+    margin-bottom: 10px;
+  }
+  #groupCount {
+    font-size: 16px;
+  }
+  #partySeats {
+    gap: 4px;
+  }
+  #lobby #joinWorld :is(#chooseTraveller, #returning) {
+    margin: 0 0 8px;
+  }
+  #chooseTraveller legend,
+  #returning .mono {
+    margin-bottom: 6px;
+  }
+  #chooseTraveller span {
+    height: 40px;
+  }
+  #joinWorld #tailor {
+    padding: 8px 12px;
+    margin: 0 0 10px;
+    gap: 10px;
+  }
+  #joinWorld #tailor strong {
+    font-size: 17px;
+  }
+  #joinWorld #tailor small {
+    font-size: 12px;
+  }
+  #joinWorld #tailor .editLook {
+    font-size: 11px;
+  }
+  #joinWorld :is(#startWorld, #join, #freshWorld) {
+    height: 45px;
+    min-height: 0;
+    font-size: 11px;
+  }
+  #waitingActions .seedLabel {
+    margin: 7px 0 0;
+  }
+  #lobby footer,
+  #lobby header .secondary {
+    font-size: 10px;
+    min-height: 32px;
+  }
+}
 body:not(.multiplayer) .shared {
   display: none;
 }

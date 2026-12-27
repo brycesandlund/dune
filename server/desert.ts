@@ -3,6 +3,7 @@ import { councilPlan } from '../src/campaign/refuge.ts'
 import { occupied } from '../src/campaign/house.ts'
 import { south, latitude, belt, rangeTo } from '../src/campaign/atlas.ts'
 import { Ground } from './ground.ts'
+import { sweptContact } from '../src/airspace.ts'
 import { Flight, landingPads } from '../src/flight.ts'
 import {
   shelter,
@@ -306,6 +307,7 @@ export class Desert {
       if (!m.engine.grounded) this.hulls.push(m.aircraft)
       this.sounds.push(m.engine)
     }
+    this.plane.placeSentry(time)
     if (this.plane.sentry.live) this.hulls.push(this.plane.hull)
     if (dt > 0) cutting(this.ground, this.sounds, worm, time, dt)
   }
@@ -324,6 +326,21 @@ export class Desert {
     for (const plot of this.plots.values()) resolve(p, plot, radius)
     for (const m of this.machines.values()) resolve(p, m, radius)
     for (const f of this.fleet) if (f.stopped && !f.consumed) resolve(p, f.dock, radius)
+  }
+  // The centre rays in Flight handle terrain following. Test the full
+  // extended wings against solids, including off-axis towers and gantries.
+  // Ignore overlap at the start so blades can unfold on a crowded pad.
+  sweepAircraft(shape: Structure, move: Direction) {
+    const fixed = { x: 0, y: 0, z: 0 }
+    let impact = 0
+    const check = (obstacle: Structure) => {
+      impact = Math.max(impact, sweptContact(shape, move, obstacle, fixed, true))
+    }
+    if (this.war) for (const i of this.war.lost) check(falls[i])
+    for (const plot of this.plots.values()) check(plot)
+    for (const m of this.machines.values()) check(m)
+    for (const f of this.fleet) if (!f.active && !f.consumed) check(f.dock)
+    return impact
   }
   trace(p: Direction, v: Direction, range: number, ignoreDock?: Flight) {
     if (this.war) for (const i of this.war.lost) range = obstruction(p, v, range, falls[i])

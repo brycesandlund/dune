@@ -184,9 +184,25 @@ export function castShadows(scene: Scene, receivers: ShaderMaterial[]) {
     moving.push(caster)
     return caster
   }
+  // Keep the near pass responsive. Only refresh the distant map together
+  // with its projection, so the previous texture stays anchored in space.
+  let interval = 1,
+    frame = 0
+  function cadence(frames: number) {
+    interval = frames
+    frame = 0
+    wide.depth.refreshRate = frames === 1 ? 1 : 0
+  }
+  const origin = new Vector3()
   function draw(meshes: Mesh[], eye: Vector3, sun: Vector3) {
-    wide.draw(meshes, eye, sun)
+    if (frame === 0 || Vector3.DistanceSquared(origin, eye) > 36) {
+      origin.copyFrom(eye)
+      wide.draw(meshes, eye, sun)
+      if (interval > 1) wide.depth.resetRefreshCounter()
+      frame = interval
+    }
+    frame--
     near.draw(meshes, eye, sun)
   }
-  return { attach, draw }
+  return { attach, draw, cadence }
 }

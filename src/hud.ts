@@ -6,7 +6,7 @@ import {
   timeLabel,
   type Survival,
 } from './cycle.ts'
-import type { Beacon } from './online/protocol.ts'
+import type { Beacon, BeaconSignal } from './online/protocol.ts'
 import { inSouth } from './campaign/atlas.ts'
 import { isGun, magazine, ammunition, type Reload } from './stores.ts'
 import { has, type Journey } from './journey.ts'
@@ -108,42 +108,71 @@ const fuel = byId('fuel')
 const rounds = byId('rounds')
 const reloadStatus = byId('reloadStatus')
 
-const distress = byId('distress')
-const bearing = byId('distressBearing')
-export function rescueHud(p: Player, beacons: Beacon[]) {
-  distress.hidden = !beacons.length
-  if (!beacons.length) return
-  let nearest: Beacon | undefined
-  let distance = Infinity
-  for (const b of beacons) {
-    if (inSouth(b) !== inSouth(p)) continue
-    const d = Math.hypot(b.x - p.x, b.y - p.y, b.z - p.z)
-    if (d < distance) {
-      nearest = b
-      distance = d
+// Rescue crosses always retain a dedicated bearing. Live travellers
+// only disclose their location when they send a meeting point.
+type Observer = Pick<Player, 'x' | 'y' | 'z' | 'yaw'>
+function bearingHud(id: string) {
+  const row = byId(id)
+  const arrow = byId(id + 'Bearing')
+  return (p: Observer, calls: Beacon[], self?: string) => {
+    let nearest: Beacon | undefined
+    let distance = Infinity,
+      count = 0
+    for (const b of calls) {
+      if (b.id === self) continue
+      count++
+      if (inSouth(b) !== inSouth(p)) continue
+      const d = Math.hypot(b.x - p.x, b.y - p.y, b.z - p.z)
+      if (d < distance) {
+        nearest = b
+        distance = d
+      }
     }
+    row.hidden = !count
+    if (!count) return
+    const target = nearest ?? calls.find((q) => q.id !== self)!
+    const name = self ? target.name : 'Rescue'
+    arrow.style.display = nearest && distance > 2 ? '' : 'none'
+    const more = count > 1 ? '  +' + (count - 1) : ''
+    if (!nearest) return text(id + 'Range', name + (inSouth(p) ? ' · North' : ' · South') + more)
+    const dy = nearest.y - p.y
+    const height = distance < 40 && Math.abs(dy) > 3 ? (dy > 0 ? ' above' : ' below') : ''
+    text(id + 'Range', (self ? name + ' · ' : '') + Math.round(distance) + ' m' + height + more)
+    arrow.style.transform = 'rotate(' + (Math.atan2(nearest.x - p.x, nearest.z - p.z) - p.yaw) + 'rad)'
   }
-  bearing.style.display = nearest ? '' : 'none'
-  if (!nearest) return text('distressRange', inSouth(p) ? 'Rescue · North' : 'Rescue · South')
-  const dy = nearest.y - p.y
-  const height = distance < 40 && Math.abs(dy) > 3 ? (dy > 0 ? ' above' : ' below') : ''
-  text('distressRange', Math.round(distance) + ' m' + height)
-  bearing.style.transform = 'rotate(' + (Math.atan2(nearest.x - p.x, nearest.z - p.z) - p.yaw) + 'rad)'
+}
+export const rescueHud = bearingHud('distress')
+const meetingHud = bearingHud('rendezvous')
+const broadcast = byId('broadcast')
+export function beaconHud(p: Observer, signals: BeaconSignal[], self: string, now: number) {
+  meetingHud(p, signals, self)
+  const own = signals.find((q) => q.id === self)
+  broadcast.hidden = !own
+  if (own) {
+    const left = Math.max(0, Math.ceil(own.until - now))
+    text('broadcastTime', 'Sending · ' + Math.floor(left / 60) + ':' + numbers(left % 60))
+  }
 }
 
-export function storesHud(j: Journey, player: Player, reload?: Reload, mounted?: 'launcher' | 'lasgun') {
+export function storesHud(
+  j: Journey,
+  player: Player,
+  reload?: Reload,
+  mounted?: 'launcher' | 'lasgun',
+  tank?: number,
+) {
   const count = j.flasks ?? 0
   if (flasks.dataset.count !== String(count)) {
     flasks.dataset.count = String(count)
     flasks.setAttribute('aria-label', count + ' of 3 spare flasks')
     flasks.querySelectorAll('use').forEach((node, i) => node.classList.toggle('full', i < count))
   }
-  fuel.hidden = player.mounted || !has(j, 'suspensor')
+  fuel.hidden = tank === undefined && (player.mounted || !has(j, 'suspensor'))
   if (!fuel.hidden) {
-    const value = j.fuel ?? 1
+    const value = tank ?? j.fuel ?? 1
     text('charge', Math.ceil(value * 100) + '%')
     fuel.classList.toggle('low', value <= 0.2)
-    fuel.classList.toggle('engaged', player.floating)
+    fuel.classList.toggle('engaged', player.floating || tank !== undefined)
     fuel.style.setProperty('--level', String(value))
   }
   const gun = mounted ?? (player.mounted ? undefined : j.equipped)

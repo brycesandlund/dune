@@ -59,7 +59,7 @@ test('a triggered front stays on the same trajectory when an observer flies thro
   assert.equal(stormAt(9, 160, -140, preview).front, 1700 - stormSpeed * 10)
 })
 
-import { dustWeather } from '../src/storm.ts'
+import { dustWeather, weatherAt } from '../src/storm.ts'
 test('weather is shared by world clock, bounded and continuous across bands', () => {
   const sample = (seed) => Array.from({ length: 1800 }, (_, i) => dustWeather(seed, i))
 
@@ -85,4 +85,29 @@ test('light haze persists between passing dust banks without turning every day i
   }
   assert.ok(thick / total > 0.26 && thick / total < 0.36)
   assert.ok(clear / total > 0.5)
+})
+
+test('wind advances the same drift on late joins and strengthens in dusty weather', () => {
+  let clear = 0,
+    clearCount = 0,
+    dusty = 0,
+    dustyCount = 0
+  for (let seed = 0; seed < 12; seed++) {
+    assert.equal(weatherAt(seed, 0).drift, 0)
+    for (let t = 0; t <= 5400; t++) {
+      const { wind, dust, drift } = weatherAt(seed, t)
+      assert.ok(wind > 0.39 && wind < 1.65)
+      const speed = (weatherAt(seed, t + 0.001).drift - drift) / 0.001
+      assert.ok(Math.abs(speed - wind) < 0.00004)
+      if (dust > 0.58) {
+        dusty += wind
+        dustyCount++
+      }
+      if (dust < 0.22) {
+        clear += wind
+        clearCount++
+      }
+    }
+  }
+  assert.ok(dusty / dustyCount > clear / clearCount + 0.25)
 })

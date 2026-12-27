@@ -48,6 +48,7 @@ function position<T extends { x: number; y: number; z: number; yaw: number }>(a:
 export function peer(a: Other | undefined, b: Other, k: number) {
   if (!a || a.mounted !== b.mounted) return b
   const p = position(a, b, k)
+  if (a.punching && b.punching && a.firing >= b.firing) p.firing = mix(a.firing, b.firing, k)
   p.phase = mix(a.phase, b.phase, k)
   p.pitch = mix(a.pitch, b.pitch, k)
   p.stance = mix(a.stance, b.stance, k)

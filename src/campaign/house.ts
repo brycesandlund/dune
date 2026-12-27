@@ -22,7 +22,8 @@ export function occupied(w: War, time: number) {
   )
 }
 export const enlisted = (j: Journey) => j.marks.includes(iron)
-export const disarmed = (j: Journey) => !j.equipped && !hooksDrawn(j) && j.tool !== 'burner' && !j.shield
+export const disarmed = (j: Journey) =>
+  !j.equipped && !hooksDrawn(j) && j.tool !== 'burner' && j.tool !== 'seeker' && !j.shield
 export const trialPost: Posting = {
   id: 'prefect',
   role: 'guard',
@@ -59,6 +60,11 @@ export const remnant: Posting[] = [
 // patrol routes are independent of the procedural elevation at the site.
 export const outriders = guardPost(courierBasin(() => 0)).filter((q) => q.role !== 'guard')
 
+// An unarmed approach to the prefect is an invitation to parley.
+export function threatens(j: Journey, who: { local: boolean; post: Posting }, provoked = false) {
+  if (who.post.id === 'prefect' && !provoked && disarmed(j) && !pursuing(j, who)) return false
+  return opposes(j, who)
+}
 export function opposes(j: Journey, who: { local: boolean; post: Posting }) {
   if (pursuing(j, who)) return true
   if (!enlisted(j)) return !who.local

@@ -7,7 +7,7 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"
     />
     <meta name="theme-color" content="#211a17" />
-    <title>Dune World · The Great Erg</title>
+    <title>Dune World · Arrakis</title>
     <link rel="icon" type="image/svg+xml" href="/dune.svg" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
@@ -28,6 +28,10 @@
         </svg>
         <span></span>
         <strong></strong>
+        <div id="visionPath" hidden>
+          <div id="visionDial" aria-hidden="true"><i></i></div>
+          <div><b></b><small></small></div>
+        </div>
       </div>
       <button type="button" id="wakeVision"><kbd>B</kbd> Return</button>
     </div>
@@ -177,6 +181,10 @@
           <h3>Worn &amp; automatic</h3>
           <p id="packGear"></p>
         </section>
+        <section id="packVisions" hidden>
+          <h3>Spice visions</h3>
+          <div id="remembered"></div>
+        </section>
         <button id="packMemory" hidden>Ask ancestral memory <kbd>Shift + Enter</kbd></button>
       </div>
       <footer>
@@ -274,6 +282,20 @@
     <div id="rifle" hidden><span id="riflePower"></span></div>
     <div id="dot" hidden></div>
     <div id="armed" hidden></div>
+    <div id="seekerView" hidden>
+      <div class="linkReadings mono">
+        <span>Hunter-Seeker</span>
+        <span id="linkRange"></span>
+        <span id="linkTime"></span>
+      </div>
+      <svg class="needle" viewBox="-80 -52 160 104" fill="none" stroke="currentColor" aria-hidden="true">
+        <path d="M-78 0h37m82 0h37 M-54 -5v10m108-10v10 M-44 -3v6m88-6v6" stroke-opacity=".68" />
+        <path d="M-17 -20h-12v12m58 0v-12H17m0 40h12V8m-58 0v12h12 M-6 -29l6 6 6-6" stroke-width="1.5" />
+        <circle r="1.7" fill="currentColor" />
+      </svg>
+      <span id="linkCue" class="mono"></span>
+      <div class="linkActions mono">WASD fly · Space / C rise / sink · Click strike · E recall</div>
+    </div>
     <div id="stores" class="mono">
       <div id="distress" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z" /></svg>
@@ -281,6 +303,25 @@
         <svg id="distressBearing" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 22V3M4 11l8-8 8 8" />
         </svg>
+      </div>
+      <div id="rendezvous" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m12 3 9 9-9 9-9-9z" />
+          <circle cx="12" cy="12" r="2" />
+        </svg>
+        <span id="rendezvousRange"></span>
+        <svg id="rendezvousBearing" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 22V3M4 11l8-8 8 8" />
+        </svg>
+      </div>
+      <div id="broadcast" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M12 11v10M8 5a6 6 0 0 0 0 10M16 5a6 6 0 0 1 0 10M5 2a10 10 0 0 0 0 16M19 2a10 10 0 0 1 0 16"
+          />
+          <circle cx="12" cy="10" r="1.5" />
+        </svg>
+        <span id="broadcastTime"></span>
       </div>
       <div id="fuel" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -396,8 +437,8 @@
             <h2>Awaiting revival</h2>
             <p id="revivalClock"><span id="downCause"></span> · <time></time> left</p>
             <p id="revivalHelp">
-              Travellers can follow your rescue beacon and press E to revive you.<br />Leave the world to
-              pause the timer. When it runs out, this life ends.
+              A friend can follow your beacon and revive you. Anyone can pick up dropped gear.<br />
+              Leave to pause the timer. When it runs out, this life ends.
             </p>
             <p id="partyInvite" hidden>
               New World moves the party to a fresh desert.<br />
@@ -407,8 +448,7 @@
               <button id="respawn" type="button">Respawn at starting point</button>
               <div id="confirmRespawn" hidden>
                 <p>
-                  Start over here? You’ll lose your gear, skills and money. Your party stays in this
-                  world.
+                  Your skills and purse reset. Dropped gear stays behind. Your party stays in this world.
                 </p>
                 <button id="keepWaiting" type="button">Wait for revival</button>
                 <button id="startOver" type="button">Respawn</button>
@@ -515,10 +555,20 @@
           Browser storage unavailable. Changes apply only to this tab.
         </p>
         <label
+          ><span>Graphics quality<small id="qualityHint"></small></span
+          ><select id="quality" aria-label="Graphics quality" aria-describedby="qualityHint">
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select></label
+        >
+        <label
           ><span>Render resolution<small id="pixels"></small></span
           ><select id="res" aria-label="Render resolution">
             <option value="0">Auto</option>
             <option value="native">Native</option>
+            <option value="540">540p</option>
+            <option value="720">720p</option>
             <option value="1080">1080p</option>
             <option value="1440">1440p</option>
             <option value="2160">4K</option>
@@ -549,9 +599,6 @@
         </label>
         <label id="timeControl" hidden
           >Time of day<input id="sun" type="range" min="0" max="1439" value="936" /><output></output
-        ></label>
-        <label
-          >Wind<input id="wind" type="range" min="0" max="180" value="100" /><output></output
         ></label>
         <label
           >Volume<input id="volume" type="range" min="0" max="100" value="68" /><output></output
@@ -631,7 +678,7 @@
     <div id="stats" class="mono" hidden></div>
     <section id="lobby" aria-label="World selection" hidden>
       <header>
-        <div class="ergTitle"><img width="48" height="48" src="/sigil.svg" alt="" />The Great Erg</div>
+        <div class="ergTitle"><img width="48" height="48" src="/sigil.svg" alt="" />Arrakis</div>
         <button class="secondary" id="recovery" aria-haspopup="dialog" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path
@@ -644,8 +691,17 @@
         </button>
       </header>
       <form id="joinWorld">
-        <h1>Dune World</h1>
-        <p>Join your party in the shared desert.</p>
+        <div id="arrival">
+          <h1>Dune World</h1>
+          <p id="joinLead">Join your party in the shared desert.</p>
+        </div>
+        <section id="gathering" aria-labelledby="groupTitle" hidden>
+          <div class="mono" id="groupSeed"></div>
+          <h1 id="groupTitle">Start world?</h1>
+          <p id="groupMessage"></p>
+          <div id="groupCount" role="status"></div>
+          <div id="partySeats" aria-hidden="true"></div>
+        </section>
         <fieldset id="chooseTraveller">
           <legend class="mono">Traveller</legend>
           <label><input type="radio" name="traveller" value="man" checked /><span>Man</span></label>
@@ -658,16 +714,30 @@
           id="tailor"
           type="button"
           aria-haspopup="dialog"
-          aria-label="Generate a Fremen name and customize clothing"
+          aria-label="Choose a name and customize clothing"
         >
           <i aria-hidden="true"></i><span><strong></strong><small></small></span>
           <span class="editLook"
             >Customize <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M6 3l6 6-6 6" /></svg
           ></span>
         </button>
-        <button class="enter" id="join" disabled>
-          <span>Join world</span><svg viewBox="0 0 32 16"><path d="M0 8h30m-7-7 7 7-7 7" /></svg>
-        </button>
+        <div id="arrivalActions">
+          <button class="enter" id="join" disabled>
+            <span>Join world</span><svg viewBox="0 0 32 16"><path d="M0 8h30m-7-7 7 7-7 7" /></svg>
+          </button>
+          <button type="button" id="freshWorld" aria-haspopup="dialog" class="secondary" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18" /></svg>New world
+          </button>
+        </div>
+        <div id="waitingActions" hidden>
+          <button type="button" id="startWorld" class="enter">
+            Start world <svg viewBox="0 0 32 16"><path d="M0 8h30m-7-7 7 7-7 7" /></svg>
+          </button>
+          <div class="seedLabel">
+            <button type="button" id="backSeed" class="mono">Go back</button
+            ><button type="button" id="inviteParty" class="mono">Copy invite</button>
+          </div>
+        </div>
         <div role="status" id="joinStatus"></div>
       </form>
       <dialog id="wardrobe" aria-labelledby="tailorTitle">
@@ -678,16 +748,24 @@
               tabindex="0"
               aria-label="Clothing preview. Drag or use arrow keys to rotate."
             ></canvas>
-            <small id="turnHint">Drag to rotate</small>
+            <small id="turnHint" aria-live="polite">Drag to rotate</small>
           </div>
           <div id="swatches" class="swatchBook">
             <div class="bar">
               <h2 id="tailorTitle">Your traveller</h2>
               <button type="button" class="icon" aria-label="Cancel changes" id="closeTailor">×</button>
             </div>
-            <label for="chosenName" class="mono">Fremen name</label>
-            <output id="chosenName" for="nameIdea" aria-live="polite"></output>
-            <label for="nameIdea" class="mono">Inspiration</label>
+            <label for="chosenName" class="mono">Your name</label>
+            <input
+              id="chosenName"
+              maxlength="20"
+              required
+              spellcheck="false"
+              autocomplete="off"
+              autocapitalize="words"
+              placeholder="Choose a name"
+            />
+            <label for="nameIdea" class="mono">Generate from an idea · Optional</label>
             <div class="inspiration">
               <input id="nameIdea" placeholder="Quiet moon rider" maxlength="100" autocomplete="off" />
               <button type="button" id="generateNames" disabled>Generate</button>
@@ -701,29 +779,44 @@
           </div>
           <div class="finishLook">
             <button class="enter" id="saveLook">
-              Done <svg viewBox="0 0 26 18" aria-hidden="true"><path d="M1 9l7 7L25 1" /></svg>
+              <span>Done</span>
+              <svg viewBox="0 0 26 18" aria-hidden="true"><path d="M1 9l7 7L25 1" /></svg>
             </button>
           </div>
         </form>
       </dialog>
-      <section id="gathering" aria-labelledby="groupTitle" hidden>
-        <div class="mono" id="groupSeed"></div>
-        <h1 id="groupTitle">Start world?</h1>
-        <p id="groupMessage"></p>
-        <div id="groupCount" role="status"></div>
-        <div id="partySeats" aria-hidden="true"></div>
-        <button id="startWorld" class="enter">
-          Start world <svg viewBox="0 0 32 16"><path d="M0 8h30m-7-7 7 7-7 7" /></svg>
-        </button>
-        <div class="seedLabel">
-          <button id="backSeed" class="mono">Go back</button
-          ><button id="inviteParty" class="mono">Copy invite</button>
+      <dialog id="archiveWorld" aria-labelledby="archiveTitle" aria-describedby="archiveInfo">
+        <div class="bar">
+          <h2 id="archiveTitle">New world?</h2>
+          <button type="button" class="icon" id="closeArchive" aria-label="Cancel">×</button>
         </div>
-      </section>
+        <p id="archiveInfo">
+          The current world will be archived. Everyone playing will be invited to a fresh lobby and start
+          over on Day 1.
+        </p>
+        <div class="archiveActions">
+          <button type="button" id="cancelArchive" class="secondary" autofocus>Cancel</button>
+          <button type="button" id="confirmArchive" class="enter">New world</button>
+        </div>
+      </dialog>
       <footer class="mono">
         <a href="?stream" id="testVisit" hidden
           ><svg viewBox="0 0 24 24"><path d="M1 12h5l3-9 5 18 3-9h6" /></svg>Diagnostics</a
         >
+        <label id="lobbyGraphics">
+          <svg viewBox="0 0 20 18" width="20" height="18" aria-hidden="true">
+            <g fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="1.5" y="2" width="17" height="11.5" rx="1.4" />
+              <path d="M6 16.5h8M10 13.5v3" />
+            </g>
+          </svg>
+          <span>Graphics</span>
+          <strong></strong>
+          <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true">
+            <path fill="none" stroke="currentColor" stroke-width="1.4" d="m1 1 4 4 4-4" />
+          </svg>
+          <select id="arrivalQuality" aria-label="Graphics quality"></select>
+        </label>
         <button id="lobbyMusic" class="mono" aria-label="Play lobby music" hidden>
           <svg viewBox="0 0 22 18" width="22" height="18" aria-hidden="true">
             <path d="M2 7v4M6 4v10M10 1v16M14 5v8M18 3v12" stroke="currentColor" stroke-width="1.6" />

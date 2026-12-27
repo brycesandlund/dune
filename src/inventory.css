@@ -22,6 +22,48 @@
 body:has(#inventory:not([hidden])) :is(#collect, #hint, #armed, #dot, #paracompass, #fieldKeys, #mount) {
   display: none;
 }
+#remembered {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 16px;
+}
+#remembered > div {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--hair);
+}
+#remembered span {
+  color: #a6e7ff;
+  font-size: 21px;
+}
+#remembered div div {
+  font:
+    12px/1.55 'IBM Plex Mono',
+    monospace;
+  color: #afc6ce;
+  white-space: pre-line;
+}
+#remembered div div::first-line {
+  color: var(--paper);
+  font:
+    16px/1.5 'Jost Variable',
+    sans-serif;
+}
+#remembered button {
+  margin-left: auto;
+  min-width: 76px;
+  min-height: 42px;
+  border: 1px solid #a6e7ff5c;
+  color: #a6e7ff;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+#remembered button:is([aria-pressed='true'], :hover, :focus-visible) {
+  background: #83cae520;
+  border-color: #a6e7ff;
+}
 #inventory header,
 #inventory footer,
 #inventory h3,

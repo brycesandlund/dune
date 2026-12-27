@@ -1,5 +1,12 @@
 import { clothDye } from '../people/dyes.ts'
-import { generateName, restoredName, travellerName, validAppearance } from '../people/names.ts'
+import {
+  appearanceName,
+  cleanName,
+  generateName,
+  restoredName,
+  travellerName,
+  validAppearance,
+} from '../people/names.ts'
 import type { Appearance, Entry, Sex } from './protocol.ts'
 import './wardrobe.css'
 
@@ -34,20 +41,23 @@ export function wardrobe(join: HTMLFormElement) {
   const dialog = byId<HTMLDialogElement>('wardrobe')
   const form = byId<HTMLFormElement>('dressTraveller')
   const card = byId<HTMLButtonElement>('tailor')
-  const name = byId<HTMLOutputElement>('chosenName')
+  const name = byId<HTMLInputElement>('chosenName')
   const generate = byId<HTMLButtonElement>('generateNames')
   const prompt = byId<HTMLInputElement>('nameIdea')
   const canvas = dialog.querySelector('canvas')!
   let preview: ReturnType<typeof import('./portrait.ts').portrait> | undefined
   const sex = (): Sex => (new FormData(join).get('traveller') === 'woman' ? 'woman' : 'man')
   const random = crypto.getRandomValues(new Uint32Array(2))
-  const names = { man: generateName('man', '', random[0]), woman: generateName('woman', '', random[0]) }
+  const names = {
+    man: travellerName('man', generateName('man', '', random[0])),
+    woman: travellerName('woman', generateName('woman', '', random[0])),
+  }
   let outfit = random[1] % 96
-  const choose = (): Appearance => ({ nameCode: names[sex()], outfit })
+  const choose = (): Appearance => ({ name: names[sex()], outfit })
   let draft = 0,
     generation = 0
   function paint() {
-    card.querySelector('strong')!.textContent = travellerName(sex(), names[sex()])
+    card.querySelector('strong')!.textContent = names[sex()]
     card.querySelector('small')!.textContent = [
       fabrics[fabricIndex(outfit)],
       cuts[outfit % 4],
@@ -61,22 +71,17 @@ export function wardrobe(join: HTMLFormElement) {
         'input[name="traveller"][value="' + entry.sex + '"]',
       )!
       radio.checked = true
-      names[entry.sex] = restoredName(entry.sex, entry.name)
+      names[entry.sex] = entry.name
       outfit = entry.outfit
     } else {
       try {
         const look = JSON.parse(localStorage.getItem('dune.traveller') || 'null')
         const savedSex: unknown = look?.sex
         if (savedSex === 'woman' || savedSex === 'man') {
-          // Older browsers kept a free-text name beside the outfit. Retain
-          // the clothes but translate that text into a generated name.
-          const saved =
-            typeof look.name === 'string'
-              ? { nameCode: restoredName(savedSex, look.name), outfit: look.outfit }
-              : look
-          if (validAppearance(saved, savedSex)) {
-            names[savedSex] = saved.nameCode
-            outfit = saved.outfit
+          // Restore both old generated-name profiles and hand-picked names.
+          if (validAppearance(look, savedSex)) {
+            names[savedSex] = appearanceName(look, savedSex)
+            outfit = look.outfit
             join.querySelector<HTMLInputElement>(
               'input[name="traveller"][value="' + savedSex + '"]',
             )!.checked = true
@@ -86,7 +91,16 @@ export function wardrobe(join: HTMLFormElement) {
     }
     paint()
   }
-  byId('chooseTraveller').onchange = paint
+  function remember() {
+    try {
+      localStorage.setItem('dune.traveller', JSON.stringify({ ...choose(), sex: sex() }))
+    } catch {}
+  }
+  function apply() {
+    paint()
+    remember()
+  }
+  byId('chooseTraveller').onchange = apply
   function options(id: string, labels: string[], pick: (i: number) => void) {
     const row = byId(id)
     row.replaceChildren()
@@ -119,10 +133,12 @@ export function wardrobe(join: HTMLFormElement) {
   }
   let draftName = 0,
     round = 0
+  name.oninput = () => name.setCustomValidity('')
   function suggest() {
     if (!prompt.value.trim()) return
     draftName = generateName(sex(), prompt.value, round++, draftName)
     name.value = travellerName(sex(), draftName)
+    name.setCustomValidity('')
   }
   prompt.oninput = () => {
     round = 0
@@ -137,8 +153,9 @@ export function wardrobe(join: HTMLFormElement) {
   generate.onclick = suggest
   card.onclick = async () => {
     const id = ++generation
-    draftName = names[sex()]
-    name.value = travellerName(sex(), draftName)
+    name.value = names[sex()]
+    name.setCustomValidity('')
+    draftName = restoredName(sex(), name.value)
     prompt.value = ''
     generate.disabled = true
     round = 0
@@ -156,26 +173,37 @@ export function wardrobe(join: HTMLFormElement) {
   }
   byId('closeTailor').onclick = () => dialog.close()
   dialog.onclose = () => {
+    byId('saveLook').querySelector('span')!.textContent = 'Done'
+    byId('turnHint').textContent = 'Drag to rotate'
     generation++
     preview?.dispose()
     preview = undefined
   }
   form.onsubmit = (e) => {
     e.preventDefault()
-    if (round === 0 && prompt.value.trim()) suggest()
-    names[sex()] = draftName
+    const chosen = cleanName(name.value)
+    if (!chosen) {
+      name.setCustomValidity(
+        'Use up to 20 letters, numbers, spaces, dots, hyphens, underscores or apostrophes. Start with a letter or number.',
+      )
+      name.reportValidity()
+      return
+    }
+    names[sex()] = chosen
     outfit = draft
-    paint()
+    apply()
     dialog.close()
   }
   paint()
   return {
     restore,
-    choose,
-    remember() {
-      try {
-        localStorage.setItem('dune.traveller', JSON.stringify({ ...choose(), sex: sex() }))
-      } catch {}
+    look: () => ({ sex: sex(), appearance: choose() }),
+    async finish() {
+      if (!dialog.open) return
+      byId('saveLook').querySelector('span')!.textContent = 'Save & enter'
+      byId('turnHint').textContent = 'Day 1 has begun'
+      await new Promise<void>((done) => dialog.addEventListener('close', () => done(), { once: true }))
     },
+    remember,
   }
 }

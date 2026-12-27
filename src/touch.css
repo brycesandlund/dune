@@ -213,6 +213,8 @@ body.touch.play #stores svg {
   height: 1.38em;
 }
 body.touch.play #mapHabitat {
+  bottom: auto;
+  top: 103%;
   font-size: 9px;
   padding: 2px;
   letter-spacing: 0.04em;
@@ -224,6 +226,8 @@ body.touch.play #flasks {
   width: 42px;
 }
 body.touch.play #paracompass {
+  pointer-events: auto;
+  touch-action: manipulation;
   top: calc(var(--in-t) + 54px);
   bottom: auto;
   right: var(--in-r);

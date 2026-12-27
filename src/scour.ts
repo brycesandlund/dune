@@ -32,9 +32,9 @@ export class Scour {
   save(charges: Charge[]) {
     return this.cuts.map(({ worm, ...cut }) => ({ ...cut, index: charges.indexOf(worm) }))
   }
-  restore(charges: Charge[], saved: ReturnType<Scour['save']>, time: number) {
+  restore(charges: Charge[], saved: ReturnType<Scour['save']>, time: number, windTime = time) {
     this.cuts = saved.map(({ index, ...cut }) => ({ ...cut, worm: charges[index] }))
-    this.update(new Map(), time, time)
+    this.update(new Map(), time, windTime)
   }
   get count() {
     return this.replicated ?? this.cuts.length

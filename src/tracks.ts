@@ -266,9 +266,9 @@ export class Tracks {
     this.sequence = 0
     this.worker.postMessage({ time: this.time, clear: true })
   }
-  fade(dt: number, wind: number) {
-    if (wind <= 0) return
-    this.time += dt * wind
+  fade(drift: number) {
+    if (drift <= 0) return
+    this.time += drift
     for (const [mesh, data] of this.blended) {
       combineOverlaps(data, this.time)
       mesh.updateVerticesData('color', data.colors)

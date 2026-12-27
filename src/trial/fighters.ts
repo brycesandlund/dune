@@ -123,23 +123,19 @@ export function fighter(scene: Scene, shader: ShaderMaterial, i: number, standIn
     cast[slot * 2 + 1] = point.z - (point.y * blackSun.z) / blackSun.y
   }
   return (m: Trial) => {
-    if (standIn && m.stage !== 'entry') {
-      root.setEnabled(false)
-      return
-    }
-    const fallen = m.fallen[i]
-    const active = !fallen && i === m.round
-    root.setEnabled(active || !!fallen)
-    if (!fallen && !active) return
+    const fallenAt = standIn ? (m.stage === 'dead' ? m.since : undefined) : m.fallen[i]?.at
+    const visible = fallenAt !== undefined || (standIn ? m.stage === 'entry' : i === m.round)
+    root.setEnabled(visible)
+    if (!visible) return
     const f = m.foe
     const time = m.age,
       daze = standIn || i === 2 ? 0 : 1
-    const fall = fallen ? smooth(clamp((time - fallen.at) / 0.79)) : 0
+    const fall = fallenAt === undefined ? 0 : smooth(clamp((time - fallenAt) / 0.79))
     // A body stays in the ring through the following bouts. Once it has
     // settled, reuse its pose and projected silhouette.
-    if (fallen && fall === 1) {
-      if (settledAt === fallen.at) return cast
-      settledAt = fallen.at
+    if (fallenAt !== undefined && fall === 1) {
+      if (settledAt === fallenAt) return cast
+      settledAt = fallenAt
     }
     const wind = f.wind > 0 ? smooth(clamp(1 - f.wind / windup(m))) : 0
     const swing = f.swing > 0 ? clamp(1 - f.swing / 0.38) : 0
@@ -152,7 +148,7 @@ export function fighter(scene: Scene, shader: ShaderMaterial, i: number, standIn
     const lean = daze * 0.18 + 0.092 * (1 - daze) + strike * 0.28 - 0.46 * stagger
     const tilt =
       daze * (0.102 * Math.sin(2.94 * time) + 0.052) + 0.063 * stride - 0.14 * ready + 0.16 * stagger
-    const a = standIn ? m : (fallen ?? f)
+    const a = standIn ? m : (m.fallen[i] ?? f)
     const y =
       hip -
       0.044 -

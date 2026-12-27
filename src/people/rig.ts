@@ -8,6 +8,7 @@ import type { Works } from '../works/scene.ts'
 import { hookHead } from '../works/hooks.ts'
 import { brass, iron, sides, Model } from '../works/model.ts'
 import { clamp, mix, smooth } from '../geography.ts'
+import { punchPose } from '../melee.ts'
 import { weapon } from '../works/arms.ts'
 import { carriedTool } from '../works/lockers.ts'
 import { blade } from '../arms.ts'
@@ -167,13 +168,14 @@ export function rig(person: Person, works: Pick<Works, 'floor' | 'instance'>) {
   const move = (time: number, reply = Infinity, grant = false) => {
     const gait = person.stride * Math.PI
     const run = person.running
-    const walk = clamp(person.speed / 1.15)
+    const walk = clamp(person.speed / 1.15) * (1 - person.fall)
     const breath = Math.sin(time * 1.98 + person.post.variant * 1.8)
     const fall = smooth(person.fall)
     const footing = person.footing
     const brace = footing.brace * (1 - fall)
     const kneel = footing.drop * (1 - fall)
     const riding = !!visitor?.riding
+    const jab = visitor?.punch !== undefined && !fall && !brace ? punchPose(visitor.punch) : undefined
     const crouch = (riding ? 0.42 : (visitor?.crouch ?? 0)) * (1 - fall) * (1 - kneel)
     const tip = footing.pitch * (1 - fall) + crouch * 0.535
     const roll = footing.roll * (1 - fall)
@@ -185,14 +187,14 @@ export function rig(person: Person, works: Pick<Works, 'floor' | 'instance'>) {
       0.004 * breath -
       0.026 * walk -
       heave -
-      0.832 * fall -
+      0.766 * fall -
       footing.sink * (1 - fall)
     chest.position.set(person.x, person.y + height * scale, person.z)
     const lean = (0.057 + 0.124 * run) * walk
     chest.rotation.set(
       0.012 * breath + lean - 1.49 * fall + tip,
       person.yaw + 0.057 * walk * Math.cos(gait),
-      0.029 * walk * Math.sin(gait) + 0.52 * fall + roll,
+      0.029 * walk * Math.sin(gait) + 0.16 * fall + roll,
     )
     if (mantle) {
       mantle.rotation.x = -tip * 0.575
@@ -212,6 +214,19 @@ export function rig(person: Person, works: Pick<Works, 'floor' | 'instance'>) {
       headMesh.rotation.y += beat * 0.063 * Math.sin(3.2 * reply + v)
       chest.rotation.x += 0.03 * beat
     }
+    // Once prone, align the whole figure with the slope under the
+    // shoulders and heels. The normal points out of the sand, even if
+    // the body fell across a dune instead of along its steepest slope.
+    if (fall > 0) {
+      const { x, z } = person
+      const r = 0.55 * scale
+      const dx = works.floor(x - r, z) - works.floor(x + r, z)
+      const dz = works.floor(x, z - r) - works.floor(x, z + r)
+      reachPoint.set(clamp(dx, -2 * r, 2 * r) * fall, 2 * r, clamp(dz, -2 * r, 2 * r) * fall).normalize()
+      Quaternion.FromUnitVectorsToRef(Vector3.UpReadOnly, reachPoint, rot)
+      Quaternion.FromEulerVectorToRef(chest.rotation, upperRest)
+      rot.multiplyToRef(upperRest, (chest.rotationQuaternion ??= Quaternion.Identity()))
+    } else chest.rotationQuaternion = null
     const aim = person.aiming
     if (!edged) {
       gun.scaling.setAll(w === 'maula' ? 1 : 0.816)
@@ -268,10 +283,10 @@ export function rig(person: Person, works: Pick<Works, 'floor' | 'instance'>) {
         clamp((span * span - thigh * thigh - calf * calf) / (2 * thigh * calf), -1, 1),
       )
       const swing = -Math.atan2(forward, drop) - bend * 0.5
-      upper.rotation.x = (swing - lean) * (1 - fall) + fall * s * 0.12
+      upper.rotation.x = (swing - lean) * (1 - fall) - fall * (s === 1 ? 0.275 : 0.105)
       upper.rotation.z = s * 0.052
       shin.rotation.x = bend * (1 - fall) + fall * (s === 1 ? 0.46 : 0.08)
-      foot.rotation.x = -swing - bend + rise * 1.88
+      foot.rotation.x = mix(-swing - bend + rise * 1.88, -0.24, fall)
       if (kneel) {
         const knee = 0.515 + 0.119 * s * footing.side
         upper.rotation.x = mix(upper.rotation.x - tip, -tip - knee, kneel)
@@ -280,8 +295,8 @@ export function rig(person: Person, works: Pick<Works, 'floor' | 'instance'>) {
         foot.rotation.x = mix(foot.rotation.x, -0.3, kneel)
       } else upper.rotation.x -= tip
       if (hook && grip && line) {
-        hook.setEnabled(!riding && fall < 0.18)
-        grip.setEnabled(fall < 0.18)
+        hook.setEnabled(!jab && !riding && fall < 0.18)
+        grip.setEnabled(!jab && fall < 0.18)
         line.setEnabled(riding)
       }
       if (riding && line) {
@@ -289,6 +304,16 @@ export function rig(person: Person, works: Pick<Works, 'floor' | 'instance'>) {
         reachPoint.set(s * 0.241, 0.237 + 0.035 * Math.sin(time * 3.1 + s), 0.488)
         grasp(sleeveTop, hand, reachPoint, s)
         line.position.copyFrom(reachPoint)
+      } else if (jab) {
+        if (s === 1) {
+          const reach = jab.z - 0.045
+          reachPoint.set(
+            jab.x,
+            0.57 + jab.y - Math.sin(person.pitch) * reach,
+            Math.cos(person.pitch) * reach,
+          )
+        } else reachPoint.set(-0.17, 0.42, 0.28)
+        grasp(sleeveTop, hand, reachPoint, s)
       } else if (!edged && !person.disarmed && fall < 0.18 && (s === -1 || w !== 'maula')) {
         grasp(sleeveTop, hand, s === -1 ? gun.position : foregrip, s)
       } else {

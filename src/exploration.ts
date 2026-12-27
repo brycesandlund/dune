@@ -4,6 +4,11 @@ export const CELL = 6
 const STRIDE = 2 ** 19
 export const cellKey = (i: number, j: number) => i + STRIDE * j
 
+export function cellLocation(key: number) {
+  const j = Math.round(key / STRIDE)
+  return { i: key - STRIDE * j, j }
+}
+
 export function validVisit(
   key: number,
   x: number,
@@ -13,8 +18,7 @@ export function validVisit(
   radius = 0,
 ) {
   if (!Number.isSafeInteger(key)) return false
-  const j = Math.round(key / STRIDE)
-  const i = key - j * STRIDE
+  const { i, j } = cellLocation(key)
   // Allow for downhill sprinting and rounding on a cell boundary.
   return (
     Math.hypot(i * CELL - x, j * CELL - z) <=

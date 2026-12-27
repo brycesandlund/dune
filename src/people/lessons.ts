@@ -175,6 +175,14 @@ export function answer(role: Partner, raw: string, j: Journey, prior = ''): Less
     return say(
       'Take the rocket tube at the spice field to bring down shielded aircraft. A siege laser from the sietch can stop a crawler.',
     )
+  if (ask(/hunter.?seeker|remote dart|drone/))
+    return say(
+      'The merchants in Arrakeen sell Hunter-Seekers. Launch from cover. The dart carries your eyes and leaves your body behind.',
+    )
+  if (ask(/fuel|refill/) && ask(/aircraft|thopter|pilot|ship/))
+    return say(
+      'Set down at a working pad and have everyone step out. Your tank will fill when the last seat is empty.',
+    )
   if (ask(/gunship|aircraft|patrol/) && ask(/cover|hide|sight|evade|sneak|stay out|avoid/))
     return say(
       'Get behind stone or the walls of the old works. Wait for the gunship to bank away before you cross open sand.',

@@ -179,17 +179,118 @@ export function carriedTool(w: HandTool) {
   const m = supplyModel(w)
   // Fit the same field model to a carrying grip in front of the knuckles.
   const scale = w === 'burner' ? 0.58 : 0.51
+  const lift = w === 'beacon' ? 0.085 : 0.063
   for (let i = 0; i < m.positions.length; i += 3) {
     m.positions[i] *= scale
-    m.positions[i + 1] = m.positions[i + 1] * scale + 0.063
+    m.positions[i + 1] = m.positions[i + 1] * scale + lift
     m.positions[i + 2] = m.positions[i + 2] * scale + 0.17
   }
   m.rail(rubber, [0, -0.1, 0], [0, 0.09, 0], 0.026, 14)
-  for (const y of [-0.093, 0.082]) m.rail(steel, [0, y, 0], [0, y + 0.034, 0.16], 0.017, 12)
+  if (w === 'beacon') {
+    // A single L-shaped bracket underneath keeps the dial visible above the hand.
+    m.rail(steel, [0, -0.093, 0], [0, -0.066, 0.17], 0.017, 12)
+    m.post(iron, 0, -0.066, 0.17, 0.057, 0.05, 16)
+  } else {
+    for (const y of [-0.093, 0.082]) m.rail(steel, [0, y, 0], [0, y + 0.034, 0.16], 0.017, 12)
+  }
+  return m
+}
+// The face looks back at the wearer. Keep the aerial offset so the
+// sightline to the meeting point stays clear when the radio is raised.
+function signalBeacon() {
+  const m = new Model()
+  const enamel: Paint = [0.086, 0.21, 0.204]
+  m.box(rubber, 0, -0.031, 0, 0.246, 0.372, 0.125, 0.032)
+  m.box(enamel, 0, -0.021, 0, 0.225, 0.331, 0.148, 0.024)
+  for (const side of sides) {
+    const x = side * 0.108
+    m.box(steel, x, -0.019, 0, 0.031, 0.334, 0.157, 0.012)
+    for (const y of [-0.154, 0.112]) m.rail(brass, [x, y, -0.078], [x, y, -0.083], 0.008)
+    for (let n = 0; n < 5; n++) m.box(iron, side * 0.124, -0.15 + 0.026 * n, 0, 0.012, 0.016, 0.12)
+  }
+  // Encased direction dial, inset luminous kite, index marks and grille.
+  const face = (paint: Paint, z: number, radius: number) =>
+    m.rail(paint, [0, 0.032, z], [0, 0.032, z - 0.01], radius, 28)
+  face(iron, -0.073, 0.091)
+  face(brass, -0.082, 0.082)
+  face(rubber, -0.091, 0.071)
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8
+    m.place([0.057 * Math.sin(a), 0.032 + 0.057 * Math.cos(a), -0.102], [0, 0, -a], () =>
+      m.box(i % 4 ? shell : mint, 0, 0, 0, 0.004, i % 4 ? 0.007 : 0.015, 0.004),
+    )
+  }
+  m.place([0, 0.032, -0.103], [0, 0, Math.PI / 4], () => {
+    m.box(mint, 0, 0, 0, 0.052, 0.052, 0.006)
+    m.box(iron, 0, 0, -0.004, 0.032, 0.032, 0.005)
+  })
+  for (let i = 0; i < 4; i++) m.box(rubber, 0, -0.084 - i * 0.021, -0.074, 0.138, 0.01, 0.01)
+  m.box(steel, 0, 0.153, 0, 0.24, 0.044, 0.147, 0.015)
+  m.post(iron, 0.056, 0.173, 0, 0.042, 0.046, 16)
+  m.post(amber, 0.056, 0.219, 0, 0.035, 0.012, 16)
+  m.post(rubber, -0.068, 0.172, 0, 0.03, 0.065, 12, 0.019)
+  m.post(brass, -0.068, 0.236, 0, 0.018, 0.02)
+  m.post(steel, -0.068, 0.255, 0, 0.011, 0.12, 10, 0.006)
+  m.post(mint, -0.068, 0.375, 0, 0.009, 0.034)
+  return m
+}
+// A narrow, hovering needle with a counterweighted tail and split fins.
+// The field controller carries the dart in the open fork above the dial.
+function dart(m: Model, y: number, z: number) {
+  const optic: Paint = [2.35, 0.18, 0.044, 3]
+  m.rail(iron, [0, y, z - 0.096], [0, y, z + 0.037], 0.018, 10, 0.029)
+  for (let i = 0; i < 6; i++) {
+    const a = z - 0.083 + i * 0.016
+    m.rail(i % 2 ? steel : brass, [0, y, a], [0, y, a + 0.005], 0.021 + i * 0.002, 12)
+  }
+  m.oval(rubber, 0, y, z + 0.036, 0.034, 0.027, 0.04)
+  m.rail(brass, [0, y, z + 0.046], [0, y, z + 0.087], 0.027, 12, 0.009)
+  m.rail(steel, [0, y, z + 0.087], [0, y, z + 0.191], 0.007, 8, 0.0005)
+  m.oval(optic, 0, y, z - 0.096, 0.013, 0.013, 0.012)
+  for (const side of sides) {
+    m.oval(optic, side * 0.024, y + 0.007, z + 0.052, 0.009, 0.009, 0.011)
+    m.rail(steel, [side * 0.016, y, z + 0.013], [side * 0.082, y + 0.013, z - 0.074], 0.011, 5, 0.002)
+    m.rail(
+      brass,
+      [side * 0.06, y + 0.009, z - 0.051],
+      [side * 0.046, y + 0.033, z - 0.116],
+      0.004,
+      5,
+      0.001,
+    )
+    m.rail(iron, [0, y - 0.013, z + 0.014], [side * 0.049, y - 0.029, z - 0.056], 0.006, 6, 0.001)
+  }
+}
+export function flyingSeeker() {
+  const m = new Model()
+  dart(m, 0, 0)
+  return m
+}
+function seekerControl() {
+  const m = new Model()
+  m.box(iron, 0, -0.024, 0, 0.25, 0.271, 0.168, 0.041)
+  m.box(rubber, 0, -0.009, 0, 0.209, 0.252, 0.191, 0.026)
+  for (const side of sides) {
+    m.rail(brass, [0.103 * side, -0.119, -0.009], [0.1 * side, 0.165, -0.012], 0.018, 8, 0.011)
+    m.rail(iron, [0.1 * side, 0.119, -0.012], [0.026 * side, 0.179, -0.01], 0.014, 8, 0.008)
+    m.rail(amber, [0.103 * side, 0.156, -0.012], [0.1 * side, 0.172, -0.012], 0.012)
+    for (let k = 0; k < 5; k++) m.box(steel, 0.122 * side, -0.108 + k * 0.021, 0, 0.026, 0.007, 0.12)
+  }
+  m.rail(brass, [0, 0, -0.085], [0, 0, -0.11], 0.084, 24)
+  m.rail(iron, [0, 0, -0.11], [0, 0, -0.117], 0.073, 24)
+  m.oval(rubber, 0, 0, -0.114, 0.042, 0.042, 0.03)
+  m.oval(amber, 0, 0, -0.144, 0.006, 0.006, 0.003)
+  for (let i = 0; i < 18; i++) {
+    const a = (i * Math.PI) / 9
+    m.oval(i < 4 ? steel : amber, 0.06 * Math.sin(a), 0.06 * Math.cos(a), -0.118, 0.004, 0.004, 0.003, 6)
+  }
+  dart(m, 0.182, 0)
   return m
 }
 function supplyModel(gear: Supply | HandTool) {
   if (gear === 'stillsuit') return hangingSuit()
+  if (gear === 'seeker') return seekerControl()
+  if (gear === 'beacon') return signalBeacon()
   if (Object.hasOwn(weapons, gear)) return weapon(gear as Weapon)
   const m = new Model()
   if (gear === 'burner') return stoneBurner()
@@ -287,9 +388,42 @@ function supplyModel(gear: Supply | HandTool) {
   return m
 }
 
+// A low, strapped travel bag reads differently from a deliberately
+// discarded weapon. Keep the same turquoise locator on the flap.
+function fieldPack() {
+  const m = new Model()
+  const canvas: Paint = [0.45, 0.3, 0.17]
+  const seam: Paint = [0.19, 0.12, 0.08]
+  m.hull(
+    canvas,
+    [-0.085, 0, 0, 0.47, 0.29, 0.07],
+    [0.058, 0, 0, 0.62, 0.39, 0.08],
+    [0.18, 0, 0, 0.59, 0.36, 0.06],
+    [0.24, 0, 0, 0.54, 0.31, 0.07],
+  )
+  m.box(seam, 0, 0.224, 0.026, 0.55, 0.066, 0.34, 0.044)
+  m.box(canvas, 0, 0.25, 0.019, 0.536, 0.045, 0.322, 0.041)
+  m.rail(canvas, [-0.32, 0.207, -0.151], [0.32, 0.207, -0.151], 0.085, 14)
+  for (const s of sides) {
+    const x = s * 0.184
+    m.rail(seam, [x - 0.023, 0.207, -0.151], [x + 0.023, 0.207, -0.151], 0.089, 14)
+    m.box(seam, x, 0.145, 0.006, 0.044, 0.27, 0.398, 0.012)
+    m.box(brass, x, 0.279, 0.076, 0.065, 0.016, 0.056, 0.006)
+    m.box(seam, x, 0.286, 0.076, 0.044, 0.008, 0.034)
+    m.box(iron, s * 0.295, 0.104, 0.032, 0.068, 0.14, 0.19, 0.018)
+    m.rail(seam, [s * 0.096, 0.263, -0.019], [s * 0.065, 0.317, -0.019], 0.014)
+  }
+  m.rail(seam, [-0.069, 0.317, -0.019], [0.069, 0.317, -0.019], 0.015)
+  m.box(iron, 0, 0.272, 0.108, 0.175, 0.023, 0.06, 0.012)
+  m.box(mint, 0, 0.285, 0.108, 0.13, 0.006, 0.021)
+  m.box(mint, 0, 0.166, 0.193, 0.141, 0.017, 0.007)
+  return m
+}
+
 // Fold each field model flat onto a lighted carrying case. Normalize its
 // bounds once per template, keeping the grip and barrel in proportion.
 function droppedKit(item: Drop['item']) {
+  if (item === 'pack') return fieldPack()
   const m = new Model()
   const long = item === 'scope' || (Object.hasOwn(weapons, item) && !blade(item as Weapon))
   m.place([0, 0, 0], [0, long ? Math.PI / 2 : 0, -Math.PI / 2], () => {
@@ -388,6 +522,7 @@ export class Lockers {
         ...this.terrain.sites.flatMap((b) => crewCamp(b, this.provisions)),
         ...buriedLoot(),
       ]) {
+        if ((item.id === 'beacon' || item.id === 'seeker') && !j.war) continue
         if (Math.hypot(eye.x - item.x, eye.z - item.z) > 340) continue
         const key = item.id + item.x + ',' + item.z
         wanted.add(key)

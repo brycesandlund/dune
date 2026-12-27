@@ -135,6 +135,7 @@ export function signal(room: Room, t: Traveller) {
       t.keys.clear()
       p.vx = p.vy = p.vz = 0
       t.j.marks.splice(t.j.marks.indexOf(writ), 1)
+      t.beacon = undefined
       t.trial = trial(has(t.j, 'blade'))
       room.dirty = true
       return
@@ -242,8 +243,8 @@ function ruin(room: Room, index: number, now: number) {
   room.field.syncDamage()
   for (const [id, p] of room.people)
     if (id.startsWith(b.name) || chamber(p.x, p.z) === b) {
-      room.people.delete(id)
-      award(room.history, 'lost/' + id)
+      // As with the travellers, leave their gear outside the sealed hall.
+      room.losePerson(p, under(b, clamp((p.x - b.x) * 0.29, -6, 6), -178))
     }
   for (const t of room.party.values()) clearCave(room, t, now, index)
   broadcast(

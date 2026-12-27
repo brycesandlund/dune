@@ -19,26 +19,25 @@ export function givenName(sex: keyof typeof endings, index: number) {
   return starts[Math.floor(n / ends.length)] + ends[n % ends.length]
 }
 
-// Batch walkers, guards and their replicas share a stable post ID. Assign
-// their names from it without putting street crowds on the network.
-export function residentName(id: string) {
-  let roll = 2166136261
-  for (let i = 0; i < id.length; i++) roll = Math.imul(roll ^ id.charCodeAt(i), 16777619)
-  return givenName(roll & 1 ? 'man' : 'woman', roll >>> 1)
+// Canonical display text only. Session and life IDs never come from a name.
+export function cleanName(value: unknown) {
+  if (typeof value !== 'string' || value.length > 80) return ''
+  const name = value.normalize('NFC').trim().replace(/ +/g, ' ')
+  return name.length <= 20 && /^[\p{L}\p{N}][\p{L}\p{M}\p{N} _.'’\-]*$/u.test(name) ? name : ''
 }
-
-// Only a syllable index crosses the wire. Keep the resident name pool
-// stable and include the extra stems from themed prompts for players.
+export function appearanceName(look: Appearance, sex: Sex) {
+  return look.name ?? travellerName(sex, look.nameCode)
+}
 export function validAppearance(look: unknown, sex: Sex): look is Appearance {
-  if (!look || typeof look !== 'object' || 'name' in look) return false
-  const { nameCode, outfit } = look as Appearance
+  if (!look || typeof look !== 'object' || Array.isArray(look)) return false
+  const { nameCode, name, outfit } = look as Appearance
+  if (!Number.isInteger(outfit) || outfit < 0 || outfit >= 96) return false
+  if ('name' in look) return !('nameCode' in look) && !!name && cleanName(name) === name
   return (
+    typeof nameCode === 'number' &&
     Number.isInteger(nameCode) &&
     nameCode >= 0 &&
-    nameCode < roots.length * endings[sex].length &&
-    Number.isInteger(outfit) &&
-    outfit >= 0 &&
-    outfit < 96
+    nameCode < roots.length * endings[sex].length
   )
 }
 
@@ -80,8 +79,7 @@ export function generateName(sex: Sex, prompt: string, round = 0, previous?: num
   return stem + endings[sex].indexOf(ends[(ends.indexOf(end) + 1) % ends.length])
 }
 
-// Recover a generated name from a returning life. A free-form name from
-// an older build becomes inspiration for a new one, never a display string.
+// Recover the last suggestion so the generator can avoid repeating it.
 export function restoredName(sex: Sex, name: string) {
   for (const [i, stem] of roots.entries()) {
     if (!name.startsWith(stem)) continue

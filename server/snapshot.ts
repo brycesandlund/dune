@@ -1,3 +1,4 @@
+import { threatens } from '../src/campaign/house.ts'
 import { canShare, rescueTarget } from './commands.ts'
 import type { Flight } from '../src/flight.ts'
 import type { Room } from './room.ts'
@@ -9,6 +10,7 @@ import {
   type WireFrame,
   type Actor,
   type Beacon,
+  type BeaconSignal,
   type Effects,
   type PackedOther,
 } from '../src/online/protocol.ts'
@@ -37,6 +39,7 @@ export class Snapshot {
     const f = field.plane
     const scour = field.ground.scour
     const beacons: Beacon[] = [],
+      signals: BeaconSignal[] = [],
       actors: Actor[] = [],
       players: PackedOther[] = [],
       flashes: Effects[] = []
@@ -83,8 +86,21 @@ export class Snapshot {
     }
     for (const other of room.party.values()) {
       if (t.trial || other.trial) continue
-      // A rescue call outlives the ordinary actor streaming radius. Keep
-      // live travellers and anyone in the arena off the chart.
+      // Both calls travel beyond the actor streaming radius. The handheld
+      // beacon shares only its original position, even with its sender.
+      if (other !== t && other.seeker && distance(other.seeker, t.p) < 260) {
+        const { x, y, z, yaw, pitch } = other.seeker
+        ;(frame.seekers ??= []).push({
+          owner: other.identity.id,
+          x,
+          y,
+          z,
+          yaw,
+          pitch,
+          strike: !!other.seeker.dash || undefined,
+        })
+      }
+      if (other.beacon && other.beacon.until > room.time) signals.push(other.beacon)
       if (other !== t && other.down && other.down.left > 0) {
         const { x, y, z } = other.p
         const { id, name } = other.identity
@@ -131,7 +147,9 @@ export class Snapshot {
         q(a.hp),
         q(a.fall),
         q(a.hurt),
-        +a.disarmed | (Number(a.charging) << 1),
+        +a.disarmed |
+          (Number(a.charging) << 1) |
+          (Number(threatens(t.j, a, room.time < t.provokedUntil)) << 2),
       ]
       if (a.footing.down || a.footing.height) actor.push({ ...a.footing })
       actors.push(actor)
@@ -142,6 +160,7 @@ export class Snapshot {
     this.people = actors
     const ledger = {
       beacons,
+      signals,
       war: room.war,
       marks: history.marks,
       damage: history.damage ?? {},
@@ -157,6 +176,7 @@ export class Snapshot {
       frame.ledger = ledger
     }
     const inventory = {
+      sights: t.j.sights,
       solari: t.j.solari,
       alarms: t.j.alarms,
       ammo: t.j.ammo,

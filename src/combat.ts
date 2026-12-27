@@ -4,7 +4,7 @@ import type { FieldLife, Quarry } from './campaign/fieldLife.ts'
 import type { Direction as Point } from './cycle.ts'
 import type { HitStructure, Force } from './structures.ts'
 import { clamp } from './geography.ts'
-import { contact } from './melee.ts'
+import { contact, punchSeconds } from './melee.ts'
 import { blade, weapons, type Weapon } from './arms.ts'
 import { award, has, fallen, recordFall, type Journey } from './journey.ts'
 import { yawDelta, type Person } from './people/patrol.ts'
@@ -42,6 +42,7 @@ export interface Battlefield {
   aircraft?: Pick<Journey, 'ordnance'>
   time?: () => number
   reloaded?: () => void
+  loot?: (who: Person | Quarry) => void
   hullHealth?: Map<string, number>
   harm?: (person: Person, amount: number, melee: boolean) => boolean
   guarding?: (person: Person) => boolean
@@ -53,7 +54,8 @@ export interface Walker extends Point {
   bob: number
   mounted?: boolean
 }
-export type Effect = Weapon | 'shield' | 'blast' | 'impact' | 'order' | 'crash' | 'atomic' | 'collapse'
+export type Effect =
+  Weapon | 'punch' | 'shield' | 'blast' | 'impact' | 'order' | 'crash' | 'atomic' | 'collapse'
 export type Deflection =
   { hull: string; contact?: ShieldContact; pierced: boolean } | { direction: Point; holder?: string }
 
@@ -98,7 +100,8 @@ function hit(p: Point, d: Point, c: Point, r: number) {
   const h = r * r - (x * x + y * y + z * z - t * t)
   return h >= 0 ? Math.max(0.001, t - Math.sqrt(h)) : Infinity
 }
-export function cover(world: Battlefield, p: Point, v: Point, max: number) {
+export type Sightline = Pick<Battlefield, 'sample' | 'trace'>
+export function cover(world: Sightline, p: Point, v: Point, max: number) {
   const range = world.trace(p, v, max)
   // Walk the same height field as the player. Resolve the last metre
   // more closely so muzzle sparks stay on the surface.
@@ -220,7 +223,8 @@ export class Battle {
   hitMarker = 0
   attack = 0
   stab = false
-  private edge?: Weapon
+  punching = false
+  private edge?: Weapon | 'punch'
   private burn?: {
     beam: Flash
     hit: Set<Person | string>
@@ -256,6 +260,7 @@ export class Battle {
   cancelAttack() {
     this.reloading = undefined
     this.edge = undefined
+    this.punching = false
     if (this.burn) this.burn.beam.remaining = 0
     this.burn = undefined
   }
@@ -297,9 +302,18 @@ export class Battle {
       this.flash('shield', at, at, 0.74, false, { direction })
       return
     }
+    this.injure(amount, 'combat')
+  }
+  // A shield deflects gunfire. It cannot cushion a fall.
+  land(damage: number, cause: 'fall' | 'crash' = 'fall') {
+    if (damage <= 0) return
+    this.injure(damage, cause)
+    if (!this.j.defeat) this.tell('Hard landing  ·  Injured', 2200)
+  }
+  private injure(amount: number, cause: 'combat' | 'fall' | 'crash') {
     this.injury = clamp(this.injury + amount)
     this.recovery = 4
-    if (this.injury >= 1) this.j.defeat = 'combat'
+    if (this.injury >= 1) this.j.defeat = cause
   }
   private alarm(who: Person | Quarry) {
     if (!this.world.time) return
@@ -314,7 +328,10 @@ export class Battle {
       const killed = this.world.fieldLife?.hurt(who, amount)
       if (who.kind === 'human') this.alarm(who)
       this.hitMarker = killed ? 0.46 : 0.21
-      if (killed) this.save()
+      if (killed) {
+        if (who.kind === 'human') this.world.loot?.(who)
+        this.save()
+      }
       return
     }
     if (who.hp <= 0) return
@@ -328,8 +345,15 @@ export class Battle {
     this.alarm(who)
     if (who.hp <= 0 && award(this.world.history ?? this.j, recordFall(who.post.id, who))) {
       this.hitMarker = 0.46
+      this.world.loot?.(who)
       this.save()
     }
+  }
+  // A contact by a remotely piloted dart follows ordinary shield, alarm,
+  // hit marker and kill rules, with no damage to structures.
+  sting(at: Point, victim?: Person | Quarry) {
+    this.flash('impact', at, at, 0.28)
+    if (victim) this.hurt(victim, 2)
   }
   private structural(at: Point, weapon: Force, beam?: Set<string>, mine = true) {
     const hit = this.world.hit?.(at, weapon, beam)
@@ -395,6 +419,14 @@ export class Battle {
       this.flash('blast', at, at, 2.18)
     }
   }
+  // A quick melee attack never changes inventory or borrows blade training.
+  punch(p: Walker) {
+    if (p.mounted || this.cooldown > 0 || this.reloading || this.j.defeat) return
+    this.cooldown = this.attack = punchSeconds
+    this.punching = true
+    this.stab = false
+    this.edge = 'punch'
+  }
   shoot(p: Walker, gun = this.j.equipped, sight?: { position: Point; rotation: Point }, stab = false) {
     if (!gun || this.cooldown > 0 || this.j.defeat) return
     if (isGun(gun) && !this.chamber(gun, !!p.mounted)) return
@@ -430,7 +462,15 @@ export class Battle {
     if (!victim && !hull?.shield && shot.range < w.range) this.flash('impact', point, point, 0.25)
   }
 
-  private swing(p: Walker, gun: Weapon) {
+  private swing(p: Walker, gun: Weapon | 'punch') {
+    if (gun === 'punch') {
+      const eye = up(p, p.eye + p.bob)
+      const shot = traceShot(this.world, eye, reticle(p.yaw, p.pitch), 1.14, 0.17)
+      const victim = shot.person ?? shot.quarry
+      this.flash('punch', eye, shot.point, 0.16, true, undefined, victim ? 1 : 0)
+      if (victim) this.hurt(victim, 0.085, true)
+      return
+    }
     const w = weapons[gun],
       trained = has(this.j, 'blade')
     const eye = up(p, p.eye + p.bob)
@@ -498,20 +538,35 @@ export class Battle {
       if (h.hull) this.strikeHull(h.hull, 'launcher', at, h.contact)
     }
   }
+  // Sensor checks are shared by target selection and aiming. Cache the
+  // expensive height-field walk briefly, but never use stale cover to
+  // authorize an actual hit.
+  private sightings = new WeakMap<Person, { time: number; clear: boolean }>()
+  spot(who: Person, p: Walker, fresh = false) {
+    const d = distance(who, p)
+    const range = blade(who.post.weapon) ? 42 : Math.min(160, weapons[who.post.weapon].range)
+    if (d > range || who.hp <= 0 || who.stunned > 0 || who.disarmed || who.order || who.footing.down)
+      return false
+    const time = this.world.time?.()
+    const last = this.sightings.get(who)
+    if (time !== undefined && last && time - last.time < 0.12 && !fresh) return last.clear
+    const eye = up(who, 1.46),
+      chest = up(p, p.eye * 0.72)
+    const length = distance(eye, chest)
+    const clear = cover(this.world, eye, toward(eye, chest), length) >= length - 0.05
+    if (time !== undefined) this.sightings.set(who, { time, clear })
+    return clear
+  }
   private guard(who: Person, p: Walker, dt: number) {
-    const active = who.alert >= 1
     const d = distance(who, p)
     const close = blade(who.post.weapon)
-    const far = close ? 2.04 : who.post.weapon === 'maula' ? 38 : 72
+    const far = close ? 2.04 : Math.min(160, weapons[who.post.weapon].range)
     const ready = !who.footing.down && !who.disarmed && who.stunned <= 0 && !who.order
     const face = Math.abs(yawDelta(Math.atan2(p.x - who.x, p.z - who.z), who.yaw))
     const chest = up(p, p.eye * 0.72),
       eye = up(who, 1.46)
-    const inView = d < (active ? far + 24 : p.eye < 1.2 ? 12 : 25) && (active || d < 6 || face < 1.26)
     const visible =
-      ready &&
-      inView &&
-      cover(this.world, eye, toward(eye, chest), distance(eye, chest)) >= distance(eye, chest) - 0.05
+      ready && this.spot(who, p, who.cooldown <= 0 && who.alert > 0 && d <= far && face <= 0.75)
     who.aiming += (Number(visible) - who.aiming) * (1 - Math.exp(-6 * dt))
     if (!visible) {
       if (who.alert > 0) {
@@ -526,12 +581,8 @@ export class Battle {
     this.hot = 3
     if (who.alert === 0 && this.warning <= 0) {
       this.warning = 6
-      this.tell(who.local ? 'Ambush   ·   ' + who.label : 'Sentinel  ·  Leave the perimeter', 2300)
+      this.tell(close ? 'Blade drawn   ·   ' + who.label : 'Incoming fire   ·   ' + who.label, 1850)
       this.flash('order', eye, chest, 0.18)
-    }
-    if (who.alert < 1) {
-      who.alert += dt * (this.j.equipped ? 0.57 : 0.31)
-      return
     }
     who.alert = this.j.shield || close ? 4 : 2
     if (who.cooldown > 0 || d > far || face > 0.75) {
@@ -569,6 +620,7 @@ export class Battle {
     this.hot = Math.max(0, this.hot - dt)
     this.hitMarker = Math.max(0, this.hitMarker - dt)
     if (this.recovery <= 0) this.injury = Math.max(0, this.injury - 0.326 * dt)
+    if (!this.cooldown) this.punching = false
     if (this.edge && this.cooldown <= this.attack * (1 - contact)) {
       this.swing(p, this.edge)
       this.edge = undefined

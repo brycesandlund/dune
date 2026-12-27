@@ -119,7 +119,7 @@ export function disembark(room: Room, t: Traveller, forced = false) {
     f.waypoint = undefined
     if (
       !forced &&
-      f.stores.ordnance &&
+      (f.stores.ordnance || f.fuel < 1) &&
       room.field.fleet.some(
         (b) =>
           Math.hypot(f.ship.x - b.home.x, f.ship.z - b.home.z) <= 45 &&
@@ -127,7 +127,8 @@ export function disembark(room: Room, t: Traveller, forced = false) {
       )
     ) {
       f.stores.ordnance = undefined
-      t.note('On foot   ·   Aircraft rearmed')
+      f.refuel()
+      t.note('On foot   ·   Aircraft rearmed and refuelled')
       room.dirty = true
       return
     }

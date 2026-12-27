@@ -752,6 +752,11 @@ test('sealed doors never strand a returning character or make the active casualt
     at(room, w.siege.at + siegeLength + 0.01)
     assert.equal(b.down?.cause, 'blast')
     assert((b.p.z - hall.z) * hall.turn < -160)
+    const salvaged = room.drops.filter(
+      (d) => d.item === 'pack' && Math.hypot(d.x - b.p.x, d.z - b.p.z) < 16,
+    )
+    assert.ok(salvaged.length > 0, 'the armed occupants leave equipment at the recovery point')
+    assert.ok(salvaged.every((d) => (d.z - hall.z) * hall.turn < -160))
     const restored = new Room(room.seed, JSON.parse(JSON.stringify(room.save())))
     const returned = restored.join('a', 'woman', 5000, away)
     assert(!returned.down)

@@ -408,7 +408,7 @@ export async function createWorld(
   Object.assign(panel, drape)
   panel.applyToMesh(robe, true)
   robe.material = clothes
-  const dust = drift(scene)
+  const { material: dust, density } = drift(scene)
   const right = new Vector3()
   dust.setTexture('grain', grain)
   dust.setTexture('lightMap', light)
@@ -860,7 +860,14 @@ export async function createWorld(
     shadowsOf.draw(works.casters, camera.position, sun)
     scene.render()
   }
+  function quality(mode: string) {
+    const low = mode === 'low',
+      medium = mode === 'medium'
+    density(low ? 0.2 : medium ? 0.55 : 1)
+    shadowsOf.cadence(low ? 3 : medium ? 2 : 1)
+  }
   return {
+    quality,
     camera,
     works,
     company,

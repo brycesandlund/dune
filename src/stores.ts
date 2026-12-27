@@ -83,7 +83,7 @@ export function burnFuel(j: Journey, keys: ReadonlySet<string>, dt: number) {
   const boost = keys.has('ShiftLeft') || keys.has('ShiftRight')
   const climb = keys.has('Space') && !keys.has('KeyC') && !keys.has('ControlLeft')
   const rate = (boost ? 2.6 : 1) + (climb ? 0.6 : 0)
-  const fuel = (j.fuel ?? 1) - (dt * rate) / 120
+  const fuel = (j.fuel ?? 1) - (dt * rate) / 240
   j.fuel = fuel > 1e-9 ? fuel : 0
   return j.fuel
 }

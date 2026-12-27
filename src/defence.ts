@@ -147,6 +147,7 @@ export class Defence {
     if (this.battle.incoming(close ? 'sword' : p.post.weapon, from, to, 0.185, hit)) {
       if (target instanceof Person) {
         target.hp -= close ? 0.61 : p.local ? 0.32 : 0.24
+        if (target.hp <= 0) this.battle.world.loot?.(target)
         target.hurt = 0.3
       } else this.battle.wound(close ? 0.37 : 0.139, target, close, this.battle.j.shield, from)
     }

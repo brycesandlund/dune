@@ -35,6 +35,7 @@ import './field.css'
 import { weapons } from './arms.ts'
 import { switchable } from './loadout.ts'
 import { inventory } from './inventory.ts'
+import { waypoint, places, pinSight, sightName } from './visionMap.ts'
 import { bearingLabel } from './fieldTools.ts'
 import type { Equipment } from './sites.ts'
 import {
@@ -223,6 +224,50 @@ export function field(
     if (!pack.hidden) $('waterReceipt').textContent = text
     if (!market.hidden) $('marketReceipt').textContent = text
   }
+  function visionsInPack(p: Player, map: boolean) {
+    const group = $('packVisions')
+    group.hidden = !j.sights?.length
+    if (!j.sights?.length) return
+    const list = $('remembered')
+    const active = j.sights.at(-1)
+    // Keep the rows stable while pinning from a keyboard or touchscreen.
+    const sights = [...j.sights].sort((a, b) => places[a.scene].localeCompare(places[b.scene]))
+    const signature = sights.map((s) => s.scene).join('/') + map
+    if (list.dataset.visions !== signature) {
+      list.dataset.visions = signature
+      list.replaceChildren()
+      for (const { scene } of sights) {
+        const row = add(list, 'div', '')
+        add(row, 'span', '↑')
+        add(row, 'div', '')
+        if (map)
+          add(row, 'button', 'Pin').onclick = () => {
+            if (send) send({ kind: 'pin', scene })
+            else if (pinSight(j, scene)) save()
+          }
+      }
+    }
+    for (const [i, s] of sights.entries()) {
+      const row = list.children[i]
+      const q = waypoint(s, p, j.war?.lost)
+      const dx = q.x - p.x,
+        dz = q.z - p.z,
+        angle = Math.atan2(dx, dz)
+      const heading = angle - p.yaw
+      const arrow = row.firstElementChild as HTMLElement
+      arrow.style.transform = 'rotate(' + heading + 'rad)'
+      const dest = sightName(q)
+      const label = dest + '\n' + Math.round(Math.hypot(dx, dz)) + ' m  ·  ' + bearingLabel(angle)
+      const detail = row.children[1]
+      if (detail.textContent !== label) detail.textContent = label
+      const button = row.querySelector('button')
+      if (button && button.getAttribute('aria-pressed') !== String(s === active)) {
+        button.setAttribute('aria-pressed', String(s === active))
+        button.setAttribute('aria-label', 'Pin ' + places[s.scene] + ' on the map')
+        button.textContent = s === active ? 'Pinned' : 'Pin'
+      }
+    }
+  }
   function refreshInventory() {
     if (owner !== account?.identity.id) {
       owner = account?.identity.id
@@ -233,6 +278,7 @@ export function field(
     if (!pack.hidden) {
       const kit = equipment()
       inventory(j, kit, readerPosition, !!send, touch)
+      visionsInPack(readerPosition, kit.paracompass)
       if (account) counter.share(account.latest.self, kit)
     }
     if (!market.hidden) {
@@ -299,10 +345,17 @@ export function field(
       add(row, 'small', Math.round(Math.hypot(a, b)) + ' m  ·  ' + bearingLabel(heading))
     }
     sheet.scrollTop = 0
-    const beacons = account?.ledger.beacons
-    if (beacons?.length) {
-      title(touch ? 'Rescue  ·  Tap Revive' : 'Rescue  ·  E to revive')
-      for (const b of beacons) {
+    for (const group of ['beacons', 'signals'] as const) {
+      const calls = account?.ledger[group]
+      if (!calls?.length) continue
+      title(
+        group === 'signals'
+          ? 'Signal beacons'
+          : touch
+            ? 'Rescue  ·  Tap Revive'
+            : 'Rescue  ·  E to revive',
+      )
+      for (const b of calls) {
         if (inSouth(b) !== inSouth(p)) {
           route(
             b.name + (inSouth(b) ? '  ·  South Pass' : '  ·  Return north'),
@@ -313,6 +366,13 @@ export function field(
           const hall = chamber(b.x, b.z)
           if (hall && chamber(p.x, p.z) !== hall) route(hall.name + ' entrance', under(hall, 0, -148))
         }
+      }
+    }
+    if (j.sights?.length) {
+      title('Spice visions')
+      for (const s of [...j.sights].reverse()) {
+        const q = waypoint(s, p, j.war?.lost)
+        route(sightName(q), q)
       }
     }
     // Don't direct a thirsty traveller into a cliff or spoil the hidden vault.
@@ -496,6 +556,8 @@ export function field(
           )
         for (const id of [
           'extractor',
+          'beacon',
+          'seeker',
           'burner',
           'suspensor',
           'maula',

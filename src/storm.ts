@@ -41,7 +41,7 @@ export function stormExposure({ front, width, height }: ReturnType<typeof stormA
 
 // World time drives a slowly changing background and intermittent dust surges.
 // The envelope vanishes at both ends of each window, including on reconnect.
-export function dustWeather(seed: number, seconds: number) {
+export function weatherAt(seed: number, seconds: number) {
   const band = Math.floor(seconds / 240)
   const at = seconds - band * 240
   const roll = (key: number) => (cellSeed(seed, band, key) >>> 0) / 4294967296
@@ -49,9 +49,29 @@ export function dustWeather(seed: number, seconds: number) {
   const duration = 88 + roll(471) * 72
   const phase = clamp((at - start) / duration)
   const peak = roll(472) < 0.14 ? 0 : 0.34 + 0.43 * roll(473)
-  const background = 0.16 + 0.045 * Math.sin(seconds * 0.025 + (seed % 61))
-  return (
+  const angle = seconds * 0.025 + (seed % 61)
+  const background = 0.16 + 0.045 * Math.sin(angle)
+  const dust =
     background +
     peak * smooth(Math.min(1, phase * 3, (1 - phase) * 3)) * (0.94 + 0.06 * Math.cos(at * 0.13))
-  )
+
+  // Speed up as the dust arrives, with lulls on either side. The second
+  // curve spreads the same travel over the entire band. Their difference
+  // and its derivative vanish at the boundaries, so even a late joiner
+  // can recover the exact drift without replaying the weather history.
+  const window = at / 240
+  const surge = 0.59 * peak
+  const drift =
+    seconds +
+    4.8 * (Math.cos(seed % 61) - Math.cos(angle)) +
+    surge * duration * (smooth(phase) - smooth(window))
+  const wind =
+    1 +
+    0.12 * Math.sin(angle) +
+    6 * surge * (phase * (1 - phase) - (duration / 240) * window * (1 - window))
+  return { dust, wind, drift }
+}
+
+export function dustWeather(seed: number, seconds: number) {
+  return weatherAt(seed, seconds).dust
 }

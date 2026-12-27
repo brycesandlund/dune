@@ -14,8 +14,8 @@ import { newWar } from '../src/campaign/state.ts'
 import { projection } from '../src/shadow.ts'
 import { Terrain, N, STEP } from '../src/terrain.ts'
 
-test('half an active hour gives two equal half-days with independent lunar orbits', () => {
-  assert.equal(DAY, 1800)
+test('eighteen active minutes give two equal half-days with independent lunar orbits', () => {
+  assert.equal(DAY, 1080)
   assert.equal(timeLabel(START), '06:00')
   assert.equal(timeLabel(DAY), '00:00')
   let daylight = 0
@@ -26,7 +26,7 @@ test('half an active hour gives two equal half-days with independent lunar orbit
     for (const d of [sun, sky.first.dir, sky.second.dir, sky.key])
       assert.ok(Math.abs(Math.hypot(d.x, d.y, d.z) - 1) < 1e-10)
   }
-  assert.equal(daylight, 900)
+  assert.equal(daylight, DAY / 2)
   const a = heavens(0, 4),
     b = heavens(DAY, 4)
   assert.ok(Math.abs(a.solar.y - b.solar.y) < 1e-9)
@@ -88,7 +88,7 @@ test('daily highs vary with the saved calendar and stay continuous across midnig
   assert.notEqual(airTemperature(at(14), 0), airTemperature(at(14), 55))
 })
 
-test('with a stillsuit, a daylight walk costs about half a tank and the night about 13 percent', () => {
+test('with a stillsuit, a daylight walk costs about 31 percent and the night about 8 percent', () => {
   // Walk from sunrise through the next dawn with no shelter or jumps.
   for (const calendar of [0, 55, 352]) {
     const loss = [0, 0]
@@ -97,15 +97,15 @@ test('with a stillsuit, a daylight walk costs about half a tank and the night ab
       const sun = Math.sqrt(Math.max(0, sky.solar.y))
       loss[Number(sky.sunUp)] += waterRate(airTemperature(t, calendar), sun, 3.05, true)
     }
-    assert.ok(loss[1] > 0.505 && loss[1] < 0.515)
-    assert.ok(loss[0] > 0.13 && loss[0] < 0.135)
+    assert.ok(loss[1] > 0.303 && loss[1] < 0.309)
+    assert.ok(loss[0] > 0.078 && loss[0] < 0.081)
   }
   assert.ok(waterRate(60, 1, 3.05) > waterRate(56, 1, 3.05))
 })
 
 test('lagged air temperature, shelter, exercise and jumps affect survival', () => {
-  assert.ok(airTemperature(1050) > airTemperature(900))
-  assert.ok(airTemperature(375) < airTemperature(450))
+  assert.ok(airTemperature((DAY * 14) / 24) > airTemperature(DAY / 2))
+  assert.ok(airTemperature((DAY * 5) / 24) < airTemperature(DAY / 4))
   const life = new Survival()
   life.time = DAY / 2
   const sky = heavens(life.time, life.calendar)

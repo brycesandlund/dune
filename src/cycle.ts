@@ -1,9 +1,9 @@
 import { inSouth, south } from './campaign/atlas.ts'
 import { cellSeed, clamp, smooth, mix } from './geography.ts'
 
-// One rotation per half hour of active play. Hours on the dial are 24 equal
+// One rotation per 18 minutes of active play. Hours on the dial are 24 equal
 // divisions of a local day, independent of the length of an Earth hour.
-export const DAY = 1800
+export const DAY = 18 * 60
 export const START = DAY / 4
 export function openingTime(seed: number) {
   // A shared morning between 06:00 and 09:00. Even the last start

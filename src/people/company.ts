@@ -1,4 +1,5 @@
 import { dropPost, friendly, relieved } from '../campaign/people.ts'
+import { punchSeconds } from '../melee.ts'
 import { distant } from './civic.ts'
 import { escape, engulfing } from '../works/disturbance.ts'
 import { award, fallen, type Journey } from '../journey.ts'
@@ -12,6 +13,35 @@ import { mix, clamp } from '../geography.ts'
 import type { Actor, Other } from '../online/protocol.ts'
 import { Person, yawDelta, type Posting } from './patrol.ts'
 import { rig } from './rig.ts'
+
+function traveller(peer: Other) {
+  const { id, x, z, yaw, outfit, shield, suited, equipped, phase, down } = peer
+  const p = new Person({
+    id,
+    x,
+    z,
+    yaw,
+    role: 'scout',
+    variant: outfit % 4,
+    weapon: equipped ?? 'maula',
+    route: [],
+  })
+  p.traveller = {
+    name: peer.name,
+    outfit,
+    woman: peer.sex === 'woman',
+    shield,
+    suited,
+    crouch: 0,
+    hooks: !!peer.hooks,
+    riding: peer.mounted,
+    airborne: peer.airborne,
+  }
+  p.stride = phase
+  p.fall = Number(down)
+
+  return p
+}
 
 export const maxSupports = 12
 // The simulation follows the terrain window. Only nearby actors have a
@@ -123,6 +153,7 @@ export class Company {
       p.hurt = a[12]
       p.disarmed = !!(a[13] & 1)
       p.replicaCharge = !!(a[13] & 2)
+      p.replicaHostile = !!(a[13] & 4)
       if (a[14]) Object.assign(p.footing, a[14])
       else p.footing.reset()
     }
@@ -131,29 +162,7 @@ export class Company {
       visible.add(id)
       let p = this.people.get(id)
       if (!p) {
-        p = new Person({
-          id,
-          x,
-          z,
-          yaw,
-          role: 'scout',
-          variant: outfit % 4,
-          weapon: equipped ?? 'maula',
-          route: [],
-        })
-        p.traveller = {
-          name: peer.name,
-          outfit,
-          woman: peer.sex === 'woman',
-          shield,
-          suited,
-          crouch: 0,
-          hooks: !!peer.hooks,
-          riding: peer.mounted,
-          airborne: peer.airborne,
-        }
-        p.stride = phase
-        p.fall = Number(down)
+        p = traveller(peer)
         this.people.set(id, p)
       }
       const look = p.traveller!
@@ -174,20 +183,21 @@ export class Company {
       look.name = peer.name
       look.tool = peer.tool
       look.shield = shield
+      look.punch = peer.punching && !down ? clamp(1 - peer.firing / punchSeconds) : undefined
       look.hooks = !!peer.hooks
       look.riding = peer.mounted
       look.airborne = peer.airborne
       look.crouch = clamp((1.7 - peer.stance) / 0.68)
       p.x = x
-      p.y = y - 0.025
+      p.y = (down ? this.works.floor(x, z) : y) - 0.025
       p.z = z
       p.yaw = yaw
-      p.pitch = pitch
+      p.pitch = down ? 0 : pitch
       p.speed = peer.airborne || peer.mounted || down ? 0 : Math.hypot(peer.vx, peer.vz)
       if (p.speed > 0.2 && Math.floor(phase) > Math.floor(p.stride))
         print(p, Math.floor(phase) % 2 ? 1 : -1)
       p.stride = phase
-      p.disarmed = !equipped && !peer.tool
+      p.disarmed = !!peer.punching || (!equipped && !peer.tool)
       p.aiming = mix(p.aiming, peer.firing > 0 ? 1 : 0, 1 - Math.exp(-dt * 19))
       p.hp = down ? 0 : 1
       p.fall = mix(p.fall, Number(down), 1 - Math.exp(-dt * 5))
@@ -202,7 +212,7 @@ export class Company {
         if (this.focus === p) this.focus = undefined
       }
   }
-  step(dt: number, player: Direction) {
+  step(dt: number, player: Direction, loot?: (who: Person) => void) {
     this.refresh()
     for (const p of this.people.values()) {
       const { waves } = this.works
@@ -216,7 +226,7 @@ export class Company {
         this.models.get(p)?.dispose()
         this.models.delete(p)
         this.people.delete(p.post.id)
-        award(this.j, 'lost/' + p.post.id)
+        if (award(this.j, 'lost/' + p.post.id) && p.hp > 0) loot?.(p)
         continue
       }
       if (pursuing(this.j, p)) pursue(p)
@@ -280,7 +290,49 @@ export class Company {
     }
     return this.contacts
   }
+  // The local player normally has only a first-person outfit. Use the
+  // same full body as rescuers see without registering another target.
+  private casualty?: { person: Person; model: ReturnType<typeof rig> }
+  showCasualty(spot?: Direction & { yaw: number }, outfit = 28, woman = false) {
+    if (!spot) {
+      this.casualty?.model.dispose()
+      this.casualty = undefined
+      return
+    }
+    if (!this.casualty) {
+      const person = traveller({
+        id: 'self',
+        name: '',
+        sex: woman ? 'woman' : 'man',
+        outfit,
+        ...spot,
+        pitch: 0,
+        airborne: false,
+        mounted: false,
+        vx: 0,
+        vz: 0,
+        phase: 0,
+        stance: 1.7,
+        suited: false,
+        shield: false,
+        down: true,
+        firing: 0,
+      })
+      person.hp = 0
+      person.disarmed = true
+      this.casualty = { person, model: rig(person, this.works) }
+    }
+    const { person } = this.casualty
+    person.x = spot.x
+    person.y = spot.y - 0.025
+    person.z = spot.z
+    person.yaw = spot.yaw
+  }
   render(time: number, eye: Direction, zoom: number) {
+    if (this.casualty) {
+      this.casualty.model.move(time)
+      this.works.casters.push(...this.casualty.model.parts)
+    }
     for (const p of this.people.values()) {
       const d =
         !p.traveller && this.works.destroyed(p.post.x, p.post.z)

@@ -14,6 +14,8 @@ export const wares = {
   paracompass: { title: labels.paracompass, cost: 24, details: 'Chart your route and rescue beacons' },
   stillsuit: { title: supplies.stillsuit, cost: 65, details: 'Reclaim moisture as you travel' },
   scope: { title: labels.scope, cost: 32, details: 'Survey the horizon at up to 8×' },
+  seeker: { title: supplies.seeker, cost: 80, details: 'Pilot a dart from cover · 160 m link' },
+  beacon: { title: supplies.beacon, cost: 20, details: 'Mark a meeting point for fellow travellers' },
   thumper: { title: labels.thumper, cost: 38, details: 'Call a worm on open sand' },
   extractor: { title: supplies.extractor, cost: 42, details: 'Recover water from the fallen' },
   shield: { title: supplies.shield, cost: 45, details: 'Deflect shots at the risk of drawing worms' },

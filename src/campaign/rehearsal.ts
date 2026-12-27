@@ -72,7 +72,8 @@ export function rehearsal(name: string, params: URLSearchParams, voices?: Dialog
     if (glimpses.some((g) => g === sceneId)) t.spice.memory.seen = glimpses.filter((g) => g !== sceneId)
   } else if (name === 'reinforcements' || name === 'laststand') {
     time = name === 'laststand' ? 3.5 * DAY - 28 : DAY * 3.25 - 7
-    w.occupied = time - 315
+    // Keep the last guard in the first occupation day, before reinforcements.
+    w.occupied = time - (name === 'laststand' ? Math.min(315, DAY / 4 - 40) : 315)
     w.invasion = w.occupied - 224
     w.nextPatrol = w.nextAmbush = w.nextSiege = time + 650
     if (name === 'laststand') {

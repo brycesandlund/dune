@@ -47,6 +47,7 @@ export function controlGuide(j: Journey, kit: Equipment, ctx: Context) {
     const crew = group(stations[seat].role)
     if (seat === 0) {
       crew('Lift / descend', 'Space / C', 'Hold Up / Down')
+      crew('Refuel at a pad', 'Land and exit', 'Land and exit')
       crew('Switch weapons', 'Q', 'Switch')
     }
     if (seat === 3) crew('Mark target', 'Left click', 'Mark')
@@ -68,7 +69,13 @@ export function controlGuide(j: Journey, kit: Equipment, ctx: Context) {
 
     const interact = group('Interactions')
     interact(shared ? 'Interact / revive' : 'Interact', 'E', 'Tap a prompt')
+    interact('Loot a fallen traveller', 'Look at pack + E', 'Look at pack and tap Loot')
     interact('Talk', 'Enter', 'Tap Talk')
+    interact(
+      'Punch',
+      shared ? 'F or left click empty-handed' : 'Left click empty-handed',
+      'Hold Punch empty-handed',
+    )
     if (has(j, 'voice')) interact('The Voice', 'Type V: in dialogue', 'Type V: in dialogue')
     if (has(j, 'memory')) interact('Ancestral memory', 'Shift + Enter', 'Pack → Ask')
     if (ctx.meal) interact('Accept food', 'B', 'Tap the offer')
@@ -79,6 +86,7 @@ export function controlGuide(j: Journey, kit: Equipment, ctx: Context) {
     const gear = group('Equipment')
     if (items.length > 1) gear('Next item', 'Q', 'Next')
     if (items.length) gear('Drop active item', 'G', 'Pack → Drop')
+    if (kit.paracompass) gear('Map range', 'Scroll', 'Tap the map')
     if (has(j, 'notes')) gear('Field notes', 'Tab', 'Pack → Field notes')
     if (has(j, 'shield')) gear('Shield belt', 'H', 'Shield')
     if (items.some(isGun)) {
@@ -88,6 +96,12 @@ export function controlGuide(j: Journey, kit: Equipment, ctx: Context) {
     if (items.includes('crysknife') || items.includes('sword'))
       gear('Slice / stab', 'Left / right click', 'Slice / Stab')
     if (items.includes('extractor')) gear('Draw water from a body', 'E or left click', 'Draw')
+    if (items.includes('beacon')) gear('Send / cancel beacon', 'Left click', 'Signal / Cancel')
+    if (items.includes('seeker')) {
+      gear('Hunter-Seeker · launch / strike', 'Left click', 'Launch / Strike')
+      gear('Steer / rise / sink', 'WASD · Space / C', 'Stick · Up / Down')
+      gear('Recall dart', 'E or right click', 'Recall')
+    }
     if (items.includes('burner'))
       gear('Plant stone burner', 'Left click · 12 s fuse', 'Plant · 12 s fuse')
     if (items.includes('thumper')) {

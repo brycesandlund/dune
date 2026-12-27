@@ -7,6 +7,7 @@ import {
   wormView,
   type Charge,
 } from '../src/worm.ts'
+import { weatherAt } from '../src/storm.ts'
 import { cuttingSignal } from '../src/works/operation.ts'
 import { clamp } from '../src/geography.ts'
 import type { Room } from './room.ts'
@@ -101,7 +102,7 @@ export function advanceWorms(room: Room, dt: number, now: number) {
     charges.map((w) => [w, wormView(w, g, { ...w, yaw: 0, airborne: false, free: false })]),
   )
   field.waves = Array.from(views.values())
-  g.scour.update(views, time, time)
+  g.scour.update(views, time, weatherAt(room.seed, time).drift)
   for (const t of party.values()) {
     if (t.trial) continue
     if (t.riding.active) t.riding.step(worm, t.p, dt, t.keys)

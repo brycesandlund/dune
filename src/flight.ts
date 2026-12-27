@@ -1,3 +1,4 @@
+import { airEndurance, type Gust } from './airspace.ts'
 import { headwind } from './campaign/atlas.ts'
 import { clamp, mix, smooth } from './geography.ts'
 import { released, type Journey } from './journey.ts'
@@ -16,6 +17,7 @@ export const cruise = 42,
 export interface Airframe extends Direction {
   yaw: number
   piloted: boolean
+  tank?: number
 }
 export const landingPads = [
   pad,
@@ -63,7 +65,8 @@ export function validAirframe(
   if (!now || Array.isArray(now)) return false
   if (
     typeof now !== 'object' ||
-    Object.keys(now).length !== 5 ||
+    Object.keys(now).length !== (now.tank === undefined ? 5 : 6) ||
+    (now.tank !== undefined && (!Number.isFinite(now.tank) || now.tank < 0 || now.tank > 1)) ||
     typeof now.piloted !== 'boolean' ||
     ![now.x, now.y, now.z, now.yaw].every(Number.isFinite) ||
     now.y < -250 ||
@@ -110,7 +113,6 @@ export class Flight {
   private turnRate = 0
   private wingTime = 0
   private cooldown = 0
-  private attack = 0
   private shot = 0
   readonly home: typeof pad
   readonly dockId: string
@@ -119,6 +121,13 @@ export class Flight {
   localSeat = 0
   waypoint?: Direction & { until: number }
   serviceAt = 0
+  get fuel() {
+    return this.ship.tank ?? 1
+  }
+  refuel() {
+    this.ship.tank = 1
+    if (this.stores.flight) this.stores.flight.tank = 1
+  }
   get count() {
     return this.crew.filter(Boolean).length
   }
@@ -213,9 +222,30 @@ export class Flight {
     index = 0,
     occupied?: (x: number, z: number) => boolean,
   ) {
-    if (this.above > 0.45 || Math.hypot(p.vx, p.vz, this.climb) > 3.5)
-      return 'Slow down and use C to land'
     const s = this.ship
+    const idle = Math.hypot(p.vx, p.vz, this.climb)
+    // A powerless craft may be resting on a roof high above the dunes.
+    // Confirm support under the skids so passing the apex of a climb
+    // with an empty tank cannot bypass the in-flight door interlock.
+    const stranded =
+      !this.fuel &&
+      idle < 0.15 &&
+      (this.above <= 0.15 ||
+        trace({ x: s.x, y: s.y + 0.2, z: s.z }, { x: 0, y: -1, z: 0 }, 0.45) <= 0.26)
+    if (!stranded && (this.above > 0.45 || idle > 3.5)) return 'Slow down and use C to land'
+    const leave = (x: number, z: number, at: number) => {
+      p.mounted = false
+      s.piloted = keepFlying
+      this.stores.flight = keepFlying ? s : { ...s }
+      p.x = x
+      p.z = z
+      p.y = at
+      if (!keepFlying) this.pitch = this.climb = this.bank = this.blades = this.turnRate = this.power = 0
+      p.vx = p.vz = p.roll = p.sprint = 0
+      p.pitch = 0.055
+      this.alignDock()
+      return ''
+    }
     const doors = [1.57, -1.57, 1.16, -1.16, 1.98, -1.98, 0, 0.74, -0.74, 2.36, -2.36]
     let fallback: number | undefined
     for (let k = 0; k <= doors.length; k++) {
@@ -231,23 +261,33 @@ export class Flight {
         fallback ??= a
         continue
       }
-      p.mounted = false
-      s.piloted = keepFlying
-      this.stores.flight = keepFlying ? s : { ...s }
-      p.x = x
-      p.z = z
-      p.y = at
-      if (!keepFlying) this.pitch = this.climb = this.bank = this.blades = this.turnRate = this.power = 0
-      p.vx = p.vz = p.roll = p.sprint = 0
-      p.pitch = 0.055
-      this.alignDock()
-      return ''
+      return leave(x, z, at)
+    }
+    if (stranded) {
+      // No door beside level ground. Climb out onto the side, retaining
+      // the actual height so the usual fall and harness rules still apply.
+      const side = index % 2 ? -1 : 1
+      const back = Math.floor(index / 2) * 1.15
+      p.airborne = true
+      p.vy = 0
+      return leave(
+        s.x + side * 2.5 * Math.cos(s.yaw) - back * Math.sin(s.yaw),
+        s.z - side * 2.5 * Math.sin(s.yaw) - back * Math.cos(s.yaw),
+        s.y + 1,
+      )
     }
     return 'Find a clear landing site'
   }
   // Inertial lateral movement. A low hover follows rolling terrain but
   // vertical obstacles require the pilot to climb above them first.
-  fly(dt: number, p: Player, keys: Set<string>, trace: Battle['world']['trace'], motion = 1) {
+  fly(
+    dt: number,
+    p: Player,
+    keys: Set<string>,
+    trace: Battle['world']['trace'],
+    motion = 1,
+    gust?: Gust,
+  ) {
     const pressed = (k: string) => Number(keys.has(k))
     const walk = pressed('KeyW') - pressed('KeyS')
     const strafe = pressed('KeyD') - pressed('KeyA')
@@ -255,76 +295,119 @@ export class Flight {
     const lift = pressed('Space') - Number(keys.has('KeyC') || keys.has('ControlLeft'))
     const s = this.ship
     const spooling = this.above > 0.13 || walk || strafe || lift > 0
-    this.blades = clamp(this.blades + dt * (spooling ? 1.23 : -0.43))
-    const spin = smooth(this.blades)
-    const velocity = (spin * (fast ? boost : cruise)) / Math.max(1, Math.hypot(walk, strafe))
+    const powered = this.fuel > 0
+    if (spooling && powered) {
+      const thrust = walk || strafe || lift > 0
+      s.tank = Math.max(0, this.fuel - (dt * (thrust ? (fast ? 1.9 : 1) : 0.56)) / airEndurance)
+    }
+    this.blades = clamp(this.blades + dt * (spooling && powered ? 1.23 : -0.43))
+    const spin = powered ? smooth(this.blades) : 0
+    // Parked craft are anchored. Ease the gusts in as the skids unload.
+    const airborne = smooth(clamp(this.above / 4 + this.power * 2))
+    const buffeting = airborne * (gust?.strength ?? 0)
+    const control = spin * (1 - buffeting * 0.49)
+    const velocity = (control * (fast ? boost : cruise)) / Math.max(1, Math.hypot(walk, strafe))
     const sin = Math.sin(p.yaw),
       cos = Math.cos(p.yaw)
     const turn = Math.atan2(Math.sin(p.yaw - s.yaw), Math.cos(p.yaw - s.yaw))
-    const acc = 1 - Math.exp(-dt * (walk || strafe ? 1.32 : 2.77))
+    const acc = 1 - Math.exp(-dt * (powered ? (walk || strafe ? 1.32 : 2.77) : 0.65))
     const f = 1 - Math.exp(-dt * 4.32)
-    // Steering is angular speed. A frame's mouse delta alone would
-    // leave high-refresh players almost level through the same turn.
     const yawRate = clamp(turn / Math.max(dt, 0.0001), -3.6, 3.6)
     this.turnRate = mix(this.turnRate, yawRate, 1 - Math.exp(-dt * 8.5))
     const lean = -0.23 * strafe - this.turnRate * 0.24 * clamp(2.3 * this.power)
-    this.bank = mix(this.bank, spin * clamp(lean, -0.46, 0.46), f)
-    this.pitch = mix(this.pitch, spin * (0.036 * walk - 0.054 * lift), f)
-    this.climb = mix(this.climb, lift * (fast ? 38 : 20) * spin, f)
-    p.vx = mix(p.vx, velocity * (sin * walk + cos * strafe), acc)
-    p.vz = mix(p.vz, velocity * (cos * walk - sin * strafe), acc)
+    this.bank = mix(this.bank, spin * clamp(lean, -0.46, 0.46) + (gust?.roll ?? 0) * airborne, f)
+    this.pitch = mix(
+      this.pitch,
+      spin * (0.036 * walk - 0.054 * lift) - (gust?.y ?? 0) * 0.006 * airborne,
+      f,
+    )
+    // Normal landing flares near the ground. A boosted dive bypasses the
+    // flare, and a dry engine loses lift instead of hovering indefinitely.
+    const rate = fast ? 38 : lift < 0 ? Math.min(20, 4 + this.above * 0.98) : 20
+    this.climb = powered
+      ? mix(this.climb, lift * rate * control + (gust?.y ?? 0) * airborne, f)
+      : Math.max(-47, this.climb - dt * 10.5)
+    p.vx = mix(p.vx, velocity * (sin * walk + cos * strafe) + (gust?.x ?? 0) * airborne, acc)
+    p.vz = mix(p.vz, velocity * (cos * walk - sin * strafe) + (gust?.z ?? 0) * airborne, acc)
     headwind(p)
     const speed = Math.hypot(p.vx, p.vz)
     const top = 1240
-    const forward = { x: speed > 0 ? p.vx / speed : 0, z: speed > 0 ? p.vz / speed : 0, y: 0 }
     const floor = (x: number, z: number) => flightFloor(this.terrain, x, z)
+    let impact = 0
     let y = s.y + dt * this.climb
-    const ledge = trace({ x: s.x, y: Math.max(y, s.y) + 1.3, z: s.z }, forward, speed * dt + 4.1)
     const x = s.x + p.vx * dt,
       z = s.z + p.vz * dt
     const ground = floor(x, z)
-    if (ground > y + Math.max(1.1, speed * dt * 1.42) || ledge < speed * dt + 4) {
-      p.vx *= 0.48
-      p.vz *= 0.48
+    const run = speed * dt
+    const rise = ground - s.y
+    // Sweep both shoulders and the nose. Separate horizontal and vertical
+    // impacts so a careful climb next to a wall is still possible.
+    let blocked = rise > Math.max(1.1, run * 1.42)
+    if (run > 0.0001) {
+      const v = { x: p.vx / speed, y: 0, z: p.vz / speed }
+      for (const offset of [0, -1.7, 1.7]) {
+        const length = run + (offset ? 2.6 : 4.1)
+        const origin = {
+          x: s.x + v.z * offset,
+          y: Math.max(y, s.y) + (offset ? 2.7 : 1.3),
+          z: s.z - v.x * offset,
+        }
+        if (trace(origin, v, length) < length) {
+          blocked = true
+          break
+        }
+      }
+    }
+    if (blocked) {
+      impact = speed
+      p.vx = p.vz = 0
     } else {
       s.x = x
       s.z = z
     }
-    const stone = floor(s.x, s.z)
+    const stone = blocked ? floor(s.x, s.z) : ground
     const down = trace(
       { x: s.x, y: s.y + 1, z: s.z },
       { x: 0, y: -1, z: 0 },
       Math.max(0, s.y + 1 - stone),
     )
     const surface = Math.max(stone, s.y + 1 - down)
-    const clearance = walk || strafe ? Math.min(5, speed * 0.14) : 0
+    if (this.climb > 0) {
+      const gap = trace({ x: s.x, y: s.y + 3.9, z: s.z }, { x: 0, y: 1, z: 0 }, this.climb * dt + 0.5)
+      if (gap < this.climb * dt + 0.5) {
+        impact = Math.max(impact, this.climb)
+        this.climb = 0
+        y = s.y
+      }
+    }
+    const touchdown = y <= surface
+    if (touchdown) {
+      // Only the velocity into the slope counts, not a skim parallel to it.
+      const slope = !blocked && run > 0 && rise > 0 ? rise / run : 0
+      impact = Math.max(impact, (speed * slope - this.climb) / Math.hypot(1, slope))
+      if (!powered) p.vx = p.vz = 0
+    }
+    const clearance =
+      powered && (walk || strafe) && lift >= 0 ? Math.min(5, speed * 0.14) * (1 - buffeting) : 0
     y = Math.max(
       surface,
       Math.min(top, Math.max(y, surface + Math.min(s.y - surface + dt * 9, clearance))),
     )
-    if (y <= surface + 0.005) this.climb = Math.max(0, this.climb)
+    if (touchdown || y <= surface + 0.005) this.climb = Math.max(0, this.climb)
     s.y = y
     s.yaw = p.yaw
     p.x = s.x
     p.z = s.z
     p.y = y + seat - p.eye
-    this.power = speed / boost
+    this.power = Math.hypot(p.vx, p.vz) / boost
     p.sprint = this.power * 0.89
     p.roll = this.bank * 0.45 * motion
     this.wingTime += dt
     p.bob = spin * motion * 0.004 * Math.sin(26.4 * this.wingTime)
     this.above = Math.max(0, y - stone)
+    return impact
   }
-  patrol(
-    seconds: number,
-    dt: number,
-    p: Player,
-    battle: Battle,
-    active: boolean,
-    sortie?: { x: number; z: number; active: boolean },
-    airborneTarget = this.active,
-    targetPower = this.power,
-  ) {
+  placeSentry(seconds: number, sortie?: { x: number; z: number }) {
     const ship = this.sentry
     const lost = Number(
       this.j.marks.find((k) => k.startsWith('wreck/gunship@'))?.split('@')[1] ?? Infinity,
@@ -348,27 +431,46 @@ export class Flight {
       cos: Math.cos(ship.yaw),
     })
     Object.assign(this.hull.boxes[0], { low: ship.y - 2.4, high: ship.y + 2.65 })
-    if (!active || p.free) return
-    if (sortie) this.attack = sortie.active ? 4 : 0
-    else if (airborneTarget)
-      this.attack = Math.max(this.attack, Math.hypot(p.x - station.x, p.z - station.z) < 320 ? 7 : 0)
-    else if (battle.hot > 0) this.attack = 4
-    this.attack = Math.max(0, this.attack - dt)
-    this.cooldown -= dt
+  }
+  sentryRange(p: Player, battle: Battle) {
+    const ship = this.sentry
+    if (!ship.live || p.free) return Infinity
     const target = { x: p.x, y: p.y + p.eye, z: p.z }
     const d = distance(ship, target)
-    const seen =
-      this.attack > 0 && d < 276 && cover(battle.world, ship, toward(ship, target), d) >= d - 1
+    return d < 276 && cover(battle.world, ship, toward(ship, target), d) >= d - 1 ? d : Infinity
+  }
+  patrol(
+    seconds: number,
+    dt: number,
+    p: Player,
+    battle: Battle,
+    active: boolean,
+    sortie?: { x: number; z: number; active: boolean },
+  ) {
+    this.placeSentry(seconds, sortie)
+    if (!active) return
+    const seen = (!sortie || sortie.active) && this.sentryRange(p, battle) < Infinity
+    this.trackWarning(dt, seen)
+    this.fireSentry(dt, seen ? { p, battle, craft: this.active ? this : undefined } : undefined)
+  }
+  trackWarning(dt: number, seen: boolean) {
     this.threat = clamp(this.threat + dt * (seen ? 0.33 : -0.67))
-    if (this.threat < 1 || !seen || this.cooldown > 0) return
+  }
+  // Once per simulation step, after selecting a visible target for the gunship.
+  fireSentry(dt: number, mark?: { p: Player; battle: Battle; craft?: Flight }) {
+    this.cooldown -= dt
+    if (!mark || this.cooldown > 0) return
+    const { p, battle, craft } = mark
+    const ship = this.sentry
+    const target = { x: p.x, y: p.y + p.eye, z: p.z }
     this.shot++
-    const hit = !airborneTarget ? this.shot % 2 === 0 : targetPower < 0.6 || this.shot % 3 === 0
+    const hit = !craft ? this.shot % 2 === 0 : craft.power < 0.6 || this.shot % 3 === 0
     if (!hit) {
       target.x -= 6
       target.y -= 4
     }
     if (battle.incoming('lasgun', ship, target, 0.21, hit))
-      battle.wound(airborneTarget ? 0.18 : 0.146, p, false, !airborneTarget && battle.j.shield, ship)
+      battle.wound(craft ? 0.18 : 0.146, p, false, !craft && battle.j.shield, ship)
     this.cooldown = 1.91
   }
 }

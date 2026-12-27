@@ -7,7 +7,15 @@ import { award, draw, has, newJourney } from '../src/journey.ts'
 import { magazine, magazines, burnFuel, drinkStored, packFlask, refitId } from '../src/stores.ts'
 import { equipment, district, reserve } from '../src/sites.ts'
 import { rackSupply, supply } from '../src/provisions.ts'
-import { STEP_SECONDS, GRACE_MS, REVIVE_MS, rackId, RESUPPLY } from '../src/online/protocol.ts'
+import {
+  BEACON_SECONDS,
+  decodeFrame,
+  STEP_SECONDS,
+  GRACE_MS,
+  REVIVE_MS,
+  rackId,
+  RESUPPLY,
+} from '../src/online/protocol.ts'
 import { pad, burrows, fountain, fixturePoint, mentors, localBasins, camp } from '../src/landmarks.ts'
 import { alertWitnesses, alarmSeconds, pursuing, pursue } from '../src/people/alarm.ts'
 import { Person } from '../src/people/patrol.ts'
@@ -89,7 +97,9 @@ test('extra water stays on the shared post, auto-drink and reserves survive a sa
   next.down(back, 'blast', 160)
   back.life.water = 0.4
   next.tick(200)
-  assert.equal(back.j.flasks, 2)
+  assert.equal(back.life.water, 0.4)
+  assert.equal(back.j.flasks, 0)
+  assert.equal(next.drops[0].contents.filter((q) => q.item === 'flask').length, 2)
 })
 
 test('the blue lamp fills water and all flasks, even when already hydrated, only within reach', () => {
@@ -115,9 +125,12 @@ test('harness consumes fuel while hovering, pays for boost and lift, and cannot 
   burnFuel(boost, new Set(['ShiftLeft']), 1)
   burnFuel(climb, new Set(['Space']), 1)
   assert.ok(base.fuel > climb.fuel && climb.fuel > boost.fuel)
-  for (let i = 0; i < 119 / STEP_SECONDS; i++) burnFuel(base, new Set(), STEP_SECONDS)
+  burnFuel(base, new Set(), 119)
+  near(base.fuel, 0.5)
+  for (let i = 0; i < 120 / STEP_SECONDS; i++) burnFuel(base, new Set(), STEP_SECONDS)
   assert.equal(base.fuel, 0)
-  near(boost.fuel, 1 - 2.6 / 120)
+  near(boost.fuel, 1 - 2.6 / 240)
+  near(climb.fuel, 1 - 1.6 / 240)
   const { room, a } = pair()
   act(room, a, { kind: 'float' })
   assert.ok(!a.p.floating)
@@ -129,8 +142,8 @@ test('harness consumes fuel while hovering, pays for boost and lift, and cannot 
   assert.ok(a.p.floating)
   const { next, back } = restore(room, a)
   assert.ok(back.p.floating)
-  near(back.j.fuel, 0.005 - STEP_SECONDS / 120)
-  ticks(next, 16)
+  near(back.j.fuel, 0.005 - STEP_SECONDS / 240)
+  ticks(next, 30)
   assert.equal(back.j.fuel, 0)
   assert.ok(!back.p.floating && back.p.vy < 0)
   act(next, back, { kind: 'float' })
@@ -309,6 +322,87 @@ test('aircraft magazines belong to the ship and rearm on leaving at the pad', ()
   assert.equal(a.j.ammo.lasgun.loaded, 4)
 })
 
+test('a handheld signal needs an equipped beacon and shares the original position across the world', () => {
+  const { room, a, b } = pair()
+  const ping = { kind: 'beacon', x: -300, z: 800, name: 'Spoof', until: 10000 }
+  const view = new Snapshot()
+  assert.ok(
+    validInput({ type: 'input', mask: 0, yaw: 0, pitch: 0, seq: 1, actions: [{ kind: 'beacon' }] }),
+  )
+  act(room, a, ping)
+  assert.equal(a.beacon, undefined)
+  award(a.j, 'beacon')
+  act(room, a, ping)
+  assert.equal(a.beacon, undefined)
+  draw(a.j, 'beacon')
+  assert.equal(decodeFrame(new Snapshot().frame(room, b)).players[0].tool, 'beacon')
+  position(room, a, 1800, 50)
+  const { x, y, z } = a.p
+  const { id, name } = a.identity
+  act(room, a, ping)
+  const until = room.time + BEACON_SECONDS
+  const call = view.frame(room, b)
+  assert.deepEqual(call.players, [])
+  assert.deepEqual(call.ledger.signals, [{ id, name, x, y, z, until }])
+  assert.deepEqual(call.ledger.beacons, [])
+  assert.deepEqual(new Snapshot().frame(room, a).ledger.signals, call.ledger.signals)
+  position(room, a, 1920, 780)
+  assert.equal(view.frame(room, b).ledger, undefined)
+  room.time = until - 0.001
+  assert.deepEqual(new Snapshot().frame(room, b).ledger.signals, call.ledger.signals)
+  room.time = until
+  assert.deepEqual(view.frame(room, b).ledger.signals, [])
+  act(room, a, { kind: 'beacon' })
+  assert.equal(view.frame(room, b).ledger.signals[0].x, 1920)
+})
+
+test('signals can coexist, cancel and recharge, and getting downed replaces only your own with rescue', () => {
+  const { room, a, b } = pair()
+  const c = room.join('three', 'man', 41)
+  const view = new Snapshot()
+  const send = (t) => act(room, t, { kind: 'beacon' })
+  equip(a, 'beacon')
+  equip(b, 'beacon')
+  send(a)
+  send(b)
+  assert.equal(view.frame(room, c).ledger.signals.length, 2)
+  send(a)
+  send(a)
+  assert.deepEqual(view.frame(room, c).ledger.signals, [b.beacon])
+  room.time += 5
+  send(a)
+  assert.equal(view.frame(room, c).ledger.signals.length, 2)
+  room.down(b, 'fall', 60)
+  send(b)
+  const ledger = view.frame(room, c).ledger
+  assert.deepEqual(ledger.signals, [a.beacon])
+  assert.deepEqual(
+    ledger.beacons.map((q) => q.id),
+    [b.identity.id],
+  )
+  room.leave('one', 90)
+  assert.deepEqual(view.frame(room, c).ledger.signals, [])
+  const back = room.join('one', 'woman', 100)
+  assert.ok(has(back.j, 'beacon'))
+  assert.equal(back.beacon, undefined)
+})
+
+test('dropping a beacon ends the broadcast and a new owner can use it at once', () => {
+  const { room, a, b } = pair()
+  equip(a, 'beacon')
+  act(room, a, { kind: 'beacon' })
+  assert.ok(a.beacon)
+  act(room, a, { kind: 'drop', item: 'beacon' })
+  assert.equal(a.beacon, undefined)
+  assert.ok(!has(a.j, 'beacon'))
+  const drop = room.drops[0]
+  position(room, b, drop.x, drop.z - 1)
+  act(room, b, { kind: 'take', id: drop.id })
+  assert.equal(b.j.tool, 'beacon')
+  act(room, b, { kind: 'beacon' })
+  assert.equal(b.beacon.id, b.identity.id)
+})
+
 test('a downed player broadcasts a rescue across streaming distance, never a distant live position', () => {
   const { room, a, b } = pair()
   const third = room.join('third', 'woman', 10)
@@ -450,4 +544,54 @@ test('hitting another player does not implicate nearby residents', () => {
   act(room, a, { kind: 'fire' })
   assert.ok(b.battle.injury > 0)
   assert.ok(!a.j.alarms)
+})
+
+test('an unpowered landing hurts through a shield, stacks with wounds and allows normal rescue', () => {
+  const { room, a, b } = pair()
+  award(a.j, 'shield')
+  a.j.shield = true
+  award(a.j, 'suspensor')
+  act(room, a, { kind: 'float' })
+  a.p.y += 10
+  act(room, a, { kind: 'float' })
+  ticks(room, 40)
+  assert.equal(a.down, undefined)
+  near(a.battle.injury, 0.5)
+  near(new Snapshot().frame(room, a).self.injury, 0.5)
+  assert.equal(b.battle.injury, 0)
+  assert.ok(a.j.shield)
+  assert.equal(a.notes.filter((n) => n.text?.includes('Hard landing')).length, 1)
+  a.p.airborne = true
+  a.p.y += 11
+  ticks(room, 40)
+  assert.equal(a.down.cause, 'fall')
+  assert.equal(a.p.airborne, false)
+  assert.ok(!a.j.shield)
+  position(room, b, a.p.x + 1, a.p.z)
+  act(room, b, { kind: 'revive', id: a.identity.id })
+  assert.ok(!a.down)
+  ticks(room, 2)
+  near(a.battle.injury, 0.45)
+})
+
+test('a long fall survives a save, an empty harness drops you and engaging a fueled one catches you', () => {
+  const { room, a, b } = pair()
+  for (const t of [a, b]) {
+    award(t.j, 'suspensor')
+    act(room, t, { kind: 'float' })
+    t.p.y += 25
+    t.j.fuel = 0.0001
+  }
+  ticks(room, 28)
+  assert.ok(a.p.vy < -10 && !a.p.floating)
+  b.j.fuel = 1
+  act(room, b, { kind: 'float' })
+  const { next, back } = restore(room, a)
+  ticks(next, 38)
+  ticks(room, 38)
+  assert.equal(back.down?.cause, 'fall')
+  assert.equal(a.down?.cause, 'fall')
+  assert.equal(b.down, undefined)
+  assert.ok(b.p.floating)
+  assert.equal(b.battle.injury, 0)
 })

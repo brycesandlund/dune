@@ -84,6 +84,7 @@ export class Person implements Direction {
     woman: boolean
     suited: boolean
     crouch: number
+    punch?: number
     shield: boolean
     riding: boolean
     hooks: boolean
@@ -98,6 +99,7 @@ export class Person implements Direction {
   // consume the same phase even when the character is off screen.
   stride = 0
   replicaCharge = false
+  replicaHostile?: boolean
   get charging() {
     return (
       this.hp > 0 &&

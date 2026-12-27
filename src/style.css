@@ -67,7 +67,37 @@ body {
   vertical-align: 0.14em;
 }
 #humanNames .teacher {
-  color: #ffdc9d;
+  color: #ffe1a8;
+}
+#humanNames .enemy {
+  color: #ffb5a0;
+}
+#humanNames :is(.friendly, .teacher, .enemy)::before {
+  content: '';
+  display: inline-block;
+  width: 0.68em;
+  height: 0.68em;
+  margin-right: 0.48em;
+  line-height: 1;
+  box-sizing: border-box;
+  filter: drop-shadow(0 1px 1px #0d0807e6) drop-shadow(0 0 3px #0009);
+  border: 2px solid #98f2dd;
+  transform: rotate(45deg);
+}
+#humanNames span.enemy::before {
+  width: 1.18em;
+  height: 0.88em;
+  border: 0;
+  transform: none;
+  background: #ff6949;
+  clip-path: polygon(0 0, 50% 32%, 100% 0, 94% 48%, 50% 100%, 6% 48%);
+}
+#humanNames span:empty {
+  padding: 0;
+  background: none;
+}
+#humanNames span:empty::before {
+  margin: 0;
 }
 #menu {
   animation: appear 0.55s ease-out;
@@ -357,8 +387,7 @@ input {
   accent-color: #ffd394;
   cursor: pointer;
 }
-#sun,
-#wind {
+#sun {
   touch-action: none;
 }
 input[type='checkbox'] {
@@ -521,7 +550,8 @@ p {
   right: 18px;
   top: 18px;
 }
-#pixels {
+#pixels,
+#qualityHint {
   display: block;
   font:
     12px 'IBM Plex Mono',
@@ -539,7 +569,7 @@ p {
   white-space: nowrap;
   overflow: hidden;
 }
-#settings label:first-of-type {
+#settings label:nth-of-type(-n + 2) {
   height: 61px;
 }
 @media (max-height: 720px) {
@@ -970,7 +1000,10 @@ body:has(#gallery[open]) :is(#veil, #stats) {
   top: 12%;
 }
 body.ended #veil {
-  background: #100c0bd9;
+  background:
+    linear-gradient(to top, #120e0cf0, #1c120b59 24%, transparent 55%),
+    radial-gradient(ellipse 58% 85% at 8% 85%, #130b07dc, transparent),
+    linear-gradient(to bottom, #140c063b, transparent 18%);
 }
 body.ended #paused {
   font:
@@ -978,6 +1011,7 @@ body.ended #paused {
     sans-serif;
   letter-spacing: 0.12em;
 }
+body.ended #hitShade,
 body.ended #spawn {
   display: none;
 }
@@ -1237,11 +1271,21 @@ body:not(.touch):has(#mapHabitat:not([hidden])) #stores {
   overflow: hidden;
   background: black;
 }
+#rendezvous,
+#broadcast,
 #distress {
   display: flex;
   gap: 0.45em;
   align-items: center;
   color: #ffcdc1;
+}
+#rendezvous,
+#broadcast {
+  color: #a3fff3;
+  white-space: nowrap;
+}
+#rendezvous svg:first-child path {
+  fill: #075052;
 }
 #distress svg:first-child {
   fill: #df5039;
@@ -1282,6 +1326,38 @@ body:not(.touch):has(#mapHabitat:not([hidden])) #stores {
   border-bottom: 0.3em solid #ffb399;
   transform-origin: 50% 0.88em;
   transform: rotate(var(--toward));
+}
+#rescuePins i.sight {
+  background: #101a3d;
+  box-shadow:
+    0 0 0 1px #8ccaff,
+    0 0 5px #74bbff;
+}
+#rescuePins i.sight.tracked {
+  outline: 1px solid #9ad7ffb3;
+  outline-offset: 3px;
+}
+#rescuePins i.sight::before {
+  background: #b3dcff;
+  inset: 12%;
+  clip-path: polygon(50% 0, 63% 38%, 100% 50%, 63% 62%, 50% 100%, 37% 62%, 0 50%, 37% 38%);
+}
+#rescuePins i.sight.edge::after {
+  border-bottom-color: #9edbff;
+}
+#rescuePins i.signal {
+  background: #065250;
+  box-shadow:
+    0 0 0 1px #9dfaec,
+    0 1px 5px 1px #041715;
+}
+#rescuePins i.signal::before {
+  inset: 27%;
+  background: #a3fff3;
+  transform: rotate(45deg);
+}
+#rescuePins i.signal.edge::after {
+  border-bottom-color: #a3fff3;
 }
 #chart {
   position: absolute;

@@ -2,7 +2,13 @@ import { PartyScore } from './score.ts'
 import { catalog } from './music.mjs'
 import { randomInt } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
-import { restoredName, travellerName, validAppearance } from '../src/people/names.ts'
+import {
+  appearanceName,
+  cleanName,
+  restoredName,
+  travellerName,
+  validAppearance,
+} from '../src/people/names.ts'
 import { meeting } from './meeting.ts'
 import { dialogue } from './voices.mjs'
 import { Room } from './room.ts'
@@ -102,9 +108,9 @@ async function rehearsal(req, res, voices) {
   }
 }
 
-// A life created before generated-only names can be resumed without a
-// wardrobe packet. Never publish its former free-form label.
-const savedName = ({ sex, name }) => travellerName(sex, restoredName(sex, name))
+// Keep the chosen display name on reconnect. For legacy profiles with
+// invalid text fall back to a generated suggestion.
+const savedName = ({ sex, name }) => cleanName(name) || travellerName(sex, restoredName(sex, name))
 
 function accounts(store, worlds, voices, local) {
   return async (req, res, next) => {
@@ -121,9 +127,13 @@ function accounts(store, worlds, voices, local) {
     }
     if (req.url === '/api/rehearsal') return rehearsal(req, res, voices)
     if (
-      !['/api/traveller', '/api/traveller/key', '/api/traveller/recover', '/api/traveller/new'].includes(
-        req.url,
-      )
+      ![
+        '/api/traveller',
+        '/api/traveller/key',
+        '/api/traveller/recover',
+        '/api/traveller/new',
+        '/api/traveller/fresh',
+      ].includes(req.url)
     )
       return next()
     res.setHeader('Cache-Control', 'no-store')
@@ -162,6 +172,13 @@ function accounts(store, worlds, voices, local) {
           return reply(200, { key: store.key(owner) })
         }
         const data = JSON.parse(raw)
+        if (req.url.endsWith('/fresh')) {
+          // A deliberate archive from the server Mac is separate from the
+          // party's existing, shared invitation after a wipe.
+          if (!local || !owner || !onHost(req)) return reply(403)
+          if (!local.fresh(data?.current)) return reply(409)
+          return reply(200, { current: local.seed, worlds: [] })
+        }
         if (req.url.endsWith('/new')) {
           if (!local || !owner || !local.advance(data?.next)) return reply(409)
           return reply(200, {})
@@ -182,7 +199,7 @@ function accounts(store, worlds, voices, local) {
           entry.left = live.down?.left ?? 0
         }
       }
-      reply(200, { worlds: entries, current: local?.seed })
+      reply(200, { worlds: entries, current: local?.seed, stage: local?.stage() })
     } catch (error) {
       if (error instanceof SyntaxError) return reply(400)
       console.error('Account store failed', error)
@@ -220,31 +237,57 @@ export function multiplayer(
   const local = single
     ? {
         seed: store.currentWorld(freshSeed()),
+        stage() {
+          if (worlds.has(this.seed) || store.exists(this.seed)) return 'live'
+          if (gatherings.has(this.seed)) return 'gathering'
+        },
+        fresh(current) {
+          // A double click, retry or stale tab must never archive a second
+          // world, or disband a group that is still choosing their clothes.
+          if (current !== this.seed || this.stage() !== 'live') return false
+          return this.move(freshSeed(), true)
+        },
         advance(next) {
           if (!Number.isInteger(next)) return false
           if (next === this.seed) return true
           const host = worlds.get(this.seed)
           if (next !== (host ? host.room.nextSeed : store.destination(this.seed))) return false
+          return this.move(next, false)
+        },
+        move(next, fresh) {
+          const host = worlds.get(this.seed)
           if (host) {
-            for (const owner of host.peers.keys()) host.room.leave(owner, clock())
-            save(host, clock(), true)
+            const now = clock()
+            for (const owner of host.peers.keys()) host.room.leave(owner, now)
+            save(host, now, true)
             worlds.delete(this.seed)
-            for (const { ws } of host.peers.values()) {
-              send(ws, { type: 'regroup', nextSeed: next })
-              ws.close(4002, 'Next world')
-            }
-            host.peers.clear()
           }
           store.replaceWorld(next)
+          const group = gatherings.get(this.seed)
+          gatherings.delete(this.seed)
           this.seed = next
+          const move = (ws) => {
+            send(ws, { type: 'regroup', nextSeed: next, fresh: fresh || undefined })
+            ws.close(4002, 'Next world')
+          }
+          if (host) {
+            for (const { ws } of host.peers.values()) move(ws)
+            for (const ws of host.retired.values()) move(ws)
+            host.peers.clear()
+            host.retired.clear()
+          }
+          if (group) {
+            for (const { ws } of group.seats.values()) move(ws)
+            group.seats.clear()
+          }
           return true
         },
       }
     : undefined
-  function announce(group) {
-    const first = group.keys().next().value
-    for (const [id, { ws }] of group)
-      send(ws, { type: 'gathering', host: first === id, count: group.size })
+  function announce({ seats }) {
+    const first = seats.keys().next().value
+    for (const [id, { ws }] of seats)
+      send(ws, { type: 'gathering', host: first === id, count: seats.size })
   }
   const sessions = new WeakMap()
   const devices = new WeakMap()
@@ -369,14 +412,19 @@ export function multiplayer(
       if (ws.joined || ws.waiting) ws.seen = clock()
     })
     ws.on('error', () => ws.terminate())
+    function releaseSeat() {
+      if (!waiting) return
+      const { group, seed } = waiting
+      waiting = undefined
+      ws.waiting = false
+      if (group.seats.get(owner)?.ws !== ws) return
+      group.seats.delete(owner)
+      if (!group.seats.size) gatherings.delete(seed)
+      else if (!group.started) announce(group)
+    }
     ws.on('close', () => {
       if (closed) return
-      if (waiting?.group.get(owner)?.ws === ws) {
-        const { group, seed } = waiting
-        group.delete(owner)
-        if (!group.size) gatherings.delete(seed)
-        else announce(group)
-      }
+      releaseSeat()
       if (host?.retired.get(owner) === ws) host.retired.delete(owner)
       if (!host || host.peers.get(owner)?.ws !== ws) return
       host.peers.delete(owner)
@@ -398,16 +446,29 @@ export function multiplayer(
         return reject(ws, 'Unreadable packet')
       }
       if (waiting) {
-        const { group, seed } = waiting
-        if (
-          packet?.type !== 'start' ||
-          group.get(owner)?.ws !== ws ||
-          group.keys().next().value !== owner
-        )
+        const { group, join } = waiting
+        if (group.seats.get(owner)?.ws !== ws) return
+        const starting = !group.started
+        if (starting && (packet?.type !== 'start' || group.seats.keys().next().value !== owner))
           return reject(ws, 'Only the host can start this world.')
-        gatherings.delete(seed)
-        for (const q of group.values()) if (q.ws.readyState === WebSocket.OPEN) q.admit(now)
-        group.clear()
+        if (!starting && packet?.type !== 'ready') return reject(ws, 'Already starting this world.')
+        if (join.confirmLook) {
+          if (!['man', 'woman'].includes(packet.sex) || !validAppearance(packet.appearance, packet.sex))
+            return reject(ws, 'Choose a valid name and clothing before joining.')
+          // Only take the final appearance. Keep the original session, world
+          // and reserved seat, even if the player spent minutes in the editor.
+          join.sex = packet.sex
+          join.appearance = packet.appearance
+        }
+        if (!starting) return admit(join, now)
+        group.started = true
+        // The leader enters immediately. A guest can finish an open wardrobe
+        // before submitting their final look, without holding up the party.
+        for (const seat of group.seats.values()) {
+          if (seat.ws.readyState !== WebSocket.OPEN) continue
+          if (seat.ws !== ws && seat.confirmLook) send(seat.ws, { type: 'launch' })
+          else seat.admit(now)
+        }
         return
       }
       if (host) {
@@ -439,6 +500,7 @@ export function multiplayer(
         !Number.isInteger(seed) ||
         seed < 0 ||
         seed > MAX_SEED ||
+        (packet.confirmLook !== undefined && typeof packet.confirmLook !== 'boolean') ||
         (packet.session !== undefined &&
           (typeof packet.session !== 'string' || packet.session.length > 64)) ||
         !['man', 'woman'].includes(sex)
@@ -447,19 +509,25 @@ export function multiplayer(
       if (packet.protocol !== PROTOCOL)
         return reject(ws, 'Dune World has been updated. Refresh this tab to play the latest version.')
       if (packet.appearance !== undefined && !validAppearance(packet.appearance, sex))
-        return reject(ws, 'Generate a Fremen name and choose clothing before joining.')
-      if (local && packet.visit === undefined && seed !== local.seed)
+        return reject(ws, 'Choose a valid name and clothing before joining.')
+      if (local && packet.visit === undefined && seed !== local.seed) {
+        if (packet.confirmLook && !packet.resume) {
+          send(ws, { type: 'regroup', nextSeed: local.seed, fresh: true })
+          return ws.close(4002, 'Next world')
+        }
         return reject(ws, 'The party moved to a new world. Refresh to join.')
+      }
       if (packet.visit === undefined && !worlds.has(seed) && !store.exists(seed)) {
         if (packet.resume !== undefined) return reject(ws, 'World unavailable.')
-        const group = gatherings.get(seed) ?? new Map()
-        if (!group.has(owner) && group.size >= CAPACITY) return reject(ws, 'This world is full.')
-        const old = group.get(owner)
+        const group = gatherings.get(seed) ?? { seats: new Map(), started: false }
+        if (!group.seats.has(owner) && group.seats.size >= CAPACITY)
+          return reject(ws, 'This world is full.')
+        const old = group.seats.get(owner)
         if (old) reject(old.ws, 'This traveller continued on another device.')
-        waiting = { group, seed }
+        waiting = { group, seed, join: packet }
         ws.waiting = true
         gatherings.set(seed, group)
-        group.set(owner, { ws, admit: (at) => admit(packet, at) })
+        group.seats.set(owner, { ws, confirmLook: packet.confirmLook, admit: (at) => admit(packet, at) })
         announce(group)
         return
       }
@@ -482,8 +550,7 @@ export function multiplayer(
     }
     function admit(packet, now) {
       const { seed, sex } = packet
-      waiting = undefined
-      ws.waiting = false
+      releaseSeat()
       ws.seen = now
       try {
         if (
@@ -519,7 +586,10 @@ export function multiplayer(
           retire(entry)
           save(entry, now)
         }
-        if (!room.party.has(owner) && room.party.size >= CAPACITY)
+        const seats = visit ? undefined : gatherings.get(seed)?.seats
+        const reserved = seats?.get(owner)
+        // A late join cannot take a place held for someone still dressing.
+        if (!reserved && !room.party.has(owner) && room.party.size + (seats?.size ?? 0) >= CAPACITY)
           return reject(ws, 'This world is full. Try again when a traveller leaves.')
         const active = room.party.get(owner)
         const saved = active || visit ? undefined : store.character(seed, owner)
@@ -540,14 +610,19 @@ export function multiplayer(
         const returning = (active ?? saved)?.identity
         if (look && returning && returning.sex !== sex)
           return reject(ws, 'Refresh to restore this traveller.')
-        const name = look ? travellerName(sex, look.nameCode) : saved && savedName(saved.identity)
+        const name = look ? appearanceName(look, sex) : saved && savedName(saved.identity)
         const changed = name && name !== returning?.name
         const names = !visit && (!returning || changed) ? store.names(seed) : undefined
         if (
           changed &&
           Array.from(names).some((n) => n !== returning?.name && n.toLowerCase() === name.toLowerCase())
         )
-          return reject(ws, 'That name is taken. Generate another Fremen name.')
+          return reject(ws, 'That name is taken. Pick another name.')
+        if (reserved) {
+          seats.delete(owner)
+          if (!seats.size) gatherings.delete(seed)
+          reject(reserved.ws, 'This traveller continued on another device.')
+        }
         entry.retired.get(owner)?.close(4002, 'New life started')
         entry.retired.delete(owner)
         traveller = room.join(owner, sex, now, saved, names)

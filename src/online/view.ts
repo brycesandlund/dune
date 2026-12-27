@@ -5,10 +5,11 @@ import type { Player } from '../player.ts'
 
 const el = (id: string) => document.getElementById(id)!
 const causes: Record<Cause, string> = {
+  crash: 'Lost in a crash',
   worm: 'Engulfed',
   thirst: 'Dehydrated',
   combat: 'Fell in battle',
-  fall: 'Fell from a worm',
+  fall: 'Hard fall',
   blast: 'Caught in the blast',
   'water of life': 'Poisoned',
 }
@@ -169,11 +170,17 @@ export function presence(
       el('revivalHelp').hidden = regroup
       el('revivalClock').hidden = el('partyRescue').hidden = !!ended
 
-      panel.querySelector('h2')!.textContent = ended
-        ? 'Life ended'
-        : regroup
-          ? 'Party down'
-          : 'Awaiting revival'
+      if (channel.moved) {
+        nextWorld.querySelector('span')!.textContent = 'Join new world'
+        el('partyInvite').hidden = true
+      }
+      panel.querySelector('h2')!.textContent = channel.moved
+        ? 'New world'
+        : ended
+          ? 'Life ended'
+          : regroup
+            ? 'Party down'
+            : 'Awaiting revival'
       share.textContent = shareLabel()
       if (down || !online) {
         close(false)

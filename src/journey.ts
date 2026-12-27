@@ -26,16 +26,24 @@ export const skills = {
 export type Skill = keyof typeof skills
 export type Reward = Skill | Supply
 export const recovered = 0.3
-export type Defeat = 'combat' | 'water of life' | 'fall' | 'blast'
-export type HandTool = 'extractor' | 'burner' | 'scope' | 'thumper'
+export type Defeat = 'combat' | 'water of life' | 'fall' | 'blast' | 'crash'
+export type HandTool = 'extractor' | 'burner' | 'scope' | 'thumper' | 'beacon' | 'seeker'
 export function isHandTool(item: unknown): item is HandTool {
-  return item === 'extractor' || item === 'burner' || item === 'scope' || item === 'thumper'
+  return (
+    item === 'seeker' ||
+    item === 'beacon' ||
+    item === 'extractor' ||
+    item === 'burner' ||
+    item === 'scope' ||
+    item === 'thumper'
+  )
 }
 export type HandItem = Weapon | 'hooks' | HandTool
 export interface Journey {
   // Public calendar on the replica. Private character saves contain no world state.
   war?: import('./campaign/state.ts').War
   flight?: Airframe
+  sights?: import('./visionMap.ts').Sight[]
   marks: string[]
   // Independent of inventory and quest flags. Only local damage needs
   // an entry. One strike is enough to reconstruct its entire footprint.
@@ -154,13 +162,14 @@ export function verifyJourney(previous: Journey, j: Journey, seed: number, p: Po
         !j.marks.includes('ride') ||
         (j.hooks && j.equipped !== undefined))) ||
     (j.tool !== undefined &&
-      ((j.tool !== 'burner' && j.tool !== 'extractor') ||
+      ((j.tool !== 'burner' && j.tool !== 'extractor' && j.tool !== 'beacon' && j.tool !== 'seeker') ||
         !has(j, j.tool) ||
         j.equipped !== undefined ||
         j.hooks)) ||
     (j.equipped !== undefined &&
       (!Object.hasOwn(weapons, j.equipped) || !j.marks.includes(j.equipped))) ||
-    (j.defeat !== undefined && !['combat', 'water of life', 'fall', 'blast'].includes(j.defeat)) ||
+    (j.defeat !== undefined &&
+      !['combat', 'water of life', 'fall', 'blast', 'crash'].includes(j.defeat)) ||
     Object.keys(j).some(
       (k) =>
         ![

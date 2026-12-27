@@ -1,15 +1,11 @@
 import { dishes, type Meal, type Glimpse, type Vision, type Source } from './spice.ts'
 import './visions.css'
 
-const places: Record<Glimpse, string> = {
-  palace: 'Arrakeen',
-  sanctuary: 'Sietch Tabr',
-  jaws: 'The maker',
-  crossing: 'The southern council',
-  reserves: 'The hidden reserve',
-  night: 'The fall of Arrakeen',
-  pool: 'The Water of Life',
-}
+import { places, waypoint } from './visionMap.ts'
+import { bearingLabel } from './fieldTools.ts'
+import { coordinates } from './cycle.ts'
+import type { Journey } from './journey.ts'
+import type { Player } from './player.ts'
 
 const traces: Record<Source, string> = {
   storm: 'Spice on the wind',
@@ -21,7 +17,12 @@ const traces: Record<Source, string> = {
 
 // The live scene and controls continue underneath. Load only the selected
 // view, with a still from the same shot for reduced motion or video failure.
-export function visions(eat: (id: string) => void, sound: () => void) {
+export function visions(
+  eat: (id: string) => void,
+  sound: () => void,
+  player: () => Player,
+  journey: () => Journey,
+) {
   const root = document.getElementById('prescience')!
   const frame = root.querySelector<HTMLElement>('.glimpse')!
   const film = root.querySelector('video')!
@@ -31,9 +32,37 @@ export function visions(eat: (id: string) => void, sound: () => void) {
   let url: string | undefined
   let pending: Vision | undefined
   let end = 0
+  let sceneId: Glimpse | undefined
+  const pathHint = document.getElementById('visionPath')!
+  const dial = document.getElementById('visionDial')!.querySelector('i')!
+  const place = pathHint.querySelector('b')!,
+    details = pathHint.querySelector('small')!
+  function locate() {
+    const j = journey(),
+      p = player()
+    const mark = j.sights?.find((s) => s.scene === sceneId)
+    if (!mark) return
+    const q = waypoint(mark, p, j.war?.lost)
+    const dx = q.x - p.x,
+      dz = q.z - p.z
+    const yaw = Math.atan2(dx, dz)
+    const destination =
+      q.scene === 'pool' && q.name === places.pool
+        ? 'Basin'
+        : q.scene === 'palace' && q.name === places.palace
+          ? 'City centre'
+          : q.name
+    const label = destination + '   ·   ' + Math.round(Math.hypot(dx, dz)) + ' m'
+    const location = bearingLabel(yaw) + '   /   ' + coordinates(q.x, q.z)
+    if (place.textContent !== label) place.textContent = label
+    if (details.textContent !== location) details.textContent = location
+    dial.style.transform = 'rotate(' + (yaw - p.yaw) + 'rad)'
+    pathHint.hidden = false
+  }
 
   function hide() {
-    root.hidden = meal.hidden = true
+    pathHint.hidden = root.hidden = meal.hidden = true
+    sceneId = undefined
     document.body.classList.remove('dreaming')
     pending = offer = undefined
     if (!request) return
@@ -49,6 +78,8 @@ export function visions(eat: (id: string) => void, sound: () => void) {
     frame.style.backgroundImage = ''
   }
   async function show({ scene, source }: Vision, still: boolean) {
+    sceneId = scene
+    locate()
     const controller = (request = new AbortController())
     const path = '/visions/' + scene
     root.querySelector('.insight strong')!.textContent = places[scene]
@@ -101,7 +132,10 @@ export function visions(eat: (id: string) => void, sound: () => void) {
         void show(pending, still || matchMedia('(prefers-reduced-motion: reduce)').matches)
         pending = undefined
       }
-      if (request) next = undefined
+      if (request) {
+        locate()
+        next = undefined
+      }
       if (offer?.id !== next?.id || offer?.dish !== next?.dish) {
         offer = next
         meal.hidden = !next

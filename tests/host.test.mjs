@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import WebSocket from 'ws'
-import { generateName, restoredName, travellerName } from '../src/people/names.ts'
+import { generateName, travellerName } from '../src/people/names.ts'
 import { openingTime } from '../src/cycle.ts'
 import { multiplayer, onHost } from '../server/hub.mjs'
 import { playParams } from '../src/visits.ts'
@@ -178,6 +178,179 @@ test('a gathering has no world or clock, transfers the start button and admits t
   assert.ok(!h.store.exists(608))
   assert.equal((await wait(a)).packet.type, 'joined')
   assert.equal(audio('/api/music/205', b.cookie), true)
+})
+
+const fit = (sex, outfit, inspiration) => ({
+  sex,
+  appearance: { outfit, nameCode: generateName(sex, inspiration) },
+})
+
+test('a host and guest can finish new looks in the same seats, even after the host sets out', async (t) => {
+  const h = await host(t)
+  const [a, b] = await Promise.all([h.visit(), h.visit()])
+  const seed = 762
+  const look = { ...fit('man', 12, 'light'), confirmLook: true }
+  const leader = await h.enter(a.cookie, seed, 'man', look, false)
+  const arrival = next(leader.ws)
+  const guest = await h.enter(b.cookie, seed, 'man', look, false)
+  assert.deepEqual(await arrival, { type: 'gathering', host: true, count: 2 })
+  assert.equal(h.store.exists(seed), false)
+  const leaderLook = fit('woman', 79, 'night')
+  const guestLook = fit('man', 54, 'thunder')
+  const before = next(leader.ws),
+    launch = next(guest.ws)
+  leader.ws.send(JSON.stringify({ type: 'start', ...leaderLook }))
+  assert.deepEqual(await launch, { type: 'launch' })
+  const first = await before
+  assert.equal(first.frame.time, openingTime(seed))
+  assert.equal(first.identity.name, travellerName(leaderLook.sex, leaderLook.appearance.nameCode))
+  assert.equal(first.identity.sex, 'woman')
+  assert.equal(first.identity.outfit, 79)
+  h.advance(20000)
+  assert.equal(h.room(seed).party.size, 1)
+  assert.equal((await h.visit(b.cookie)).data.worlds.length, 0)
+  const final = next(guest.ws)
+  guest.ws.send(
+    JSON.stringify({
+      type: 'ready',
+      ...guestLook,
+      seed: 11,
+      visit: 'sura',
+      resume: first.identity.id,
+      solari: 10000,
+    }),
+  )
+  const second = await final
+  assert.equal(second.seed, seed)
+  assert.equal(second.identity.outfit, 54)
+  assert.equal(second.identity.name, travellerName(guestLook.sex, guestLook.appearance.nameCode))
+  assert.notEqual(second.identity.id, first.identity.id)
+  assert.equal(second.frame.time, h.room(seed).time)
+  assert.notEqual(second.frame.inventory.solari, 10000)
+  assert.equal(h.room(seed).party.size, 2)
+  assert.equal((await h.visit(b.cookie)).data.worlds[0].name, second.identity.name)
+})
+
+test('the final look is validated and a promoted host can still edit before starting', async (t) => {
+  const h = await host(t)
+  const [a, b] = await Promise.all([h.visit(), h.visit()])
+  const first = await h.enter(a.cookie, 71, 'woman', { confirmLook: true }, false)
+  const arrival = next(first.ws)
+  const other = await h.enter(b.cookie, 71, 'woman', { confirmLook: true }, false)
+  await arrival
+  const invalid = next(first.ws),
+    promote = next(other.ws)
+  first.ws.send(
+    JSON.stringify({
+      type: 'start',
+      sex: 'man',
+      appearance: { name: 'Arbitrary', nameCode: 4, outfit: 0 },
+    }),
+  )
+  assert.equal((await invalid).type, 'error')
+  assert.equal((await promote).host, true)
+  assert.equal(h.store.exists(71), false)
+  const joined = next(other.ws)
+  other.ws.send(JSON.stringify({ type: 'start', ...fit('man', 95, 'wind') }))
+  const data = await joined
+  assert.equal(data.identity.outfit, 95)
+  assert.equal(data.identity.sex, 'man')
+})
+
+test('a guest in the wardrobe retains the sixteenth seat until they enter or leave', async (t) => {
+  const h = await host(t)
+  const seed = 71
+  const all = await Promise.all(Array.from({ length: 17 }, () => h.visit()))
+  const first = await h.enter(
+    all[0].cookie,
+    seed,
+    'woman',
+    { appearance: { nameCode: 0, outfit: 2 } },
+    false,
+  )
+  const arrived = next(first.ws)
+  const guest = await h.enter(all[1].cookie, seed, 'woman', { confirmLook: true }, false)
+  await arrived
+  const launch = next(guest.ws),
+    firstIn = next(first.ws)
+  first.ws.send(JSON.stringify({ type: 'start' }))
+  await Promise.all([launch, firstIn])
+  for (const [i, a] of all.slice(2, 16).entries()) {
+    const { packet } = await h.enter(a.cookie, seed, 'woman', {
+      appearance: { nameCode: i + 1, outfit: 2 },
+    })
+    assert.equal(packet.type, 'joined')
+  }
+  // Another tab that failed a reconnect or tried an already taken name
+  // must not evict the same owner's valid reservation.
+  assert.equal((await h.enter(all[1].cookie, seed, 'woman', { resume: 'stale' })).packet.type, 'expired')
+  assert.match(
+    (await h.enter(all[1].cookie, seed, 'woman', { appearance: { nameCode: 0, outfit: 2 } })).packet
+      .message,
+    /taken/,
+  )
+  assert.match((await h.enter(all[16].cookie, seed)).packet.message, /full/)
+  const lastIn = next(guest.ws)
+  guest.ws.send(JSON.stringify({ type: 'ready', ...fit('woman', 0, 'desert') }))
+  assert.equal((await lastIn).type, 'joined')
+  assert.equal(h.room(seed).party.size, 16)
+})
+
+test('only the server machine can archive a live world before a wipe, and stale confirmations are harmless', async (t) => {
+  const h = await host(t, ':memory:', 100, null, true)
+  const [a, b, c] = await Promise.all([h.visit(), h.visit(), h.visit()])
+  const seed = a.data.current
+  const archive = (who, current = seed) => h.visit(who.cookie, '/fresh', { current })
+  assert.equal((await archive(a)).status, 409)
+  const leader = await h.enter(a.cookie, seed, 'man', {}, false)
+  const more = next(leader.ws)
+  const guest = await h.enter(b.cookie, seed, 'man', { confirmLook: true }, false)
+  await more
+  assert.equal((await h.visit(b.cookie)).data.stage, 'gathering')
+  assert.equal((await archive(a)).status, 409)
+  const begin = next(leader.ws),
+    launch = next(guest.ws)
+  leader.ws.send(JSON.stringify({ type: 'start' }))
+  const before = await begin
+  await launch
+  assert.equal((await h.visit(c.cookie)).data.stage, 'live')
+  assert.equal((await h.visit('', '/fresh', { current: seed })).status, 403)
+  assert.equal((await h.visit(a.cookie, '/fresh', { current: seed }, 'https://example.com')).status, 403)
+  const remote = await fetch(h.origin + '/api/traveller/fresh', {
+    method: 'POST',
+    headers: {
+      Origin: h.origin,
+      Cookie: c.cookie,
+      'Content-Type': 'application/json',
+      'X-Forwarded-For': '192.168.1.37',
+    },
+    body: JSON.stringify({ current: seed }),
+  })
+  assert.equal(remote.status, 403)
+  assert.equal((await archive(a, seed + 1)).status, 409)
+  const [life] = h.room(seed).party.values()
+  life.j.solari = 27
+  const moved = next(leader.ws),
+    pending = next(guest.ws)
+  const attempts = await Promise.all([archive(a), archive(c)])
+  assert.deepEqual(attempts.map((x) => x.status).sort(), [200, 409])
+  const dest = attempts.find((x) => x.status === 200).data.current
+  assert.notEqual(dest, seed)
+  for (const msg of await Promise.all([moved, pending]))
+    assert.deepEqual(msg, { type: 'regroup', fresh: true, nextSeed: dest })
+  assert.equal(h.room(seed), undefined)
+  assert.equal(h.store.exists(seed), true)
+  const old = h.store.character(seed, h.store.owner(a.cookie.split('=')[1]))
+  assert.equal(old.identity.id, before.identity.id)
+  assert.equal(old.inventory.solari, 27)
+  assert.equal(h.store.exists(dest), false)
+  assert.deepEqual((await h.visit(a.cookie)).data, { current: dest, worlds: [] })
+  assert.equal((await h.enter(b.cookie, seed, 'woman', { confirmLook: true })).packet.type, 'regroup')
+  const fresh = await h.enter(a.cookie, dest)
+  assert.equal(fresh.packet.frame.time, openingTime(dest))
+  assert.notEqual(fresh.packet.identity.id, before.identity.id)
+  assert.equal((await archive(c)).status, 409)
+  assert.equal((await h.visit(c.cookie)).data.current, dest)
 })
 
 test('one local world survives restart, rejects stale links and rolls over once on a wipe', async (t) => {
@@ -592,7 +765,11 @@ test('SQLite restart keeps separate characters, shared losses and connected-time
     assert.deepEqual(resumed.packet.identity, packet.identity)
     assert.equal(self.time, time)
     assert.equal(self.self.down.left, REVIVE_MS - 15000)
-    assert.deepEqual(self.inventory.marks, ['handbook'])
+    assert.deepEqual(self.inventory.marks, ['step'])
+    assert.deepEqual(
+      self.ledger.drops.map((d) => d.contents),
+      [[{ item: 'handbook' }]],
+    )
     assert.equal(self.visits.length, 1)
     assert.equal(self.self.water, 0.52)
     assert.deepEqual(self.ledger.damage, { 'w0.3': 75 })
@@ -894,13 +1071,33 @@ test('only local same-origin practice prompts can use the unsaved dialogue route
   assert.equal(h.game.worlds.size, 0)
 })
 
+test('chosen names survive reconnects and conflict case-insensitively within one world', async (t) => {
+  const h = await host(t),
+    a = await h.visit(),
+    b = await h.visit()
+  const appearance = { name: 'Mira al-7', outfit: 8 }
+  const c = await h.enter(a.cookie, 509, 'woman', { appearance })
+  assert.equal(c.packet.identity.name, appearance.name)
+  assert.match(
+    (await h.enter(b.cookie, 509, 'man', { appearance: { ...appearance, name: 'MIRA AL-7' } })).packet
+      .message,
+    /taken/i,
+  )
+  await disconnect(c)
+  h.advance(GRACE_MS + 1)
+  assert.equal((await h.visit(a.cookie)).data.worlds[0].name, appearance.name)
+  const back = await h.enter(a.cookie, 509, 'woman')
+  assert.equal(back.packet.identity.name, appearance.name)
+  assert.equal(back.packet.identity.id, c.packet.identity.id)
+})
+
 test('the host derives a unique name from a generated code and keeps it across reconnects', async (t) => {
   const h = await host(t)
   const a = await h.visit(),
     b = await h.visit()
   const appearance = { nameCode: generateName('woman', 'fierce desert storm'), outfit: 95 }
   for (const invalid of [
-    { name: 'Nickname', outfit: 95 },
+    { name: '<invalid>', outfit: 95 },
     { ...appearance, name: 'Custom' },
     { ...appearance, nameCode: 99999 },
     { ...appearance, outfit: 96 },
@@ -938,7 +1135,7 @@ test('the host derives a unique name from a generated code and keeps it across r
   assert.equal((await h.visit(a.cookie)).data.worlds[0].outfit, 6)
 })
 
-test('returning legacy travellers keep their life and equipment but only publish a generated name', async (t) => {
+test('returning travellers keep a valid chosen name, life and equipment', async (t) => {
   const h = await host(t)
   const a = await h.visit()
   const c = await h.enter(a.cookie, 707, 'man')
@@ -946,7 +1143,7 @@ test('returning legacy travellers keep their life and equipment but only publish
   const r = h.room(707)
   const [traveller] = r.party.values()
   const nickname = 'Custom Nickname 91'
-  const name = travellerName('man', restoredName('man', nickname))
+  const name = nickname
   traveller.identity.name = nickname
   traveller.identity.outfit = 46
   traveller.j.solari = 18
