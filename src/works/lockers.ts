@@ -6,7 +6,8 @@ import { rackId } from '../online/protocol.ts'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Direction } from '../cycle.ts'
 import { has, type HandTool, type Journey } from '../journey.ts'
-import { buriedLoot, crewCamp, chamber, type Find, type Supply } from '../landmarks.ts'
+import { settlementControl } from '../campaign/people.ts'
+import { armory, buriedLoot, crewCamp, chamber, type Find, type Supply } from '../landmarks.ts'
 import { type Weapon, weapons } from '../arms.ts'
 import type { Terrain } from '../terrain.ts'
 import { blade } from '../arms.ts'
@@ -21,22 +22,22 @@ const amber: Paint = [1.39, 0.65, 0.14, 3]
 const mint: Paint = [0.38, 1.29, 1.2, 3]
 // A suit dries upright, with an illuminated water insignia visible from
 // the entryway. The empty stand remains once the player has dressed.
-function fittingStand() {
+function fittingStand(signal: Model) {
   const m = new Model()
   m.box(iron, 0, 0.106, 0, 1.48, 0.229, 0.862, 0.071)
   m.box(steel, 0, 0.233, 0, 1.409, 0.058, 0.799, 0.025)
   m.box(iron, 0, 1.3, 0.371, 1.246, 2.22, 0.107, 0.05)
   m.box([0.13, 0.261, 0.262], 0, 1.254, 0.301, 1.189, 1.936, 0.039, 0.019)
   m.box(steel, 0, 2.31, 0.19, 1.458, 0.152, 0.529, 0.047)
-  m.box(mint, 0, 2.24, 0.034, 0.83, 0.036, 0.051)
+  signal.box(mint, 0, 2.24, 0.034, 0.83, 0.036, 0.051)
   for (const s of sides) {
     m.box(iron, 0.635 * s, 1.197, 0.206, 0.128, 2.326, 0.387, 0.029)
-    m.box(mint, 0.627 * s, 1.276, 0.001, 0.039, 1.885, 0.024, 0.008)
+    signal.box(mint, 0.627 * s, 1.276, 0.001, 0.039, 1.885, 0.024, 0.008)
     m.box(brass, 0.646 * s, 0.491, -0.008, 0.126, 0.111, 0.047, 0.009)
     m.rail(steel, [0.638 * s, 0.184, -0.35], [0.638 * s, 0.943, 0.102], 0.035, 8)
     m.rail(steel, [0, 2.04, 0.082], [0.252 * s, 1.912, 0.054], 0.026, 8)
     pipe(
-      m,
+      signal,
       mint,
       [
         [0, 2.888, 0.144],
@@ -51,27 +52,28 @@ function fittingStand() {
   }
   m.post(brass, 0, 2.01, 0.078, 0.031, 0.255)
   m.box(rubber, 0, 2.581, 0.226, 0.502, 0.628, 0.141, 0.067)
-  m.oval(mint, 0, 2.59, 0.14, 0.083, 0.084, 0.012)
+  signal.oval(mint, 0, 2.59, 0.14, 0.083, 0.084, 0.012)
   return m
 }
 function rack(gear: Supply) {
-  if (gear === 'stillsuit') return fittingStand()
+  const signal = new Model()
+  if (gear === 'stillsuit') return { base: fittingStand(signal), signal }
   const m = new Model()
   crate(m, 0, -0.12, 0, iron)
   m.box(rubber, 0, 0.837, 0, 1.22, 0.069, 0.842, 0.053)
   m.box(steel, 0, 1.238, 0.446, 1.398, 0.872, 0.126, 0.085)
   m.box(rubber, 0, 1.238, 0.368, 1.217, 0.723, 0.056, 0.049)
   m.box(iron, 0, 1.692, 0.389, 1.405, 0.086, 0.293, 0.037)
-  m.box(gear === 'handbook' || gear === 'notes' ? mint : amber, 0, 1.68, 0.235, 0.909, 0.022, 0.037)
+  signal.box(gear === 'handbook' || gear === 'notes' ? mint : amber, 0, 1.68, 0.235, 0.909, 0.022, 0.037)
   for (const s of sides) {
     m.box(steel, 0.671 * s, 1.264, 0.408, 0.047, 0.673, 0.11, 0.012)
-    m.box(amber, 0.32 * s, 0.67, -0.473, 0.143, 0.017, 0.014)
+    signal.box(amber, 0.32 * s, 0.67, -0.473, 0.143, 0.017, 0.014)
     m.box(hazard, 0.531 * s, 1.353, 0.517, 0.077, 0.358, 0.036)
     m.rail(iron, [0.628 * s, 0.816, -0.41], [0.616 * s, 1.211, 0.386], 0.016)
   }
   m.post(iron, 0.638, 0.758, 0.415, 0.024, 1.485)
-  m.post(gear === 'handbook' || gear === 'notes' ? mint : amber, 0.638, 1.98, 0.415, 0.025, 0.29, 8)
-  return m
+  signal.post(gear === 'handbook' || gear === 'notes' ? mint : amber, 0.638, 1.98, 0.415, 0.025, 0.29, 8)
+  return { base: m, signal }
 }
 // Leave the refill pack on the lower shelf after the equipment is gone.
 function refillPack(fuel: boolean) {
@@ -462,6 +464,7 @@ function lit(model: Model, slot: number) {
 }
 interface Locker extends Find {
   base: Mesh
+  signal: Mesh
   gear: Mesh
   pack?: Mesh
 }
@@ -505,21 +508,29 @@ export class Lockers {
   private terrain: Terrain
   private works: Works
   private lastParty = 0
+  private lastControl = ''
   private lastX = Infinity
   private lastZ = Infinity
   constructor(terrain: Terrain, works: Works) {
     this.terrain = terrain
     this.works = works
   }
-  update(eye: Direction, j: Journey) {
+  update(eye: Direction, j: Journey, time: number) {
     this.updateDrops(eye)
-    if (this.lastParty !== this.provisions || Math.hypot(this.lastX - eye.x, this.lastZ - eye.z) > 30) {
+    const control = settlementControl(j.war, time)
+    if (
+      control !== this.lastControl ||
+      this.lastParty !== this.provisions ||
+      Math.hypot(this.lastX - eye.x, this.lastZ - eye.z) > 30
+    ) {
       this.lastParty = this.provisions
+      this.lastControl = control
       this.lastX = eye.x
       this.lastZ = eye.z
       const wanted = new Set<string>()
       for (const item of [
-        ...this.terrain.sites.flatMap((b) => crewCamp(b, this.provisions)),
+        ...this.terrain.sites.flatMap((b) => crewCamp(b, this.provisions, control)),
+        ...armory(control),
         ...buriedLoot(),
       ]) {
         if ((item.id === 'beacon' || item.id === 'seeker') && !j.war) continue
@@ -528,7 +539,12 @@ export class Lockers {
         wanted.add(key)
         if (this.nearby.has(key)) continue
         const id = item.id
-        const base = this.works.instance('rack ' + id, () => lit(rack(id), 2))
+        const kind = id === 'stillsuit' ? 'suit' : id === 'handbook' || id === 'notes' ? 'books' : 'kit'
+        let parts: ReturnType<typeof rack> | undefined
+        const frame = () => (parts ??= rack(id))
+        const base = this.works.instance('rack ' + kind, () => lit(frame().base, 2))
+        const signal = this.works.instance('rack lights ' + kind, () => lit(frame().signal, 2))
+        signal.parent = base
         base.position.set(item.x, this.terrain.sample(item.x, item.z), item.z)
         if (chamber(item.x, item.z)?.turn === -1) base.rotation.y = Math.PI
         if (id === 'stillsuit') base.rotation.y -= 0.44
@@ -556,7 +572,7 @@ export class Lockers {
           pack.parent = base
           pack.position.set(0, 0.873, -0.208)
         }
-        this.nearby.set(key, { ...item, gear, base, pack })
+        this.nearby.set(key, { ...item, gear, base, signal, pack })
       }
       for (const [id, l] of this.nearby)
         if (!wanted.has(id)) {
@@ -576,9 +592,11 @@ export class Lockers {
       )
       l.base.setEnabled(live)
       const taken = has(j, l.id)
-      l.gear.setEnabled(live && !taken && this.available(l, j))
+      const ready = live && this.available(l, j)
+      l.signal.setEnabled(ready)
+      l.gear.setEnabled(ready && !taken)
       if (l.pack) {
-        l.pack.setEnabled(live && taken && rackSupply(this, rackId(l), l.id, true).count > 0)
+        l.pack.setEnabled(ready && taken)
         this.works.casters.push(l.pack)
       }
       this.works.casters.push(l.base, l.gear)

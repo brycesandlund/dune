@@ -1,5 +1,5 @@
 import { hallWaterKey } from '../src/provisions.ts'
-import { raiderId } from '../src/campaign/population.ts'
+import { raiderId, deckId } from '../src/campaign/population.ts'
 import { Occupation } from './occupation.ts'
 import { Resistance } from './resistance.ts'
 import { trial } from '../src/trial/duel.ts'
@@ -41,6 +41,7 @@ import {
   trail,
   type Place,
 } from '../src/campaign/atlas.ts'
+import { bombardment } from '../src/campaign/bombardment.ts'
 import { deployed, dropPost } from '../src/campaign/people.ts'
 import {
   aircraftCount,
@@ -94,6 +95,7 @@ export function relocate(room: Room, t: Traveller, to: Place, yaw: number) {
     vx: 0,
     vz: 0,
     airborne: false,
+    climbing: false,
     mounted: false,
     floating: false,
     bob: 0,
@@ -454,7 +456,7 @@ export class Campaign {
       if (
         m.stopped ||
         m.grounded ||
-        [-1, 1].every((side) => room.fieldLife.state.bodies['deck/' + m.id + '/' + side])
+        [-1, 1].every((side) => room.fieldLife.state.bodies[deckId(m.id, side, 'Harkonnen')])
       )
         continue
       for (const t of room.party.values()) {
@@ -531,7 +533,14 @@ export class Campaign {
     // Use shared elapsed time for missile launches and impacts. A column
     // waiting for an order must never inflict the same explosion twice.
     const before = this.lastAttack
-    if (c.now > before && c.now - before < 0.2)
+    if (c.now > before && c.now - before < 0.2) {
+      if (!c.reverse) {
+        for (const round of bombardment) {
+          if (round.impact <= before || round.impact > c.now) continue
+          field.hit(round.to, 'crash')
+          this.shock(room, round.to, 23 * round.scale)
+        }
+      }
       for (
         let i = Math.max(0, Math.floor((c.now - 4) / shotInterval));
         i <= Math.floor(c.now / shotInterval);
@@ -551,6 +560,7 @@ export class Campaign {
         field.hit(shot.to, 'crash')
         this.shock(room, shot.to, 14)
       }
+    }
     this.lastAttack = c.now
   }
   post(room: Room, p: Posting) {

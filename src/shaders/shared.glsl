@@ -432,6 +432,7 @@ vec3 finishAt(vec3 col,float d){
 #endif
   // Integrate suspended dust along the exposed sightline before flashes
   // and the denser storm wall. Preserve contrast nearby and overhead.
+  float amber=0.,earth=0.;
   if(d>clear && weatherDust>0.){
     vec3 ray=normalize(point-eye);
     float path=min(d-clear,3400.)/(1.+max(ray.y,0.)*6.);
@@ -439,6 +440,12 @@ vec3 finishAt(vec3 col,float d){
     float veil=1.-exp(-path*density*exp(-max(eye.y,0.)*.0012));
     vec3 ochre=air(ray)*mix(vec3(.98,.78,.60),vec3(1.08,.91,.79),night);
     col=mix(col,ochre,veil*.89);
+    // In the densest banks much of the blue light has scattered away.
+    // Short sightlines keep their black point. Only exposed air glows.
+    float copper=smoothstep(.53,.865,weatherDust)*smoothstep(-.04,.19,solar.y);
+    amber=copper*mix(.72,1.,veil)*exp(-max(0.,eye.y-240.)*.0017);
+    // Red bounce in the lee of the dunes fades into orange sky scatter.
+    earth=(1.-veil)*(1.-smoothstep(180.,1640.,d));
   }
   if(scorch.z>0. && scorch.w<2.13 && d>clear){
     vec3 rd=normalize(point-eye);
@@ -467,6 +474,11 @@ vec3 finishAt(vec3 col,float d){
   if(d>clear && depth+d> -230. && depth-d<sandstorm.y+140.)col=stormLight(col,normalize(point-eye),d,clear);
   vec2 uv=gl_FragCoord.xy/screenSize-.5;
   col *= 1.035-.42*dot(uv,uv);
-  return mix(desertGrade(col),col,night)+(randomPixel(gl_FragCoord.xy)-.5)*mix(.023,.009,night);
+  vec3 graded=mix(desertGrade(col),col,night);
+  float luma=dot(graded,vec3(.3,.6,.1));
+  vec3 rust=vec3(1.31,.35,.061)*luma+vec3(.013,.31,-.045)*luma*luma;
+  rust=mix(rust,vec3(1.115,.304,.164)*luma,earth);
+  graded=mix(graded,rust+.23*(graded-luma),amber);
+  return graded+(randomPixel(gl_FragCoord.xy)-.5)*mix(.023,.009,night);
 }
 vec3 finish(vec3 col){return finishAt(col,length(point-eye));}

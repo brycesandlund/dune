@@ -1,5 +1,5 @@
 import { trialPost, remnant, outriders } from './house.ts'
-import { city, burrows } from '../landmarks.ts'
+import { city, burrows, type Control } from '../landmarks.ts'
 import { wards } from '../plateau.ts'
 import { boroughs } from '../boroughs.ts'
 import { cellSeed, rand, clamp, smooth } from '../geography.ts'
@@ -170,6 +170,36 @@ export function dropPost(w: War | undefined, id: string): Posting | undefined {
     route: [],
   }
 }
+export function settlementControl(w: War | undefined, time: number): Control {
+  if (!w || time < w.occupied) return 'atreides'
+  return w.victory !== undefined ? 'fremen' : 'harkonnen'
+}
+
+// The occupation ledger counts the original post IDs. Other watches have
+// distinct identities, so a dead defender never removes the next garrison.
+export function watchPost(post: Posting, control: Control): Posting {
+  if (post.role !== 'guard' || control === 'harkonnen') return post
+  const freed = control === 'fremen'
+  return {
+    ...post,
+    id: post.id + (freed ? '~F' : '~A'),
+    variant: (post.variant + (freed ? 2 : 1)) % 4,
+    weapon: freed ? (post.variant % 2 ? 'maula' : 'crysknife') : post.weapon,
+  }
+}
+function reliefFront(w: War, time: number) {
+  return city.x + 532 - 3.69 * Math.max(0, cityAge(w, time) - 10) - 41
+}
+// Only rebuild the staffed positions as the front reaches another pair of gates.
+export function relievedGates(w: War | undefined, t: number) {
+  if (!w || w.rallyAt === undefined) return 0
+  return Math.max(0, Math.min(9, 9 - Math.ceil((reliefFront(w, t) - city.x - 23) / 60)))
+}
+export function currentWatch(p: Posting, w: War | undefined, time: number) {
+  if (!w || p.role !== 'guard') return p
+  return watchPost(p, relieved(w, time, p) ? 'fremen' : settlementControl(w, time))
+}
+
 export const isGuard = (p: Posting) => p.role === 'guard'
 // Each captured stretch receives a relief guard. The next line stays
 // hostile until the player has ordered the reserve forward.
@@ -177,8 +207,7 @@ export function relieved(w: War | undefined, t: number, post: Posting) {
   if (!w || !isGuard(post)) return false
   if (w.victory !== undefined) return true
   if (w.rallyAt === undefined || !post.id.startsWith('gate/')) return false
-  const front = city.x + 532 - 3.69 * Math.max(0, cityAge(w, t) - 10)
-  return post.x >= front - 41
+  return post.x >= reliefFront(w, t)
 }
 export function friendly(w: War | undefined, t: number, post: Posting) {
   return post.id.startsWith('remnant/') || !isGuard(post) || !hostile(w, t) || relieved(w, t, post)

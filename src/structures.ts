@@ -100,6 +100,7 @@ function distanceTo(q: Block, x: number, y: number, z: number) {
   const dx = Math.max(0, Math.abs(x - q.x) - q.a)
   const dz = Math.max(0, Math.abs(z - q.z) - q.b)
   const dy = Math.max(0, y - q.high, q.low - y)
+  if (q.round) return Math.hypot(dy, Math.max(0, Math.hypot(x - q.x, z - q.z) - q.a))
   return Math.sqrt(dx * dx + dz * dz + dy * dy)
 }
 

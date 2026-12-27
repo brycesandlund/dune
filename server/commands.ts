@@ -457,7 +457,7 @@ export function act(room: Room, t: Traveller, a: Action) {
       room.dirty = true
       return
     case 'jump':
-      if (!p.airborne) {
+      if (!p.airborne || p.climbing) {
         p.jump()
         t.jumps++
       }

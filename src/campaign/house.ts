@@ -1,13 +1,13 @@
 import { pursuing } from '../people/alarm.ts'
 import { city } from '../plateau.ts'
-import { hooksDrawn, type Journey } from '../journey.ts'
+import { enlisted, hooksDrawn, type Journey } from '../journey.ts'
 import type { War } from './state.ts'
 import { guardPost, type Posting } from '../people/patrol.ts'
 import { courierBasin } from '../geography.ts'
 
 export const writ = 'seal/trial'
 export const oath = 'seal/council'
-export const iron = 'house/iron'
+export { enlisted, iron } from '../journey.ts'
 export const prefect = { x: city.x + 690, z: city.z }
 export const speaker = (post: Pick<Posting, 'id' | 'role'>) => {
   if (post.id === 'tribe/0') return 'elder'
@@ -21,7 +21,6 @@ export function occupied(w: War, time: number) {
     time >= w.occupied && w.victory === undefined && w.conquest === undefined && w.rallyAt === undefined
   )
 }
-export const enlisted = (j: Journey) => j.marks.includes(iron)
 export const disarmed = (j: Journey) =>
   !j.equipped && !hooksDrawn(j) && j.tool !== 'burner' && j.tool !== 'seeker' && !j.shield
 export const trialPost: Posting = {

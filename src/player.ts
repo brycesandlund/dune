@@ -3,6 +3,7 @@ import type { Direction } from './cycle.ts'
 import { headwind } from './campaign/atlas.ts'
 import { footfall, gait, sandPace, stepSpan, strideRise } from './gait.ts'
 import { Terrain, clamp, mix } from './terrain.ts'
+import { climbStride, ladderPosition, withinReach, type Access } from './works/access.ts'
 import { Footing } from './footing.ts'
 import type { WormView } from './worm.ts'
 
@@ -54,11 +55,27 @@ export class Player {
   floating = false
   vy = 0
   airborne = false
+  climbing = false
+  private onSteel = false
+  get onStructure() {
+    return this.climbing || (!this.airborne && (this.onSteel || !!this.deck))
+  }
+  get grip() {
+    return this.climbing ? this.access?.(this) : undefined
+  }
+  private deck?: { block: Access['deck']; x: number; top: number }
+  private readonly access?: (p: Direction) => Access | undefined
   readonly footing = new Footing(true)
   readonly ground: Terrain
   private readonly collide?: (p: Player) => void
   private readonly flightTrace?: (p: Direction, v: Direction, d: number) => number
-  constructor(ground: Terrain, collide?: (p: Player) => void, trace?: Player['flightTrace']) {
+  constructor(
+    ground: Terrain,
+    collide?: (p: Player) => void,
+    trace?: Player['flightTrace'],
+    access?: Player['access'],
+  ) {
+    this.access = access
     this.flightTrace = trace
     this.collide = collide
     this.ground = ground
@@ -81,7 +98,7 @@ export class Player {
   follow(...views: WormView[]) {
     const f = this.footing
     const previous = f.height
-    if (this.free || this.mounted) {
+    if (this.free || this.mounted || this.onStructure) {
       f.reset()
       return
     }
@@ -91,7 +108,7 @@ export class Player {
   }
   rideSand(dt: number, before: WormView[], waves: WormView[], braced = false) {
     this.follow(...waves)
-    if (this.airborne || this.mounted || this.free) return
+    if (this.airborne || this.mounted || this.free || this.onStructure) return
     const stability = braced ? 4 : 1 + 0.31 * clamp((1.7 - this.stance) / 0.68)
     const reaction = this.footing.react(dt, this.ground, this, before, waves, stability)
     if (reaction === 'slip') this.vx = this.vz = 0
@@ -115,19 +132,117 @@ export class Player {
     const f = this.footing
     return this.ground.sample(x, z) + f.height + (x - this.x) * f.dx + (z - this.z) * f.dz
   }
+  nearLadder() {
+    const a = this.access?.(this)
+    return a && (this.climbing || withinReach(a, this))
+  }
   jump() {
+    if (this.climbing) {
+      this.climbing = false
+      this.deck = undefined
+      this.vy = 1.1
+      this.vx = -Math.sin(this.yaw) * 3
+      this.vz = -Math.cos(this.yaw) * 3
+      return
+    }
     if (this.free || this.mounted || this.airborne || this.footing.down) return
     this.airborne = true
-    this.y = this.surfaceAt(this.x, this.z)
+    this.deck = undefined
+    this.y = Math.max(this.y, this.surfaceAt(this.x, this.z))
     this.vy = 3.65
   }
   toggleFlight() {
+    this.climbing = false
+    this.deck = undefined
     this.airborne = false
     this.vy = 0
     this.strideWeight = 1
     this.free = !this.free
     this.footing.reset()
     if (!this.free) this.y = this.ground.sample(this.x, this.z)
+  }
+  private climb(dt: number, walk: number, motion: number, run: boolean, step: Step) {
+    if (!this.access) return false
+    if (
+      this.free ||
+      this.mounted ||
+      this.floating ||
+      this.footing.down ||
+      (this.airborne && !this.climbing)
+    ) {
+      this.climbing = false
+      this.deck = undefined
+      return false
+    }
+    const a = this.access(this)
+    const prior = this.deck
+    this.deck = undefined
+    if (!a) {
+      // A falling tower or a swallowed crawler takes its rungs with it.
+      this.climbing = false
+      return false
+    }
+    const { deck, side, site } = a
+    if (prior?.block === deck) {
+      const shift = deck.x - prior.x,
+        rise = deck.high - prior.top
+      if (Math.abs(shift) < 1.5 && Math.abs(rise) < 1.5) {
+        this.x += site.cos * shift
+        this.z += site.sin * shift
+        this.y += rise
+        a.along += shift
+      }
+    }
+    const top = deck.high + 0.03
+    const onDeck =
+      Math.abs(this.y - top) < 0.17 && a.out <= 0 && a.out >= -2 * deck.b && Math.abs(a.along) < deck.a
+    if (!this.climbing) {
+      const facing = -side * (Math.cos(this.yaw) * site.cos - Math.sin(this.yaw) * site.sin)
+      if (onDeck) this.deck = { block: deck, x: deck.x, top: deck.high }
+      if (
+        !withinReach(a, this) ||
+        facing < 0.43 ||
+        (onDeck ? walk >= 0 : walk <= 0) ||
+        this.y > top + 0.18
+      )
+        return false
+      this.climbing = this.airborne = true
+      this.footing.reset()
+    }
+    // Cross the lip at deck height. Keep the transition in the player's
+    // position so replaying input or reversing partway up needs no timer.
+    const reachStep = dt * 3.8
+    const along = a.along - clamp(a.along, -reachStep, reachStep)
+    const target = this.y >= top - 0.001 && walk >= 0 ? -0.68 : 0.64
+    const out = walk ? a.out + clamp(target - a.out, -reachStep, reachStep) : a.out
+    const pos = ladderPosition(a, out, along)
+    const floor = this.ground.sample(pos.x, pos.z)
+    const bottom = Math.max(floor, a.bottom + 0.03)
+    const rate = run ? 4.35 : 2.85
+    const oldGrip = Math.floor((this.y - a.bottom) / climbStride)
+    if (out >= 0.639 && Math.abs(along) < 0.02) {
+      this.y = clamp(this.y + walk * dt * rate, bottom, top)
+    }
+    const landed = walk > 0 && this.y >= top - 0.001 && out <= -0.679
+    const release = walk < 0 && this.y <= bottom + 0.05
+    this.x = pos.x
+    this.z = pos.z
+    this.vx = this.vy = this.vz = 0
+    this.sprint = this.shuffle = 0
+    this.stance = 1.7
+    const phase = (this.y - a.bottom) / climbStride
+    const grip = Math.floor(phase)
+    if (walk && grip !== oldGrip) step(this.x, this.z, this.yaw, grip % 2 ? -1 : 1, rate)
+    const reach = phase * Math.PI * 2
+    this.bob = motion * 0.031 * Math.sin(reach)
+    this.roll = motion * 0.016 * Math.cos(reach * 0.5)
+    if (!release) this.deck = { block: deck, x: deck.x, top: deck.high }
+    if (landed || release) {
+      this.climbing = false
+      this.y = landed ? top : bottom
+      this.airborne = false
+    }
+    return true
   }
   move(
     dt: number,
@@ -147,6 +262,8 @@ export class Player {
     this.arrowLook(dt, keys, zoom)
     const sin = Math.sin(this.yaw),
       cos = Math.cos(this.yaw)
+    this.onSteel = false
+    if (this.climb(dt, walk, motion, run, step)) return 0
     if (this.floating && !this.mounted && !this.free) {
       let impact = 0
       const force = gust ? clamp((this.y - this.surfaceAt(this.x, this.z)) / 2) : 0
@@ -281,7 +398,17 @@ export class Player {
     }
     const { x, z } = this
     const bed = g.sample(x, z)
-    const h = bed + this.footing.height
+    let h = bed + this.footing.height
+    // Catch the feet on intact steel, including when the harness cuts
+    // out. Sweep down only as far as this step can actually fall.
+    if (this.flightTrace && !this.free && this.y > h + 0.2) {
+      const reach = 0.24 + Math.max(0, -this.vy * dt) + gravity * dt * dt * 0.5
+      const below = this.flightTrace({ x, y: this.y + 0.12, z }, { x: 0, y: -1, z: 0 }, reach)
+      if (below < reach && below > 0.001 && this.y + 0.15 - below > h) {
+        h = this.y + 0.15 - below
+        this.onSteel = true
+      }
+    }
     this.stance = mix(this.stance, crouch && !this.free ? 1.02 : shuffle ? 1.47 : 1.7, smooth)
     // Bring both feet under the hips before landing resets the phase,
     // then ease back into the stride. Prints and skin use the same weight.

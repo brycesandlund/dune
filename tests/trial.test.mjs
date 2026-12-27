@@ -424,6 +424,17 @@ test('the pursuit follows the expanding front until it settles, including the fi
   award(t.j, iron)
   r.tick(40)
   const start = r.time
+  // Keep an occupying detachment beyond the blast. The courier camp is
+  // now entirely Fremen, so it cannot keep this hunt from ending early.
+  r.war.patrols.push({
+    id: 'drop-9',
+    x: 760,
+    z: 0,
+    y: r.field.floor(760, 0),
+    yaw: 0,
+    count: 3,
+    at: start,
+  })
   assert.ok(releaseReserve(r.history, targetAt(remnant[0].x - 4029, remnant[0].z), start))
   r.time = start + sweepSeconds - 0.35
   r.tick(80)

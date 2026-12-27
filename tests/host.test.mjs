@@ -1263,3 +1263,41 @@ test('only the starter pauses the world and disconnecting always releases the pa
   const back = await h.enter(a.cookie, seed)
   assert.equal(back.packet.frame.canPause, true)
 })
+
+test('Escape freezes solo play, never holds up a join or clears a deliberate host pause', async (t) => {
+  const h = await host(t)
+  const [a, b] = await Promise.all([h.visit(), h.visit()])
+  const lead = await h.enter(a.cookie, 587)
+  const room = h.room(587)
+  async function menu(peer, open) {
+    const got = once(peer.serverSocket, 'message', { signal: timeout() })
+    peer.ws.send(JSON.stringify({ type: 'menu', open }))
+    await got
+  }
+  await menu(lead, true)
+  const at = room.time
+  const f = next(lead.ws)
+  h.advance(160)
+  const snap = await f
+  assert.ok(snap.paused && snap.menuPaused)
+  assert.equal(room.time, at)
+  await menu(lead, false)
+  h.advance(160)
+  assert.ok(room.time > at)
+  await menu(lead, true)
+  const guest = await h.enter(b.cookie, 587)
+  assert.ok(!guest.packet.frame.paused && !room.paused)
+  await menu(lead, true)
+  assert.ok(!room.paused)
+  const owner = [...room.party.keys()][0]
+  room.setPaused(owner, true, 420)
+  await menu(guest, false)
+  await menu(lead, false)
+  assert.ok(room.paused)
+  await disconnect(lead)
+  assert.ok(!room.paused)
+  await menu(guest, true)
+  assert.ok(room.paused)
+  await disconnect(guest)
+  assert.ok(!room.paused)
+})

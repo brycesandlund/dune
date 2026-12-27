@@ -30,7 +30,8 @@ export function presence(
     enter = el('enter') as HTMLButtonElement
   const worldPause = el('worldPause')
   worldPause.onclick = () => channel.setPaused(!channel.latest.paused)
-  let frozen = false
+  let frozen = false,
+    alone = false
   const label = el('identity')
   label.textContent = channel.practice || channel.visit ? 'Campaign visit   ·   Unsaved' : identity.name
   label.hidden = false
@@ -152,9 +153,10 @@ export function presence(
   let timer = ''
   function update(playing: boolean, pause: () => void, cinematic = false) {
     const current = channel.latest.self.down
-    const stopped = !!channel.latest.paused
+    const automatic = !!channel.latest.menuPaused
+    const stopped = !!channel.latest.paused && !automatic
     worldPause.hidden =
-      !channel.online || !channel.latest.canPause || !!channel.practice || !!channel.visit
+      automatic || !channel.online || !channel.latest.canPause || !!channel.practice || !!channel.visit
     if (playing && (stopped || !channel.online || (current && !cinematic))) {
       pause()
       paused.hidden = true
@@ -162,12 +164,14 @@ export function presence(
     const destination = channel.online || channel.ended ? channel.nextSeed : undefined
     if (
       stopped !== frozen ||
+      automatic !== alone ||
       channel.ended !== ended ||
       channel.online !== online ||
       !!current !== down ||
       nextSeed !== destination
     ) {
       frozen = stopped
+      alone = automatic
       worldPause.textContent = frozen ? 'Resume world' : 'Pause world'
       worldPause.setAttribute('aria-pressed', String(frozen))
       el('worldFrozen').hidden = !channel.online || !frozen || !worldPause.hidden
@@ -208,8 +212,11 @@ export function presence(
       el('speakMenu').hidden = !online || frozen
       el('diagnostics').hidden = !canTest || down || !online
       paused.hidden = !!current || !online || frozen
-      paused.textContent =
-        wasDown && !down ? 'Revived  ·  World live' : 'World live  ·  You remain vulnerable'
+      paused.textContent = alone
+        ? 'World paused  ·  Resumes if someone joins'
+        : wasDown && !down
+          ? 'Revived  ·  World live'
+          : 'World live  ·  You remain vulnerable'
       el('coordinates').hidden = false
       if (ended) {
         el('leave').textContent = 'Back to lobby'

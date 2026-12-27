@@ -1,5 +1,14 @@
 import { otherHalls, south } from './campaign/atlas.ts'
-import { type Basin, basinsIn, noiseSeed, smooth, clamp, cellSeed, rand } from './geography.ts'
+import {
+  type Basin,
+  basinsIn,
+  fremenCamp,
+  noiseSeed,
+  smooth,
+  clamp,
+  cellSeed,
+  rand,
+} from './geography.ts'
 import { type Weapon, weapons } from './arms.ts'
 import { atBasin } from './works/operation.ts'
 
@@ -51,23 +60,31 @@ export const supplies = {
 }
 export type Supply = keyof typeof supplies
 export type Find = { id: Supply; x: number; z: number }
+export type Control = 'atreides' | 'harkonnen' | 'fremen'
 export function camp(site: Basin): Find[] {
+  return stores(site, 'atreides')
+}
+function stores(site: Basin, control: Control): Find[] {
+  const tribe = fremenCamp(site) || control === 'fremen'
+  const enemy = !tribe && control === 'harkonnen'
   const cache = (id: Supply, x: number, z: number) => ({ id, ...atBasin(site, x, z) })
   if (site.rich)
     return [
-      cache('shield', 54, -56),
+      cache(tribe ? 'extractor' : 'shield', 54, -56),
       cache('lasgun', 68, -58),
       cache('launcher', -47, 51),
       cache('maula', -42, 51),
+      ...(enemy ? [cache('sword', 36, -56)] : []),
     ]
   const items = [
-    cache('handbook', 10, -51),
     cache('maula', 29, -51),
-    cache('extractor', -13, -14),
-    cache('sword', 29, -13),
-    cache('shield', 44, 18),
+    cache(tribe ? 'extractor' : 'lasgun', -13, -14),
+    cache(tribe && site.x !== 224 ? 'crysknife' : 'sword', 29, -13),
+    cache(tribe ? 'launcher' : 'shield', 44, 18),
     cache('suspensor', 39, 18),
-    cache('beacon', -1, 3),
+    // The downed courier still carries its original manual.
+    ...(site.x === 224 || (!tribe && !enemy) ? [cache('handbook', 10, -51)] : []),
+    ...(enemy ? [cache('seeker', 10, -51)] : []),
   ]
   // A surveyor's journal sometimes survives in an outlying salvage yard.
   // Use the yard, not its visitor count, so every traveller sees the same case.
@@ -97,10 +114,12 @@ const spareCases = [
   [45, 27],
   [55, -59],
 ]
-export function crewCamp(site: Basin, players: number): Find[] {
-  const items = camp(site)
+export function crewCamp(site: Basin, players: number, control: Control = 'atreides'): Find[] {
+  const items = stores(site, control)
+  if (players > 1 && !site.rich) items.push({ id: 'beacon', ...atBasin(site, -1, 3) })
   const roll = rand(cellSeed(0x8cac, Math.round(site.x), Math.round(site.z)))
-  const types: Weapon[] = ['maula', 'sword', 'lasgun', 'launcher']
+  const knife = (fremenCamp(site) || control === 'fremen') && site.x !== 224
+  const types: Weapon[] = ['maula', knife ? 'crysknife' : 'sword', 'lasgun', 'launcher']
   const stock = new Set(items.map((item) => item.id))
   let bag = types.filter((type) => !stock.has(type))
   for (let i = 0; i < Math.min(spareCases.length, players - 1); i++) {
@@ -111,6 +130,21 @@ export function crewCamp(site: Basin, players: number): Find[] {
     items.push({ id, ...atBasin(site, x, site.rich ? Math.sign(z) * (47 + Math.abs(z) * 0.55) : z) })
   }
   return items
+}
+
+// Paired quartermaster posts on the processional avenue. Identical case
+// positions keep the depletion ledger intact during a change of watch.
+export function armory(control: Control): Find[] {
+  const kit: Record<Control, Supply[]> = {
+    atreides: ['handbook', 'sword', 'shield', 'lasgun'],
+    harkonnen: ['seeker', 'lasgun', 'suspensor', 'launcher'],
+    fremen: ['extractor', 'crysknife', 'maula', 'launcher'],
+  }
+  return kit[control].map((id, i) => ({
+    id,
+    x: city.x + (i < 2 ? 48 : 410),
+    z: city.z + (i % 2 ? -15 : 15),
+  }))
 }
 
 export function buriedLoot(): Find[] {
@@ -124,6 +158,7 @@ export function buriedLoot(): Find[] {
           { id: 'stillsuit', ...under(b, -7.8, -16) },
           { id: 'crysknife', ...under(b, 10, -14) },
           { id: 'cutter', ...under(b, -10, -9) },
+          { id: 'extractor', ...under(b, 9, -22) },
           // Keep one reliable copy in the Rih archive, even in a sparse world.
           ...(b === burrows[1] ? [{ id: 'notes' as const, ...under(b, 13, -21) }] : []),
         ],

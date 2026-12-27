@@ -130,26 +130,39 @@ export class Defence {
       nearest = d
     }
     job.aim = target
+    // The optional gate exercise uses scripted lanes. Override the lane
+    // only while pursuing a traveller whose shield has deflected a shot.
+    const shielded = target && !(target instanceof Person) && this.battle.j.shield
+    if (p.drewBlade && !shielded && nearest > 2.05) p.drewBlade = false
+    job.intercept = p.drewBlade && shielded && !p.disarmed && !p.order ? target : undefined
+    if (job.intercept && nearest >= 2.05) return
     p.aiming += (Number(!!target) - p.aiming) * (1 - Math.exp(-dt * 6))
     if (!target || p.stunned > 0 || p.cooldown > 0 || p.order || p.disarmed) return
     const turn = yawDelta(Math.atan2(target.x - p.x, target.z - p.z), p.yaw)
     if (Math.abs(turn) > 1.16) return
     const close = nearest < 2.05
     const phase = ++this.salvo * 14.24 + p.post.x * 1.51
-    const hit = close || Math.sin(phase) < (p.local ? 0.44 : 0.28) - nearest * 0.011
-    p.cooldown = (p.local ? 1.73 : 1.84) + 0.33 * Math.cos(phase)
+    const hit = close || Math.sin(phase) < (p.local ? 0.64 : 0.57) - nearest * 0.009
+    p.cooldown = 1.21 + 0.17 * Math.cos(phase)
+    if (close) {
+      p.drewBlade = true
+      p.strike = 1
+    }
     const lateral = hit ? 0 : Math.sin(phase * 1.6) * 2.49
     const to = {
       x: aim.x + lateral * Math.cos(p.yaw),
       y: hit ? aim.y : target.y + 0.19,
       z: aim.z - lateral * Math.sin(p.yaw),
     }
-    if (this.battle.incoming(close ? 'sword' : p.post.weapon, from, to, 0.185, hit)) {
+    if (this.battle.incoming(p.held, from, to, 0.185, hit)) {
       if (target instanceof Person) {
         target.hp -= close ? 0.61 : p.local ? 0.32 : 0.24
         if (target.hp <= 0) this.battle.world.loot?.(target)
         target.hurt = 0.3
-      } else this.battle.wound(close ? 0.37 : 0.139, target, close, this.battle.j.shield, from)
+      } else {
+        this.battle.wound(close ? 0.37 : 0.139, target, close, this.battle.j.shield, from)
+        if (shielded && !p.dropped) p.drewBlade = true
+      }
     }
   }
   step(dt: number, player: Walker) {
@@ -173,6 +186,7 @@ export class Defence {
       for (const p of [...this.attackers, ...this.allies]) {
         p.aiming = 0
         p.duty!.aim = undefined
+        p.duty!.intercept = undefined
         p.duty!.destination = undefined
       }
     }

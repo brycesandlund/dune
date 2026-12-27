@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { disturbance, sandwalkNoise } from '../src/worm.ts'
 import { attraction } from '../server/wildlife.ts'
 import { Room } from '../server/room.ts'
 import { Snapshot } from '../server/snapshot.ts'
@@ -690,4 +691,15 @@ test('the western hydration monitor can be collected at its widened survey grid 
   queue(room, t, { kind: 'take', id: post.id })
   room.tick(40)
   assert.ok(t.found.includes(post.id))
+})
+
+test('sandwalking keeps one tenth of the footfall hazard on soft and drum sand', () => {
+  for (const speed of [1.3, 3.2, 7.2])
+    for (const drum of [0, 0.55, 1]) {
+      const d = disturbance({ worm: 1, drum, rock: false }, speed, 0, STEP_SECONDS)
+      const full = attraction(d, STEP_SECONDS, 0)
+      const quiet = attraction(d, STEP_SECONDS, 0, sandwalkNoise)
+      assert.ok(quiet.chance > 0 && quiet.strength < full.strength)
+      assert.ok(Math.abs(Math.log1p(-quiet.chance) / Math.log1p(-full.chance) - 0.1) < 1e-8)
+    }
 })

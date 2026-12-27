@@ -1,5 +1,5 @@
+import { enlisted, type Journey } from '../journey.ts'
 import { blade } from '../arms.ts'
-import type { Journey } from '../journey.ts'
 import type { Person } from './patrol.ts'
 import type { Quarry } from '../campaign/fieldLife.ts'
 import { hostileSide } from '../campaign/battle.ts'
@@ -27,6 +27,9 @@ export function alertWitnesses(
 ) {
   if ('kind' in victim && victim.kind !== 'human') return false
   const local = 'post' in victim ? victim.local : victim.team ? !hostileSide(victim.team) : true
+  // Fighting an opposing faction is open combat. Only a betrayal
+  // needs to turn otherwise friendly witnesses against this traveller.
+  if (local === enlisted(j)) return false
   const witnesses: { who: Person; distance: number }[] = []
   for (const who of people) {
     if (

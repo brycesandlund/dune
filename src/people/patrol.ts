@@ -1,4 +1,4 @@
-import { clamp, type Basin } from '../geography.ts'
+import { clamp, fremenCamp, type Basin } from '../geography.ts'
 import { atBasin } from '../works/operation.ts'
 import type { Direction } from '../cycle.ts'
 import type { Terrain } from '../terrain.ts'
@@ -55,10 +55,14 @@ export function guardPost(site: Basin) {
     put('watch', 'guard', 1, 'maula', 1.3, 78, -61, 102, -41, 98, -29, 55, -29, 56, -52)
     put('patrol', 'guard', 0, 'lasgun', 1.6, -52, 44, 47, 39, 64, 63, -52, 56)
   } else {
-    put('guide', site.x === 224 ? 'guide' : 'scout', 0, 'crysknife', 2.97, -12, -58)
-    put('lookout', 'scout', 1, 'maula', 2.53, -23, -63, -37, -57, -53, -59, -39, -48)
-    put('patrol', 'guard', 1, 'lasgun', 2.96, 13, 29, 19, 16, 49, 11, 27, 17)
-    put('watch', 'guard', 0, 'lasgun', -1.6, 45, 29, 45, 5, 16, 1, 10, 19)
+    const tribe = fremenCamp(site)
+    if (tribe) {
+      put('guide', site.x === 224 ? 'guide' : 'scout', 0, 'crysknife', 2.97, -12, -58)
+      put('lookout', 'scout', 1, 'maula', 2.53, -23, -63, -37, -57, -53, -59, -39, -48)
+    } else {
+      put('patrol', 'guard', 1, 'lasgun', 2.96, 13, 29, 19, 16, 49, 11, 27, 17)
+      put('watch', 'guard', 0, 'lasgun', -1.6, 45, 29, 45, 5, 16, 1, 10, 19)
+    }
   }
   return out
 }
@@ -89,10 +93,11 @@ export class Person implements Direction {
     riding: boolean
     hooks: boolean
     airborne: boolean
+    climbing?: boolean
   }
   // A field exercise can supply a moving destination and sight line
   // without changing the patrol or its ordinary steering rules.
-  duty?: { destination?: Point; aim?: Direction; pace: number }
+  duty?: { destination?: Point; aim?: Direction; intercept?: Point; pace: number }
   post: Posting
   route = 0
   // One phase per planted foot. Distant models and the sound mixer
@@ -129,6 +134,14 @@ export class Person implements Direction {
   hp = 1
   fall = 0
   cooldown = 0
+  // Drawn only after the guard sees their shot deflected. Keep the issue
+  // weapon on the posting for when the shield goes down.
+  drewBlade = false
+  strike = 0
+  get held(): Weapon {
+    if (!this.drewBlade) return this.post.weapon
+    return this.local && (!this.allied || this.liberated) ? 'crysknife' : 'sword'
+  }
   alert = 0
   order: 'halt' | 'leave' | 'follow' | 'drop' | undefined
   orderTime = 0
@@ -202,6 +215,8 @@ export class Person implements Direction {
     }
     this.stunned = Math.max(0, this.stunned - dt)
     this.cooldown = Math.max(0, this.cooldown - dt)
+    this.strike = Math.max(0, this.strike - dt / 0.46)
+    if (this.order || this.disarmed || (!this.alert && !this.duty)) this.drewBlade = false
     if (this.footing.down) return
     const dx = player.x - this.x,
       dz = player.z - this.z
@@ -223,7 +238,7 @@ export class Person implements Direction {
       : escape
         ? escape
         : directed
-          ? directed.destination
+          ? (directed.intercept ?? directed.destination)
           : this.alert > 0 && !this.order
             ? distance > 16 || (distance > 1.55 && this.alert > 3)
               ? player
@@ -246,19 +261,25 @@ export class Person implements Direction {
       yaw = Math.atan2(target.x - this.x, target.z - this.z)
       if (next < 0.59 && !this.order && post.route.length)
         this.route = (this.route + 1) % post.route.length
-      else if (directed ? next > 0.31 : !this.order || next > 2.1)
+      else if (directed ? next > (directed.intercept ? 1.55 : 0.31) : !this.order || next > 2.1)
         speed =
           (this.fleeing
             ? 5.48
             : directed
-              ? directed.pace
+              ? directed.intercept
+                ? 5.38
+                : directed.pace
               : this.order
                 ? 2.7
-                : this.alert > 0
+                : this.alert > 3
                   ? post.sardaukar
-                    ? 4.85
-                    : 3.6
-                  : 1.22) * clamp(1.29 - Math.abs(yawDelta(yaw, this.yaw)))
+                    ? 6.6
+                    : 5.38
+                  : this.alert > 0
+                    ? post.sardaukar
+                      ? 4.85
+                      : 3.6
+                    : 1.22) * clamp(1.29 - Math.abs(yawDelta(yaw, this.yaw)))
     }
     if (watch && !speed) yaw = Math.atan2(dx, dz)
     const aim = directed?.aim

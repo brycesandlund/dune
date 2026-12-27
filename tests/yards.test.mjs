@@ -23,14 +23,21 @@ test('each extra traveller opens a different case before any duplicate weapon, w
     for (let players = 1; players <= 16; players++) {
       const camp = crewCamp(b, players)
       if (previous.length) {
-        assert.deepEqual(camp.slice(0, -1), previous)
+        assert.deepEqual(camp.slice(0, previous.length), previous)
         assert.equal(new Set(camp.map(rackId)).size, camp.length)
       }
       const guns = camp.filter((p) => p.id in weapons).map((p) => p.id)
-      const count = ['maula', 'sword', 'lasgun', 'launcher'].map(
-        (id) => guns.filter((g) => g === id).length,
+      assert.equal(
+        camp.some((q) => q.id === 'beacon'),
+        !b.rich && players > 1,
       )
-      assert.equal(guns.length, (b.rich ? 3 : 2) + players - 1)
+      const count = [
+        'maula',
+        guns.includes('crysknife') ? 'crysknife' : 'sword',
+        'lasgun',
+        'launcher',
+      ].map((id) => guns.filter((g) => g === id).length)
+      assert.equal(guns.length, 3 + players - 1)
       assert.ok(Math.max(...count) - Math.min(...count) <= 1)
       previous = camp
     }

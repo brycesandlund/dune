@@ -135,81 +135,85 @@ function post(
       if (i < count) indices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2)
     }
   }
-  cylinder(0.48, 2.5, 0.106, iron)
-  cylinder(2, 0.99, 0.061, bronze)
-  cylinder(2.55, 0.29, 0.038, dark)
-  for (const y of [0.64, 0.69, 1.48, 1.56, 1.68, 2.03, 2.36])
-    cylinder(y, 0.042, y < 1.7 ? 0.146 : 0.09, bronze)
-  cylinder(1.61, 0.074, 0.133, spent ? dark : lamp, spent ? 0 : 1)
-  box(0, 1.02, -0.06, 0.285, 0.39, 0.16, iron)
-  box(0, 1.02, -0.145, 0.252, 0.349, 0.02, bronze)
-  box(0, 1.045, -0.162, 0.207, 0.193, 0.015, dark)
-  if (!spent && (item === 'thumper' || item === 'scope')) {
-    // A folded instrument in a pair of clips above the case.
-    function barrel(x: number, length: number, diameter: number, tint: number[]) {
-      const shape = CreateCylinderVertexData({ height: length, diameter, tessellation: 20 })
-      for (const data of [shape.positions!, shape.normals!]) {
-        for (let i = 0; i < data.length; i += 3) {
-          const y = data[i + 1]
-          data[i + 1] = -data[i]
-          data[i] = y
+  // A depleted post retracts into the case. Never leave an empty marker
+  // standing over a duplicate instrument or another player's pickup.
+  if (!spent) {
+    cylinder(0.48, 2.5, 0.106, iron)
+    cylinder(2, 0.99, 0.061, bronze)
+    cylinder(2.55, 0.29, 0.038, dark)
+    for (const y of [0.64, 0.69, 1.48, 1.56, 1.68, 2.03, 2.36])
+      cylinder(y, 0.042, y < 1.7 ? 0.146 : 0.09, bronze)
+    cylinder(1.61, 0.074, 0.133, lamp, 1)
+    box(0, 1.02, -0.06, 0.285, 0.39, 0.16, iron)
+    box(0, 1.02, -0.145, 0.252, 0.349, 0.02, bronze)
+    box(0, 1.045, -0.162, 0.207, 0.193, 0.015, dark)
+    if (item === 'thumper' || item === 'scope') {
+      // A folded instrument in a pair of clips above the case.
+      function barrel(x: number, length: number, diameter: number, tint: number[]) {
+        const shape = CreateCylinderVertexData({ height: length, diameter, tessellation: 20 })
+        for (const data of [shape.positions!, shape.normals!]) {
+          for (let i = 0; i < data.length; i += 3) {
+            const y = data[i + 1]
+            data[i + 1] = -data[i]
+            data[i] = y
+          }
         }
+        part(shape, x, 0.702, -0.24, tint)
       }
-      part(shape, x, 0.702, -0.24, tint)
-    }
-    for (const side of [-1, 1]) {
-      box(0.14 * side, 0.61, -0.24, 0.051, 0.11, 0.124, iron)
-      barrel(0.14 * side, 0.06, 0.132, bronze)
-    }
-    barrel(0, 0.44, 0.096, dark)
-    if (item === 'scope') {
-      barrel(0.215, 0.083, 0.128, iron)
-      barrel(-0.237, 0.116, 0.158, iron)
-      barrel(-0.297, 0.014, 0.164, bronze)
-      barrel(-0.305, 0.004, 0.136, [0.09, 0.23, 0.28])
-      barrel(0.02, 0.11, 0.114, canvas)
+      for (const side of [-1, 1]) {
+        box(0.14 * side, 0.61, -0.24, 0.051, 0.11, 0.124, iron)
+        barrel(0.14 * side, 0.06, 0.132, bronze)
+      }
+      barrel(0, 0.44, 0.096, dark)
+      if (item === 'scope') {
+        barrel(0.215, 0.083, 0.128, iron)
+        barrel(-0.237, 0.116, 0.158, iron)
+        barrel(-0.297, 0.014, 0.164, bronze)
+        barrel(-0.305, 0.004, 0.136, [0.09, 0.23, 0.28])
+        barrel(0.02, 0.11, 0.114, canvas)
+      } else {
+        barrel(-0.042, 0.15, 0.07, bronze)
+        barrel(0.022, 0.088, 0.138, iron)
+        barrel(0.04, 0.024, 0.14, flag)
+        barrel(-0.23, 0.12, 0.154, iron)
+        for (let i = 0; i < 5; i++) barrel(-0.28 + i * 0.02, 0.009, 0.16, bronze)
+      }
+      for (let i = 0; i < 5; i++)
+        box((i - 2) * 0.036, 1.048, -0.175, 0.02, 0.069, 0.014, i === 2 ? lamp : bronze, i === 2 ? 1 : 0)
+    } else if (item && item !== 'hydration') {
+      const compass = item === 'paracompass'
+      for (let i = 0; i < 24; i++) {
+        const major = i % (compass ? 6 : 2) === 0
+        hand(
+          (i * Math.PI) / 12,
+          major ? 0.018 : 0.008,
+          major ? 0.006 : 0.003,
+          major ? canvas : bronze,
+          -0.172,
+          0.077,
+        )
+      }
+      hand(compass ? -0.54 : 0.95, 0.064, 0.009, lamp, -0.174, 0.03)
+      hand(compass ? Math.PI - 0.54 : -1.3, 0.046, 0.009, canvas, -0.178, 0.021)
+      box(0, 1.045, -0.18, 0.014, 0.014, 0.009, bronze)
     } else {
-      barrel(-0.042, 0.15, 0.07, bronze)
-      barrel(0.022, 0.088, 0.138, iron)
-      barrel(0.04, 0.024, 0.14, flag)
-      barrel(-0.23, 0.12, 0.154, iron)
-      for (let i = 0; i < 5; i++) barrel(-0.28 + i * 0.02, 0.009, 0.16, bronze)
+      for (let i = 0; i < 6; i++)
+        box(
+          -0.077 + i * 0.03,
+          1.035,
+          -0.171,
+          0.014,
+          0.065 + i * 0.01,
+          0.005,
+          item ? lamp : canvas,
+          item ? 1 : 0,
+        )
     }
-    for (let i = 0; i < 5; i++)
-      box((i - 2) * 0.036, 1.048, -0.175, 0.02, 0.069, 0.014, i === 2 ? lamp : bronze, i === 2 ? 1 : 0)
-  } else if (!spent && item && item !== 'hydration') {
-    const compass = item === 'paracompass'
-    for (let i = 0; i < 24; i++) {
-      const major = i % (compass ? 6 : 2) === 0
-      hand(
-        (i * Math.PI) / 12,
-        major ? 0.018 : 0.008,
-        major ? 0.006 : 0.003,
-        major ? canvas : bronze,
-        -0.172,
-        0.077,
-      )
-    }
-    hand(compass ? -0.54 : 0.95, 0.064, 0.009, lamp, -0.174, 0.03)
-    hand(compass ? Math.PI - 0.54 : -1.3, 0.046, 0.009, canvas, -0.178, 0.021)
-    box(0, 1.045, -0.18, 0.014, 0.014, 0.009, bronze)
-  } else if (!spent) {
-    for (let i = 0; i < 6; i++)
-      box(
-        -0.077 + i * 0.03,
-        1.035,
-        -0.171,
-        0.014,
-        0.065 + i * 0.01,
-        0.005,
-        item ? lamp : canvas,
-        item ? 1 : 0,
-      )
+    for (const x of [-0.08, 0, 0.08]) box(x, 0.907, -0.167, 0.041, 0.022, 0.016, dark)
   }
-  for (const x of [-0.08, 0, 0.08]) box(x, 0.907, -0.167, 0.041, 0.022, 0.016, dark)
   box(0, 0.062, -0.19, 0.86, 0.74, 0.46, iron)
   box(0, 0.449, -0.19, 0.9, 0.069, 0.495, dark)
-  box(0, 0.514, -0.19, 0.88, 0.088, 0.48, item ? flag : canvas)
+  box(0, 0.514, -0.19, 0.88, 0.088, 0.48, spent ? dark : item ? flag : canvas)
   for (const x of [-0.28, 0.28]) {
     box(x, 0.244, -0.19, 0.061, 0.64, 0.494, dark)
     box(x, 0.407, -0.446, 0.086, 0.105, 0.035, bronze)
@@ -348,7 +352,7 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
     const signature = [
       a,
       b,
-      found.length,
+      ...found,
       notes.marks.length,
       terrain.cx,
       terrain.cz,
@@ -394,7 +398,7 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
     for (const mesh of active.values()) {
       const p = mesh.position
       mesh.setEnabled(
-        works.fixture('p' + Math.round(p.x) + ',' + Math.round(p.z), p, 0.452, 0.312, 2.69, 0, -0.162),
+        works.fixture('p' + Math.round(p.x) + ',' + Math.round(p.z), p, 0.452, 0.312, 0.84, 0, -0.162),
       )
     }
   }
@@ -418,7 +422,7 @@ export function stations(scene: Scene, material: ShaderMaterial, terrain: Terrai
     let nearest: Mesh | undefined
     let distance = Infinity
     for (const mesh of active.values()) {
-      if (!mesh.isEnabled()) continue
+      if (!mesh.isEnabled() || !mesh.metadata.count) continue
       const d = (mesh.position.x - x) ** 2 + (mesh.position.z - z) ** 2
       if (d < distance) {
         distance = d

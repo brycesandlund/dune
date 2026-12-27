@@ -37,6 +37,7 @@ import {
   aircraftCount,
   barrage,
   shotInterval,
+  stationFall,
   cliffTargets,
   siegeShot,
   muzzle,
@@ -54,6 +55,8 @@ import {
 } from '../src/campaign/atlas.ts'
 import { machinery } from '../src/works/machinery.ts'
 import { haulCycle } from '../src/works/operation.ts'
+import { bombardment, missilePosition } from '../src/campaign/bombardment.ts'
+import { emplacements, defenceId } from '../src/campaign/cover.ts'
 import { fieldSound } from '../src/campaign/acoustics.ts'
 import { rehearsal } from '../src/campaign/rehearsal.ts'
 
@@ -933,4 +936,51 @@ test('captured fields receive a fresh airlift after a worm takes the first crew,
   at(room, room.time + haulCycle * 8)
   assert.equal(machine().id, 'crawler/r1')
   assert.equal(machine().stopped, true)
+})
+
+test('the first night drops overlapping heavy salvos, braking at the shield above each battery', () => {
+  assert.ok(bombardment.length >= 50)
+  assert.equal(new Set(bombardment.map((m) => m.id)).size, bombardment.length)
+  assert.equal(bombardment.filter((m) => m.primary).length, emplacements.length)
+  for (const m of bombardment) {
+    const t = -m.brake
+    const sample = (r) => missilePosition(m, r)
+    if (m.primary) {
+      assert.equal(m.impact, stationFall(m.battery))
+      const target = emplacements[m.battery][0]
+      assert.equal(m.to.x, target.x)
+      assert.equal(m.to.z, target.z)
+    }
+    assert.ok(sample(-m.duration).y > m.to.y + 600)
+    assert.ok(sample(t).y > m.to.y + 17)
+    assert.ok(sample(t - 1).y - sample(t).y > 3 * (sample(t).y - sample(t + 1).y))
+    for (let s = -m.duration; s < 0; s += 0.1) assert.ok(sample(s).y >= sample(s + 0.1).y - 1e-6)
+    assert.ok(Math.abs(sample(0).y - m.to.y) < 1e-6)
+    assert.ok(bombardment.some((q) => q.id !== m.id && Math.abs(m.impact - q.impact) < 3))
+  }
+})
+test('the impact on the parked skiff is shared by the audio, damage ledger and both players', () => {
+  const { room, w, a, b } = world()
+  const m = bombardment[0],
+    hit = w.invasion + m.impact
+  const effects = (when) =>
+    fieldSound(a.j, w, { position: m.to, rotation: { y: 0 } }, when + 0.004, when - 0.01).effect
+  assert.equal(effects(hit - m.brake).kind, 'shield')
+  assert.equal(effects(hit).kind, 'blast')
+  assert.deepEqual(effects(hit).at, m.to)
+  for (const [player, s] of [
+    [a, 1],
+    [b, -1],
+  ])
+    here(room, player, { x: m.to.x, z: m.to.z + s * 7 })
+  at(room, hit - STEP_SECONDS / 2)
+  const skiff = defenceId(0, 0, 1)
+  assert.ok(room.field.intact(skiff, m.to))
+  assert.equal(a.battle.injury, 0)
+  room.tick(100)
+  assert.ok(!room.field.intact(skiff, m.to))
+  assert.ok(a.battle.injury > 0 && b.battle.injury > 0)
+  const left = a.battle.injury
+  room.tick(150)
+  assert.equal(a.battle.injury, left)
 })

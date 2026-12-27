@@ -54,7 +54,7 @@ import { closestCraft, stations, stationGun } from './flight.ts'
 import { touchControls, touchHint } from './touch.ts'
 import { fieldTools, lensFov, firstCrawlerSize, bearingLabel } from './fieldTools.ts'
 import { turbulence, fatalSpeed } from './airspace.ts'
-import { stormAt, stormExposure, stormSpeed, stormLead, weatherAt } from './storm.ts'
+import { stormAt, stormExposure, stormSunlight, stormSpeed, stormLead, weatherAt } from './storm.ts'
 import {
   applyHud,
   gallery,
@@ -314,6 +314,8 @@ async function main() {
     ['vault', { x: -364, z: -235, yaw: Math.PI, pitch: -0.33 }],
     ['foundations', { x: 311, z: -369, yaw: -0.48, pitch: 0.47 }],
     ['ruins', { x: 275, z: -283, yaw: -0.58, pitch: -0.316 }],
+    ['passage', { x: 152.099, z: -166.327, yaw: -0.24, pitch: 0.16 }],
+    ['ladder', { x: 182.673, z: -153.697, yaw: 2.90159, pitch: 0.16 }],
     ['wreck', { x: 266, z: -251, yaw: -0.61, pitch: -0.18 }],
     ['derelict', { x: 2042.33, z: -490.21, yaw: -2.442, pitch: -0.2 }],
     ['traps', { x: -563.13, z: 2152.85, yaw: -1.356, pitch: -0.22 }],
@@ -349,7 +351,12 @@ async function main() {
     world.works.collide(p)
     for (const plane of fleet) if (!plane.consumed && plane.stopped) resolve(p, plane.dock)
   }
-  let player = new Player(terrain, collide, (p, v, d) => world.works.trace(p, v, d))
+  let player = new Player(
+    terrain,
+    collide,
+    (p, v, d) => world.works.trace(p, v, d),
+    (p) => world.works.ladder(p),
+  )
   if (start) {
     const { x, z, yaw, pitch } = start
     Object.assign(player, { x, z, yaw, pitch: aerial ? 0.35 : pitch, y: terrain.sample(x, z) })
@@ -1285,6 +1292,7 @@ async function main() {
   function pause() {
     if (!playing) return
     playing = false
+    if (!account?.latest.self.down) account?.menu(true)
     quickControls.hidden = true
     dream.hide()
     room?.close(false)
@@ -1324,7 +1332,8 @@ async function main() {
   }
   function play() {
     if (returning || playing || gallery.open || panel.open || destinations?.open || first) return
-    if (account && (!account.online || account.latest.paused || dead())) return
+    if (account && (!account.online || (account.latest.paused && !account.latest.menuPaused) || dead()))
+      return
     if (dead()) {
       const next = new URL(location.href)
       next.searchParams.delete('water')
@@ -1334,6 +1343,7 @@ async function main() {
     // Nearby chat is also available on the pause screen. Leaving its input
     // open here would consume every key and suppress clicks in the desert.
     room?.close(false)
+    account?.menu(false)
     playing = true
     menu.hidden = true
     touchMenu.hidden = !touch
@@ -1908,8 +1918,11 @@ async function main() {
     if (!busy && !action && !site && account?.latest.self.share?.length)
       action = { label: 'Share water', run: () => journal.inspect(player) }
     const rise = player.footing.waiting && !dead()
-    collect.hidden = !site && !action && !rise
+    const ladder = !busy && player.nearLadder()
+    collect.hidden = !site && !action && !rise && !ladder
     if (rise && playing) collect.textContent = touch ? 'Get up' : 'Space  ·  Get up'
+    else if (ladder && !action && !site && playing)
+      collect.textContent = touch ? 'Ladder  ·  Up / down to climb' : 'Ladder  ·  W up  ·  S down'
     else if (action && playing) collect.textContent = (touch ? '' : 'E  ·  ') + action.label
     else if (site && playing) {
       const { item, id } = site
@@ -2024,6 +2037,7 @@ async function main() {
       zoom(),
       (x, z, yaw, side, speed) => {
         if (!active) return
+        if (player.onStructure) return audio.steel(side, speed, player.climbing)
         const { worm, drum, rock } = terrain.conditions(x, z)
         if (!rock) world.tracks.add(x, z, yaw, side, speed)
         audio.step(side, speed, worm, drum, rock, player.shuffle > 0.5 && !!side && !rock)
@@ -2071,6 +2085,7 @@ async function main() {
           dt,
           keys,
           (x, z, yaw, side, speed) => {
+            if (player.onStructure) return audio.steel(side, speed, player.climbing)
             const { worm, drum, rock } = terrain.conditions(x, z)
             if (!rock) world.tracks.add(x, z, yaw, side, speed)
             if (!side) landing = speed
@@ -2104,7 +2119,11 @@ async function main() {
       prompts()
       life.sample(
         sky.solar,
-        flight.active ? 0.27 : world.exposure(player.x, player.z),
+        stormSunlight(
+          stormAt(terrain.seed, life.time, player.z, stormPreview, player.x),
+          player,
+          sky.solar,
+        ) * (flight.active ? 0.27 : world.exposure(player.x, player.z)),
         player.mounted ? 0 : Math.hypot(player.vx, player.vz),
       )
       if (playing && worm.caught) {
@@ -2128,12 +2147,24 @@ async function main() {
           const { charges } = worm.state
           const speed = Math.hypot(player.x - oldX, player.z - oldZ) / dt
           const natural = !rescue && !encounter && !swarm && !player.free
-          if (natural) world.works.cutting(worm, life.time, dt)
+          if (natural) {
+            world.works.cutting(worm, life.time, dt)
+            worm.patrol(terrain, world.company.people.values(), life.time, dt)
+          }
           const cutter =
             natural && (charges.length || worm.state.pressure > 0.95)
               ? cuttingSignal(world.works.sounds, player, life.time)
               : undefined
-          worm.advance(dt, terrain, player, sandwalk ? 0 : speed, landing, journey.shield, cutter)
+          worm.advance(
+            dt,
+            terrain,
+            player,
+            Math.abs(player.y - player.surfaceAt(player.x, player.z)) < 0.45 ? speed : 0,
+            landing,
+            journey.shield,
+            cutter,
+            sandwalk,
+          )
           riding.step(worm, player, dt, keys)
           if (journey.defeat) {
             pause()
@@ -2289,7 +2320,12 @@ async function main() {
     }
     const status = world.advance(returning ? 0 : player.x, returning ? 0 : player.z, sky)
     if (returning && status === 'ready') {
-      player = new Player(terrain, collide, (p, v, d) => world.works.trace(p, v, d))
+      player = new Player(
+        terrain,
+        collide,
+        (p, v, d) => world.works.trace(p, v, d),
+        (p) => world.works.ladder(p),
+      )
       returning = false
       el('enter').removeAttribute('disabled')
       el('enter').querySelector('span')!.textContent = 'Enter desert'
@@ -2464,6 +2500,7 @@ async function main() {
     camera.rotation.y += focusYaw
     camera.rotation.x += focusPitch
     const fallen = dead() && !(playing && worm.caught)
+    const gripping = player.climbing && !battle.cooldown && tools.rifleZoom <= 1
     world.animate(
       player,
       clock,
@@ -2471,6 +2508,7 @@ async function main() {
       windTime,
       localWind,
       linked || worm.caught || ritual.active || fallen,
+      gripping,
     )
     // WebGL normally trades near-field depth for a stable skyline.
     // Restore close focus in the hall as the spout reaches the lips.
@@ -2540,6 +2578,7 @@ async function main() {
         !player.free &&
         !player.mounted &&
         !player.footing.down &&
+        !gripping &&
         tools.handsFree,
       tools.rifleZoom > 1,
     )
@@ -2632,6 +2671,7 @@ async function main() {
         !player.free &&
         !player.footing.down &&
         !battle.punching &&
+        !gripping &&
         (!!rider || (!player.mounted && hooksDrawn(journey) && tools.handsFree)),
       life.stillsuit,
       clock,

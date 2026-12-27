@@ -37,7 +37,7 @@ export function rehearsal(name: string, params: URLSearchParams, voices?: Dialog
     if (['valley', 'skyline', 'raid', 'wildlife'].includes(name)) draw(j, 'scope', equipment(t.found))
     else if (name === 'burner') draw(j, 'burner')
     else if (name === 'patrol') draw(j, 'lasgun')
-    else if (name === 'invasion' || name === 'defence') draw(j, 'launcher')
+    else if (name === 'invasion' || name === 'defence') draw(j, 'scope', equipment(t.found))
     else draw(j, 'crysknife')
     t.life.stillsuit = true
     t.life.water = 1
@@ -114,12 +114,12 @@ export function rehearsal(name: string, params: URLSearchParams, voices?: Dialog
       scene(last.x + 2.28, last.z, -Math.PI / 2, 0.179)
     }
   } else if (name === 'invasion' || name === 'duel' || name === 'defence') {
-    time = w.invasion + age(name === 'duel' ? 88 : name === 'defence' ? 46 : 43, 224)
+    time = w.invasion + age(name === 'duel' ? 88 : name === 'defence' ? 12 : 43, 224)
     if (name === 'duel') {
       scene(city.x + 468, city.z - 1.8, -1.44, 0.021)
       draw(j, 'crysknife')
-    } else if (name === 'defence') scene(city.x + 216, city.z - 14, 2.155, -0.349, 10.13)
-    else scene(city.x - 79, city.z - 65, 1.34, -0.247, 123)
+    } else if (name === 'defence') scene(city.x + 554, city.z - 21, -0.01, -0.461)
+    else scene(city.x - 127, city.z - 35, 1.53, -0.071, 91)
   } else if (name === 'occupation' || name === 'patrol' || name === 'raid' || name === 'siege') {
     time = name === 'raid' ? START + 39 * 280 + 55 : name === 'patrol' ? 3.737 * DAY : 3.5 * DAY - 28
     w.occupied = time - 315

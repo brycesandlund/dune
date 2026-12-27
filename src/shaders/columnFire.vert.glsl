@@ -19,7 +19,11 @@ void main(){
   span=length(rel);
   vec3 axis=world1.xyz;
   vec3 p=world0.xyz;
-  if(props.x>5.5){
+  if(props.x>7.5){
+    // A travelling horizontal disturbance over the top of the shield.
+    p.xz+=position.xy*world0.w;
+    p.y+=position.y*world1.w;
+  }else if(props.x>5.5){
     // Tight contact shadow, parallel to the court and camp floor.
     p.xz+=position.xy*world0.w;
     p.y+=.085;

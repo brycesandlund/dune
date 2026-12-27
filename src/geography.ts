@@ -63,6 +63,9 @@ function basin(
   }
 }
 export type Basin = ReturnType<typeof basin>
+// The salvaged courier and windtraps have Fremen keepers. Refineries,
+// industrial wrecks and operating spice beds change hands with the city.
+export const fremenCamp = (site: Basin) => !site.rich && (site.x === 224 || site.yard === 'traps')
 
 export const courierBasin = (noise: Noise) => basin(224, -193, 266, 202, 0.24, false, noise)
 

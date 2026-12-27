@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { START } from '../src/cycle.ts'
+import { cutting } from '../src/works/machinery.ts'
 import { Worm, wormView, biteScale } from '../src/worm.ts'
 import {
   atBasin,
@@ -185,4 +186,35 @@ test('displaced sand follows the two shoulders, leaves space for the mouth and k
   assert.ok(at(0, 0) === 0 && at(1.05, 0) > 205)
   surgeSlice(buf, 0, { ...crest, range: 5000 }, plain)
   assert.ok(buf.every((n) => !n))
+})
+
+test('a live cutter draws one independent approach per cut even if streamed in late', () => {
+  const desert = { ...plain, conditions: () => ({ rock: false, worm: 1 }), seed: 7109 }
+  const time = (n, s) => START + n * haulCycle + s
+  const machine = { site, offset: 0 }
+  let calls = 0,
+    early = 0,
+    late = 0
+  for (let i = 0; i < 320; i++) {
+    const worm = new Worm(7109)
+    cutting(desert, [machine], worm, time(i, 53.01), 0.04)
+    const w = worm.state.charges[0]
+    if (!w) continue
+    calls++
+    assert.ok(w.harvest && w.below)
+    const arrival = 53.01 + w.remaining / w.speed
+    if (arrival < 112) early++
+    if (arrival > 121) late++
+    // Repeated observations, other clients and a stopped crawler cannot add calls.
+    worm.state.charges.length = 0
+    cutting(desert, [machine, { site, offset: 0, stopped: true }], worm, time(i, 64), 0.04)
+    assert.equal(worm.state.charges.length, 0)
+    cutting(desert, [{ site, offset: 0 }], worm, time(i, 72), 0.04)
+    const arrived = worm.state.charges[0]
+    assert.ok(Math.abs(72 + arrived.remaining / arrived.speed - arrival) < 1e-6)
+    assert.equal(worm.extraction(desert, atBasin(site, 53, 0), 42, 76), false)
+    assert.ok(worm.extraction(desert, atBasin(site, 1900, 0), 42, 76))
+  }
+  assert.ok(calls >= 185 && calls <= 255)
+  assert.ok(early > 60 && late > 24)
 })

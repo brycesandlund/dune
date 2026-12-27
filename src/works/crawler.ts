@@ -1,3 +1,4 @@
+import { crawlerDeck, firstRung, rungPitch, tread } from './access.ts'
 import {
   Model,
   type Paint,
@@ -25,10 +26,26 @@ export function guard(m: Model, x: number, y: number, z: number, width: number) 
   for (let i = 0; i <= Math.ceil(width / 2.8); i++)
     m.post(iron, x + (width * i) / Math.ceil(width / 2.8), y, z, 0.065, 1.1, 6)
 }
-export function ladder(m: Model, x: number, y: number, z: number, h: number) {
+function ladder(m: Model, x: number, y: number, z: number, h: number) {
   for (const s of sides) m.post(brass, x + s * 0.39, y, z, 0.046, h + 0.72, 6)
-  for (let j = 0.28; j < h + 0.5; j += 0.31)
+  for (let j = firstRung; j < h + 0.5; j += rungPitch)
     m.rail(steel, [x - 0.39, y + j, z], [x + 0.39, y + j, z], 0.032, 5)
+}
+export function catwalk(m: Model, d: ReturnType<typeof crawlerDeck>) {
+  const { x, z, a, b, side, top, height } = d
+  const lip = z + b * side
+  m.box(iron, x, top - tread / 2, z, 2 * a, tread, 2 * b)
+  m.box(hazard, x, top - 0.23, lip, 2 * a, 0.31, 0.1)
+  for (let i = 1; i < (2 * b) / 0.33; i++)
+    m.box(steel, x, top - 0.012, lip - side * i * 0.33, 2 * a, 0.038, 0.065)
+  for (const s of sides) {
+    const end = x + s * (a - 0.08)
+    const post = x + s * 0.81
+    for (const u of [end, post]) m.post(brass, u, top, lip, 0.055, 1.07, 6)
+    for (const h of [0.47, 1.05]) m.rail(steel, [end, top + h, lip], [post, top + h, lip], 0.045, 6)
+    m.rail(iron, [end, top - 0.26, lip], [end, top - 2.27, z - side * b], 0.12, 6)
+  }
+  ladder(m, x, top - height, lip + side * 0.08, height)
 }
 export function exhaust(m: Model, x: number, y: number, z: number, r: number, h: number) {
   m.post(iron, x, y, z, r * 1.22, h, 16, r)
@@ -131,7 +148,7 @@ export function harvester() {
     for (let k = 0; k < 3; k++) exhaust(m, -41 + k * 5, 24.5, s * 5.1, 1.64, 7.8 - k * 0.93)
     m.box(iron, -53.4, 11.3, s * 14.1, 3, 2, 4)
     m.box(beacon, -54.96, 11.2, s * 14.1, 0.26, 0.57, 2.99)
-    ladder(m, -22, 10.9, s * 19.04, 11)
+    catwalk(m, crawlerDeck(false, s))
     // Intake struts end at separately driven drums.
     for (const z of [4, 16.7]) m.rail(iron, [39, 15, s * z], [53, 3.4, s * z], 1.83, 8)
     m.rail(steel, [44, 17, s * 12], [57, 5.8, s * 12], 0.73, 10)

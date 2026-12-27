@@ -1,4 +1,5 @@
 import { Matrix, Vector3 as V } from '@babylonjs/core/Maths/math.vector.js'
+import { climbContact, ladderYaw, gripWeight } from './works/access.ts'
 import type { Player } from './player.ts'
 import { clamp, mix, smooth } from './terrain.ts'
 import { footfall, gait, strideRise } from './gait.ts'
@@ -48,20 +49,26 @@ function bend(hip: V, ankle: V, toward: V, a = thigh, b = shin) {
 }
 
 export class Pose {
+  yaw = 0
   bones = Array.from({ length: 13 }, () => Matrix.Identity())
   // World-space joint centres are shared with the ground shadow.
   joints = new Array<number>(18 * 4).fill(0)
   lean = 0
   update(p: Player, clock: number, breath: number) {
-    const c = Math.cos(p.yaw),
-      s = Math.sin(p.yaw)
+    const grip = p.grip
+    const weight = grip ? gripWeight(grip, p.y) : 0
+    const height = grip ? p.y - grip.bottom : 0
+    this.yaw = grip ? ladderYaw(grip) : p.yaw
+    const c = Math.cos(this.yaw),
+      s = Math.sin(this.yaw)
     const mark = (index: number, v: V) => {
       this.joints[4 * index] = p.x + c * v.x + s * v.z
       this.joints[4 * index + 1] = p.y + v.y
       this.joints[4 * index + 2] = p.z + c * v.z - s * v.x
       this.joints[4 * index + 3] = 1
     }
-    const ground = (x: number, z: number) => p.surfaceAt(p.x + c * x + s * z, p.z + c * z - s * x) - p.y
+    const ground = (x: number, z: number) =>
+      p.onStructure ? 0 : p.surfaceAt(p.x + c * x + s * z, p.z + c * z - s * x) - p.y
     const stride = gait(p)
     const { crouch, effort, forward, lateral, run } = stride
     const jump = p.airborne ? smooth(clamp(-ground(0, 0) * 1.85)) : 0
@@ -98,7 +105,7 @@ export class Pose {
       )
     }
     const neckPitch = (p.pitch - 0.45 + 0.18 * crouch) / (1.06 + 0.18 * crouch)
-    this.lean = (0.35 + 0.16 * crouch + 0.038 * p.sprint) * smooth(clamp(neckPitch))
+    this.lean = (0.35 + 0.16 * crouch + 0.038 * p.sprint) * smooth(clamp(neckPitch)) * (1 - weight)
     if (f.down) {
       const clearance = 0.149 + 0.137 * smooth(clamp((p.pitch - 0.26) / 0.88))
       this.lean = Math.max(this.lean, chest.z + clearance * smooth(clamp(f.lean * 2)))
@@ -120,6 +127,11 @@ export class Pose {
       const sole = new V(x, mix(clamp(h, -0.38, 0.42), 0, jump) + lift - 0.009, z)
       const boot = this.bones[base + 2]
       const normal = new V(-dx * (1 - jump), 1, -dz * (1 - jump) + foot.pitch + 0.2 * jump).normalize()
+      if (weight) {
+        const contact = climbContact(height, 0.57, -sign)
+        V.LerpToRef(sole, new V(sign * 0.135, contact.y + 0.03, contact.z), weight, sole)
+        V.LerpToRef(normal, V.Up(), weight, normal).normalize()
+      }
       if (drop) V.LerpToRef(normal, new V(-0.23 * sign, 0.195, 0.95), drop, normal).normalize()
       frame(boot, sole, normal, new V(Math.cos(foot.yaw), 0, -Math.sin(foot.yaw)))
       boot.setTranslation(sole.subtract(V.TransformNormal(bootOrigin, boot)))
@@ -158,6 +170,14 @@ export class Pose {
         0.065 + 0.48 * balance + 0.13 * crouch - inward + 0.021 * idle,
       )
       const hand = reach(wrist, 0.157, b - 0.17 + 0.11 * (follow - swing), -0.06 - inward)
+      if (weight) {
+        const rung = climbContact(height, 1.69, sign)
+        const contact = new V(sign * 0.235, rung.y + 0.041, rung.z)
+        const planted = bend(shoulder, contact, new V(sign * 0.74, -1, -0.24), upperArm, forearm)
+        V.LerpToRef(elbow, planted, weight, elbow)
+        V.LerpToRef(wrist, contact, weight, wrist)
+        V.LerpToRef(hand, contact.add(new V(0, 0, 0.157)), weight, hand)
+      }
       if (brace) {
         // Catch the fall with an open hand on either side, then push off
         // the slope. Clamp reach so the sleeves can't stretch to the sand.
@@ -190,6 +210,7 @@ export class Pose {
       // Relax the palms inwards and roll the knuckles up as the hands rise.
       const roll = sign * (1.48 + 0.045 * crouch + 0.11 * idle - 0.3 * p.sprint - 0.13 * swing)
       const palmAxis = new V(Math.cos(roll), Math.sin(roll) * Math.sin(b), Math.sin(roll) * Math.cos(b))
+      if (weight) V.LerpToRef(palmAxis, new V(0, sign, 0), weight, palmAxis)
       if (brace) {
         const normal = new V(-f.bank, 1, -f.grade).normalize().scale(sign)
         V.LerpToRef(palmAxis, normal, brace, palmAxis)

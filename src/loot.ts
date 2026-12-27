@@ -45,7 +45,7 @@ export function emptyPack(j: Journey, found: string[]): Loot[] {
 // Person posts include a fallback weapon even for unarmed townspeople.
 // The larger crowd simulation has rank-and-file formations and deck crews.
 export function spoils(who: Person | Quarry): Loot[] {
-  if ('post' in who) return who.disarmed ? [] : [{ item: who.post.weapon }]
+  if ('post' in who) return who.disarmed ? [] : [{ item: who.held }]
   if (who.kind !== 'human' || !who.team) return []
   if (who.id.startsWith('raid/') && who.id.endsWith('/0')) return [{ item: 'cutter' }]
   if (who.id.startsWith('lance/')) return [{ item: 'lasgun' }]

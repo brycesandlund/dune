@@ -1,4 +1,5 @@
 import { type Basin } from '../geography.ts'
+import { tankDeck, towerDeck, platform } from './access.ts'
 import { foundation } from './space.ts'
 import { spill } from './cargo.ts'
 import { atBasin } from './operation.ts'
@@ -31,8 +32,8 @@ export function industrialFloor(level: number, kind: Basin['yard']) {
     if (kind === 'traps') {
       for (const [n, { x, z, scale: s }] of traps.entries()) {
         section(null, n + 3)
-        solid(x, z, 22 * s, 22 * s, 19 * s)
-        solid(x, z, 6 * s, 6 * s, 111 * s, 18 * s)
+        solid(x, z, 24 * s, 24 * s, 19 * s).round = true
+        solid(x, z, 6 * s, 6 * s, 111 * s, 18 * s).round = true
         solid(x, z, 34 * s, 34 * s, 95 * s, 24 * s)
       }
       section(null, 6)
@@ -58,20 +59,47 @@ export function industrialFloor(level: number, kind: Basin['yard']) {
         solid(-39 + 5.2 * i, 13 + 5.23 * i, 17, 6, y + 3, y - 2.6)
       }
       section(null, 4)
-      solid(35, 58, 91, 24, 19)
+      // The last four bays of the broken girder are open. Leave the
+      // corridor between the ribs clear, with cover behind each brace.
+      for (let i = -5; i <= 5; i++) {
+        const x = 35 + 8.2 * i,
+          y = 3.4 - 0.093 * (x - 35)
+        if (i < 2) {
+          solid(x, 58, 8.22, 21, y + 7.25, y - 7.4)
+          continue
+        }
+        for (const side of [-1, 1]) {
+          const z = 58 + side * 10.4
+          solid(x - 4, z, 0.65, 2.61, y + 6.9, y - 6.2)
+          solid(x, z, 8.35, 2.38, y + 7.6, y + 5.1)
+          for (let j = -2; j <= 2; j++) {
+            const h = y - j * 2.68
+            if (h + 1.75 > 0) solid(x + 1.64 * j, z, 1.95, 1.1, h + 1.75, h - 1.75)
+          }
+        }
+      }
       section(null, 5)
       solid(84, 19, 13, 46, 9)
     }
     return boxes
   }
   section(null, 1)
-  solid(-28, 19, 33, 30, 76)
+  function scrubber(id: number, x: number, y: number, z: number, r: number, h: number, side = -1) {
+    section(null, id)
+    const half = r + 0.22
+    solid(x, z, 2 * half, 2 * half, y + h + 3, y).round = true
+    boxes.push(platform(tankDeck(x, y, z, r, h, side), level, id))
+  }
+  solid(-28, 19, 35, 33, 73)
+  solid(-28, 19, 30, 28, towerDeck.top, 73)
+  boxes.push(platform(towerDeck, level, 1))
   solid(-28, 19, 38, 38, 52, 31)
-  solid(-28, 19, 26, 27, 104, 50)
+  scrubber(1, -34, 70, 15, 6.35, 36, 1)
+  scrubber(1, -22, 66, 25, 5.1, 25)
   solid(-43, 17, 8, 42, 32)
   for (const x of [27, 51, 75]) {
-    section(null, 5 + (x - 27) / 24)
-    solid(x, 44, 18, 18, x === 27 ? 46 : x === 51 ? 34 : 26)
+    scrubber(5 + (x - 27) / 24, x, -3, 44, 9.1, x === 27 ? 49 : x === 51 ? 37 : 29)
+    solid(x + 4.6, 31, 2.8, 2.8, 24.6, 2.6).round = true
   }
   section(null, 8)
   solid(4, 39, 19, 17, 30)
@@ -86,10 +114,8 @@ export function industrialFloor(level: number, kind: Basin['yard']) {
   solid(14, 44, 86, 6, 31, 24).bearings = [1, 5, 6]
   section(null, 11)
   solid(-69, -18, 13, 60, 10)
-  section(null, 9)
-  solid(-54, 46, 20, 19, 38)
-  section(null, 10)
-  solid(-73, 46, 17, 17, 39)
+  scrubber(9, -54, -4, 46, 8, 40)
+  scrubber(10, -73, -4, 46, 8, 40)
   section(null, 13)
   solid(18, -42, 12, 18, 7)
   solid(23, -51, 6, 6, 5)

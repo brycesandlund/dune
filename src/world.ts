@@ -667,8 +667,9 @@ export async function createWorld(
     windTime: number,
     wind: number,
     swallowed = false,
+    gripping = false,
   ) {
-    clothes.setFloat('armed', journey.equipped && !player.footing.down ? 1 : 0)
+    clothes.setFloat('armed', journey.equipped && !player.footing.down && !gripping ? 1 : 0)
     if (suited !== has(journey, 'stillsuit')) {
       suited = !suited
       dress()
@@ -680,7 +681,7 @@ export async function createWorld(
     } else {
       pose.update(player, clock, breath)
       body.position.set(player.x, player.y, player.z)
-      body.rotation.y = player.yaw
+      body.rotation.y = pose.yaw
       // Skip the cloth sweep and buffer uploads while looking out at the horizon.
       robe.isVisible = !suited && (player.pitch > 0.12 || player.footing.down)
       if (robe.isVisible) {
@@ -846,7 +847,7 @@ export async function createWorld(
     far.setFloat('transition', transition)
     for (const mat of lit) mat.setFloat('transition', transition)
     worms.illuminate(sun, camera.position, wind, gust, groundLevel)
-    lockers.update(camera.position, journey)
+    lockers.update(camera.position, journey, seconds)
     company.render(seconds, camera.position, 1.08 / camera.fov)
     aircraft.update(seconds, camera.rotation.x, camera.position)
 

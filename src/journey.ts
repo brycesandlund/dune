@@ -7,6 +7,7 @@ import {
   under,
   localBasins,
   camp,
+  armory,
   mentors,
   supplies,
   type Supply,
@@ -14,6 +15,9 @@ import {
 import type { Equipment } from './sites.ts'
 import { type Weapon, weapons } from './arms.ts'
 import { guardPost, type Point } from './people/patrol.ts'
+
+export const iron = 'house/iron'
+export const enlisted = (j: Journey) => j.marks.includes(iron)
 
 export const skills = {
   step: 'Sandwalk',
@@ -207,7 +211,11 @@ export function verifyJourney(previous: Journey, j: Journey, seed: number, p: Po
     const fact = j.marks[i]
     if (typeof fact !== 'string' || checked.has(fact) || fact.length > 83) return null
     if (Object.hasOwn(supplies, fact)) {
-      if (![...sites.flatMap(camp), ...buriedLoot()].some((f) => fact === f.id && distance(p, f) < 4))
+      if (
+        ![...sites.flatMap(camp), ...armory('atreides'), ...buriedLoot()].some(
+          (f) => fact === f.id && distance(p, f) < 4,
+        )
+      )
         return null
     } else if (Object.hasOwn(taught, fact)) {
       if (distance(p, taught[fact as keyof typeof taught]) > 6) return null

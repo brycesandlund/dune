@@ -6,6 +6,7 @@ import { START } from '../cycle.ts'
 import { cellSeed, clamp, smooth, type Basin } from '../geography.ts'
 import { catchesHarvester, chassis } from './disturbance.ts'
 import { atBasin, cutEnds, disabledOperation, haulCycle, operation, sweptBed } from './operation.ts'
+import { crawlerDeck, platform, tread } from './access.ts'
 import type { Block } from './space.ts'
 const sides = [-1, 1]
 export interface EngineSound {
@@ -22,6 +23,7 @@ export interface EngineSound {
   stopped: boolean
   heavy: boolean
   arrival?: number
+  lastCall?: number
   grounded: boolean
   imprint: ReturnType<typeof sweptBed>
 }
@@ -43,10 +45,16 @@ export function cutting(
     // Keep the emergency pickup possible on the longer cut. The
     // earliest wave arrives three seconds before the cutter stops.
     const call = cutEnds - 3 - 42
-    if (t < call || t >= call + dt) continue
+    // A player can enter a live field in mid-cut. Resolve the same
+    // scheduled approach once, preserving its original arrival time.
+    if (dt <= 0 || t < call || t >= cutEnds || m.lastCall === cycle) continue
+    m.lastCall = cycle
     const dice = Math.abs(cellSeed(terrain.seed + cycle, m.site.x, m.site.z))
-    if (dice % 5 < 2)
-      worm.extraction(terrain, atBasin(m.site, 53, 0), 42 + (dice % 52), 57 + (dice % 40))
+    // Most active cutters draw an approach. Time it independently of
+    // the chance roll so some crews escape while others lose the load.
+    const remaining = 42 + (Math.floor(dice / 10) % 36) - (t - call)
+    if (dice % 10 < 7 && remaining >= 13)
+      worm.extraction(terrain, atBasin(m.site, 53, 0), remaining, 57 + (Math.floor(dice / 360) % 40))
   }
 }
 
@@ -159,7 +167,8 @@ export function machinery(
   // The forward crew balcony protrudes from the heavy model's narrower
   // bridge. A full-width hull here would intercept every shot at the crew.
   const bridge = { x: 0, z: 0, a: 11, b: 16.5, low: 0, high: 0 }
-  boxes.push(...pads, dome, bridge)
+  const catwalks = sides.map((side) => platform(crawlerDeck(false, side)))
+  boxes.push(...pads, dome, bridge, ...catwalks)
   const truck: Hull = {
     id: engine.id,
     title: 'Harvester',
@@ -262,6 +271,14 @@ export function machinery(
       box.x = op.x - 5 + sides[i % 2] * 45
       box.low = datumY + (box.x - op.x) * Math.sin(bed.roll) - box.z * Math.sin(pitch)
       box.high = box.low + 4.08
+    }
+    for (const [i, deck] of catwalks.entries()) {
+      const d = crawlerDeck(engine.heavy, sides[i])
+      const top = h + d.top + d.x * Math.sin(bed.roll) - d.z * Math.sin(pitch)
+      deck.x = op.x + d.x
+      deck.high = top
+      deck.low = top - tread
+      deck.ladder!.height = d.height
     }
     for (const part of aircraft.boxes) {
       part.x = op.carrierX

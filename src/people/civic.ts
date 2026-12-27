@@ -275,6 +275,7 @@ export function distant(person: Person, works: Works) {
     }
   }
   return {
+    held: person.held,
     parts: mantle ? [body, mantle, ...groups] : [body, ...groups],
     move,
     dispose: () => body.dispose(false, false),

@@ -24,6 +24,15 @@ void main(){
   vec3 col=tint.xyz;
   float opacity=tint.w;
   float fall=exp(-.00039*span)*(1.-veil*smoothstep(2.,60.,span));
+  if(mode>7.5){
+    if(r2>1.)discard;
+    float front=length(uv);
+    float filaments=pu(uv*16.+vec2(seed,age*3.)).g;
+    float delta=abs(front-.78-.052*(filaments-.5));
+    float wave=exp(-delta*46.)+.27*exp(-delta*8.)+.24*exp(-abs(delta-.12)*73.);
+    gl_FragColor=vec4(col*fall*power*wave*(.43+.84*filaments)*(1.-smoothstep(.92,1.,front)),0.);
+    return;
+  }
   if(mode>6.5){
     gl_FragColor=vec4(col*power*exp(-r2*5.4)*fall,0.);
     return;

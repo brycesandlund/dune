@@ -2,7 +2,7 @@ import { endLink, pilotSeeker } from './seeker.ts'
 import { Airspace } from './airspace.ts'
 import { turbulence } from '../src/airspace.ts'
 import { rememberSight } from '../src/visionMap.ts'
-import { stormAt, stormExposure, weatherAt } from '../src/storm.ts'
+import { stormAt, stormExposure, stormSunlight, weatherAt } from '../src/storm.ts'
 import { duelStep } from '../src/trial/duel.ts'
 import { disarmed, enlisted, iron, opposes } from '../src/campaign/house.ts'
 import { provoke, type Dialogue } from './parley.ts'
@@ -69,11 +69,34 @@ export interface SavedWorld {
 export class Room {
   private hostOwner?: string
   paused = false
+  // An Escape pause belongs to this one connection, never the saved
+  // world. A manual host pause instead survives new arrivals.
+  private menuOwner?: string
+  menuPaused(t: Traveller) {
+    return this.menuOwner !== undefined && this.party.get(this.menuOwner) === t
+  }
+  setMenu(owner: string, open: boolean, now: number) {
+    const t = this.party.get(owner)
+    if (!t?.online) return
+    if (open) {
+      if (t.down || this.paused || t.trial?.stage === 'dead') return
+      for (const q of this.party.values()) if (q !== t && q.online) return
+      this.menuOwner = owner
+    } else {
+      if (this.menuOwner !== owner) return
+      this.menuOwner = undefined
+    }
+    this.freezeClock(open, now)
+  }
   isHost(t: Traveller) {
     return this.hostOwner !== undefined && this.party.get(this.hostOwner) === t
   }
   setPaused(owner: string, paused: boolean, now: number) {
     if (owner !== this.hostOwner || !this.party.get(owner)?.online || paused === this.paused) return
+    this.menuOwner = undefined
+    this.freezeClock(paused, now)
+  }
+  private freezeClock(paused: boolean, now: number) {
     // Drain inputs on both edges. A queued shot or held sprint should
     // never fire when the host restarts the clock.
     this.paused = paused
@@ -413,13 +436,14 @@ export class Room {
     origin?: Traveller['origin'],
   ) {
     const prior = this.party.get(owner)
+    if (!prior && this.party.size >= CAPACITY) return
+    if (this.menuOwner !== undefined) this.setMenu(this.menuOwner, false, now)
     if (prior) {
       endLink(prior, this.time, '')
       prior.presence(true, now)
       resumePilot(this, prior)
       return prior
     }
-    if (this.party.size >= CAPACITY) return
     for (const q of this.party.values()) used.add(q.identity.name)
     const t = new Traveller(this.field, this.worm, saved?.identity ?? identity(sex, used), now, saved)
     ensureActive(t.j, equipment(t.found))
@@ -492,6 +516,7 @@ export class Room {
     const t = this.party.get(owner)
     if (!t?.online) return
     endLink(t, this.time, '')
+    this.setMenu(owner, false, now)
     if (this.isHost(t)) this.setPaused(owner, false, now)
     t.presence(false, now)
     if (t.seat === 0) handOver(this, t)
@@ -540,6 +565,7 @@ export class Room {
       const dead = lost || t.count(now)
       if (dead || (!t.online && now >= t.grace)) {
         this.dismount(t)
+        this.setMenu(owner, false, now)
         if (this.isHost(t)) this.setPaused(owner, false, now)
         this.departures.set(owner, dead ? null : t.save())
         this.party.delete(owner)
@@ -576,6 +602,7 @@ export class Room {
   private move(t: Traveller, dt: number, now: number) {
     const { p, j, life } = t
     t.landing = t.speed = 0
+    t.sandwalking = false
     for (const frame of t.pending) {
       t.ack = frame.seq
       // Ignore late frames from before a boarding or dismount. Otherwise
@@ -616,6 +643,7 @@ export class Room {
       duelStep(match, dt, t.keys)
       if (match.stage === 'won' && match.dropped && !enlisted(t.j)) {
         award(t.j, iron)
+        t.j.alarms = undefined
         award(t.j, 'sword')
         this.dirty = true
       }
@@ -682,7 +710,8 @@ export class Room {
         t.syncTarget()
         return this.down(t, injury, now)
       }
-      if (!shuffle) t.speed = Math.hypot(p.x - x, p.z - z) / dt
+      t.sandwalking = shuffle
+      if (Math.abs(p.y - p.surfaceAt(p.x, p.z)) < 0.45) t.speed = Math.hypot(p.x - x, p.z - z) / dt
     }
     if (!p.mounted && shelter(p.x, p.y, p.z) > 0.9) {
       const hall = chamber(p.x, p.z)
@@ -711,7 +740,7 @@ export class Room {
   private patrol(dt: number, before: Desert['waves']) {
     const { field } = this
     for (const [id, who] of this.people) {
-      const exit = who.local ? undefined : escape(field.waves, who.x, who.z)
+      const exit = escape(field.waves, who.x, who.z)
       if (
         exit &&
         field.waves.some((w) => engulfing(w, who.x, who.z)) &&
@@ -765,6 +794,7 @@ export class Room {
       )
         who.alert = Math.max(who.alert, 2)
       // Only the selected opponent's combat simulation advances this guard.
+      if (this.targets.get(who) !== target || !target) who.drewBlade = false
       if (target) this.targets.set(who, target)
       else {
         this.targets.delete(who)
@@ -916,7 +946,12 @@ export class Room {
         t.visibility = this.field.sunlight(p, sky.solar)
       }
       life.time = this.time - dt
-      life.sample(sky.solar, t.craft ? 0.27 : t.visibility, p.mounted ? 0 : Math.hypot(p.vx, p.vz))
+      const shade = stormSunlight(stormAt(this.seed, this.time, p.z, undefined, p.x), p, sky.solar)
+      life.sample(
+        sky.solar,
+        shade * (t.craft ? 0.27 : t.visibility),
+        p.mounted ? 0 : Math.hypot(p.vx, p.vz),
+      )
       life.advance(dt, t.jumps)
       if (!j.defeat && drinkStored(j, life)) {
         t.notes.push({ type: 'pickup', water: true })

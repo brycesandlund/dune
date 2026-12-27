@@ -1521,6 +1521,31 @@ export class Soundscape {
     this.shoe(this.ctx, pan + 0.13 * spread, level * 1.28, false, false)
     this.shoe(this.ctx, pan - 0.42 * spread, level * 1.56, false, true, 0.077)
   }
+  // Short, inharmonic ring above the shoe impact. A hollow rung rings
+  // longer and higher than the heavy plate at the landing.
+  steel(side: number, speed: number, rung: boolean) {
+    if (!this.ctx || !this.playing || !this.volume || !this.stepLevel) return
+    const ctx = this.ctx,
+      t = ctx.currentTime
+    const gain = this.stepLevel * Math.min(1.2, 0.36 + 0.135 * speed)
+    this.shoe(ctx, side * 0.22, gain * (rung ? 0.56 : 0.89), true, false)
+    const fundamental = (rung ? 362 : 187) * (0.965 + Math.random() * 0.07)
+    for (const [ratio, level] of [
+      [1, 0.075],
+      [2.58, 0.028],
+    ]) {
+      const tone = ctx.createOscillator(),
+        env = ctx.createGain()
+      const end = t + (rung ? 0.29 : 0.19) / Math.sqrt(ratio)
+      tone.frequency.value = fundamental * ratio
+      env.gain.setValueAtTime(0, t)
+      env.gain.linearRampToValueAtTime(gain * level, t + 0.003)
+      env.gain.exponentialRampToValueAtTime(0.00001, end)
+      tone.connect(env).connect(this.stepBus)
+      tone.start(t)
+      tone.stop(end)
+    }
+  }
   // Different transients for heel, breaking crust, grit and fabric.
   step(side: number, speed: number, worm: number, drum: number, stone = false, sandwalk = false) {
     if (!this.ctx || !this.playing || !this.volume || !this.stepLevel) return

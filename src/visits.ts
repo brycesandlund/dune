@@ -80,6 +80,8 @@ const places = [
     [
       ['ruins', 'Abandoned works'],
       ['foundations', 'Worm at the refinery'],
+      ['passage', 'Between the tanks'],
+      ['ladder', 'Refinery roof'],
       ['wreck', 'Downed courier'],
       ['derelict', 'Freight wreck'],
       ['traps', 'Wind traps'],

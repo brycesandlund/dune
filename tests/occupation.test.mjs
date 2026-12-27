@@ -7,13 +7,13 @@ import { relocate, signal } from '../server/campaign.ts'
 import { DAY } from '../src/cycle.ts'
 import { basinsIn, noiseSeed } from '../src/geography.ts'
 import { launch, award, recordFall } from '../src/journey.ts'
-import { city } from '../src/landmarks.ts'
-import { STEP_SECONDS } from '../src/online/protocol.ts'
+import { city, armory } from '../src/landmarks.ts'
+import { STEP_SECONDS, rackId, decodeFrame } from '../src/online/protocol.ts'
 import { Person, guardPost } from '../src/people/patrol.ts'
 import { sweepSeconds } from '../src/strikes.ts'
 import { chapter, occupationDay, strength, standard } from '../src/campaign/state.ts'
 import { cityGuards, reliefPost, reliefSize, dropPost } from '../src/campaign/people.ts'
-import { trialPost } from '../src/campaign/house.ts'
+import { iron, trialPost } from '../src/campaign/house.ts'
 import { council } from '../src/campaign/atlas.ts'
 import { enemyPositions } from '../src/campaign/resistance.ts'
 import { descending, crewMember } from '../src/campaign/population.ts'
@@ -304,4 +304,96 @@ test('switching to peace calls off a siege and prevents a second rally at the ci
   assert.equal(w.rallyAt, undefined)
   assert.equal(chapter(w, r.time), 'free')
   assert.ok(a.p.x > -2000)
+})
+
+test('a new watch takes over occupied posts and stores, even with both players standing still', () => {
+  const r = new Room(7109),
+    w = r.war
+  const a = r.join('a', 'woman', 0),
+    b = r.join('b', 'man', 0)
+  for (const t of [a, b]) relocate(r, t, { x: city.x + 39, z: city.z }, 0)
+  const guard = cityGuards.find((q) => q.id === 'gate/0')
+  const id = guard.id
+  const inventory = (side) => armory(side).map((q) => r.field.racks.get(rackId(q))?.id)
+  const goods = (side) => armory(side).map((q) => q.id)
+  r.tick(70)
+  const first = r.people.get(id + '~A')
+  assert.ok(first?.local && !a.foes.has(first.post.id))
+  assert.deepEqual(inventory('atreides'), goods('atreides'))
+  first.hp = 0
+  fallen(r, first.post)
+  award(b.j, iron)
+  at(r, w.occupied + 2)
+  const replacement = r.people.get(id)
+  assert.equal(r.people.has(first.post.id), false)
+  assert.ok(replacement && !replacement.local && replacement.hp === 1)
+  assert.ok(a.foes.has(id) && !b.foes.has(id))
+  assert.deepEqual(inventory('harkonnen'), goods('harkonnen'))
+  replacement.hp = 0.19
+  replacement.drewBlade = true
+  const resumed = new Room(r.seed, clone(r.save()))
+  const t = resumed.join('a', 'woman', 100, clone(a.save()))
+  resumed.tick(140)
+  assert.ok(resumed.people.get(id).hp < 0.2)
+  resumed.war.victory = resumed.time
+  resumed.tick(180)
+  const liberated = resumed.people.get(id + '~F')
+  assert.ok(liberated && liberated.local && liberated.hp === 1)
+  assert.ok(!t.foes.has(liberated.post.id) && !resumed.people.has(id))
+  assert.deepEqual(
+    armory('fremen').map((q) => resumed.field.racks.get(rackId(q))?.id),
+    goods('fremen'),
+  )
+})
+
+test('a captured harvester gets fresh crew even if the previous deck watch died', () => {
+  const r = new Room(7109)
+  r.join('pilot', 'woman', 0)
+  const w = r.war
+  const m = r.field.sounds.find((q) => q.id === 'crawler')
+  const first = crewMember(w, w.invasion - 5, m, 1)
+  assert.equal(first.team, 'hawk')
+  assert.ok(r.fieldLife.hurt(first, 2))
+  const second = crewMember(w, w.occupied + 1, m, 1)
+  assert.equal(second.team, 'iron')
+  assert.ok(!r.fieldLife.state.bodies[second.id])
+  assert.ok(r.fieldLife.hurt(second, 2))
+  w.victory = w.occupied + 100
+  const third = crewMember(w, w.victory + 1, m, 1)
+  assert.equal(third.team, 'tribes')
+  assert.ok(!r.fieldLife.state.bodies[third.id])
+})
+
+test('both clients see a shield charge and the blade strike, with hostility local to the target', () => {
+  const r = new Room(7109)
+  const target = r.join('a', 'woman', 0),
+    observer = r.join('b', 'man', 0)
+  r.time = r.war.occupied + 5
+  relocate(r, target, { x: city.x + 38, z: city.z + 19 }, 0)
+  relocate(r, observer, { x: city.x + 38, z: city.z + 30 }, 0)
+  award(target.j, 'shield')
+  target.j.shield = true
+  award(observer.j, iron)
+  const snaps = [new Snapshot(), new Snapshot()],
+    prev = []
+  let charge = false
+  for (let n = 1; n <= 90; n++) {
+    r.tick(n * STEP_SECONDS * 1000)
+    const [a, b] = [target, observer].map((p, i) => {
+      prev[i] = decodeFrame(snaps[i].frame(r, p), prev[i])
+      return prev[i].actors.find((q) => q[0] === 'gate/0')[13]
+    })
+    assert.equal(a ^ b, 4)
+    assert.ok(a & 4)
+    if ((a & 10) === 10) charge = true
+    if (a >> 4) {
+      assert.ok(charge && a & 8)
+      assert.equal(r.people.get('gate/0').held, 'sword')
+      assert.ok(target.j.shield && target.battle.injury > 0)
+      assert.equal(observer.battle.injury, 0)
+      return
+    }
+    assert.equal(target.battle.injury, 0)
+  }
+  assert.fail('expected a strike after the guard covered fifteen metres')
 })

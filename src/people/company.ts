@@ -1,4 +1,12 @@
-import { dropPost, friendly, relieved } from '../campaign/people.ts'
+import {
+  currentWatch,
+  dropPost,
+  friendly,
+  relieved,
+  relievedGates,
+  settlementControl,
+  watchPost,
+} from '../campaign/people.ts'
 import { punchSeconds } from '../melee.ts'
 import { distant } from './civic.ts'
 import { escape, engulfing } from '../works/disturbance.ts'
@@ -77,7 +85,13 @@ export class Company {
         this.models.delete(p)
         this.people.delete(id)
       }
-    const key = terrain.cx + ',' + terrain.cz
+    const key =
+      terrain.cx +
+      ',' +
+      terrain.cz +
+      '/' +
+      settlementControl(this.j.war, this.time) +
+      relievedGates(this.j.war, this.time)
     if (key === this.centre) return
     this.centre = key
     const wanted = new Set<string>()
@@ -86,12 +100,14 @@ export class Company {
       wanted.add(post.id)
       if (!this.people.has(post.id)) {
         const person = new Person(post)
+        person.allied = post.role === 'guard' && friendly(this.j.war, this.time, post)
+        person.liberated = relieved(this.j.war, this.time, post)
         const dead = fallen(this.j.marks, post.id)
         if (dead) Object.assign(person, dead, { hp: 0, fall: 1 })
         this.people.set(post.id, person)
       }
     }
-    posts(terrain, include)
+    posts(terrain, (post) => include(currentWatch(post, this.j.war, this.time)))
     for (const [id, p] of this.people)
       if (!p.duty && !wanted.has(id)) {
         this.models.get(p)?.dispose()
@@ -118,7 +134,15 @@ export class Company {
     if (this.lookupAt !== centre) {
       this.lookupAt = centre
       registry.clear()
-      posts(terrain, (p) => registry.set(p.id, p))
+      posts(terrain, (p) => {
+        registry.set(p.id, p)
+        if (p.role === 'guard') {
+          for (const side of ['atreides', 'fremen'] as const) {
+            const defender = watchPost(p, side)
+            registry.set(defender.id, defender)
+          }
+        }
+      })
     }
     visible.clear()
     actors.clear()
@@ -154,6 +178,8 @@ export class Company {
       p.disarmed = !!(a[13] & 1)
       p.replicaCharge = !!(a[13] & 2)
       p.replicaHostile = !!(a[13] & 4)
+      p.drewBlade = !!(a[13] & 8)
+      p.strike = mix(prev[13] >> 4, a[13] >> 4, alpha) / 15
       if (a[14]) Object.assign(p.footing, a[14])
       else p.footing.reset()
     }
@@ -187,6 +213,7 @@ export class Company {
       look.hooks = !!peer.hooks
       look.riding = peer.mounted
       look.airborne = peer.airborne
+      look.climbing = peer.climbing
       look.crouch = clamp((1.7 - peer.stance) / 0.68)
       p.x = x
       p.y = (down ? this.works.floor(x, z) : y) - 0.025
@@ -194,7 +221,11 @@ export class Company {
       p.yaw = yaw
       p.pitch = down ? 0 : pitch
       p.speed = peer.airborne || peer.mounted || down ? 0 : Math.hypot(peer.vx, peer.vz)
-      if (p.speed > 0.2 && Math.floor(phase) > Math.floor(p.stride))
+      if (
+        p.speed > 0.2 &&
+        Math.floor(phase) > Math.floor(p.stride) &&
+        Math.abs(y - this.works.floor(x, z)) < 0.5
+      )
         print(p, Math.floor(phase) % 2 ? 1 : -1)
       p.stride = phase
       p.disarmed = !!peer.punching || (!equipped && !peer.tool)
@@ -216,7 +247,7 @@ export class Company {
     this.refresh()
     for (const p of this.people.values()) {
       const { waves } = this.works
-      const exit = p.local ? undefined : escape(waves, p.x, p.z)
+      const exit = escape(waves, p.x, p.z)
       if (
         dt > 0 &&
         exit &&
@@ -348,8 +379,8 @@ export class Company {
       }
       // Keep an entire cavern in one outfit LOD. Beyond that distance
       // the reduced rig uses the same cuts and fabrics at fewer segments.
-      const far = d > Math.min(294, (model?.far ? 61 : 72) * zoom)
-      if (!model || model.far !== far) {
+      const far = d > Math.min(294, (p.traveller?.climbing ? 125 : model?.far ? 61 : 72) * zoom)
+      if (!model || model.far !== far || (!far && model.held !== p.held)) {
         model?.dispose()
         model = far ? distant(p, this.works) : rig(p, this.works)
         this.models.set(p, model)

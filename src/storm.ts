@@ -1,3 +1,4 @@
+import type { Direction } from './cycle.ts'
 import { belt, latitude } from './campaign/atlas.ts'
 import { cellSeed, clamp, smooth } from './geography.ts'
 
@@ -18,20 +19,43 @@ export function frontAt(seed: number, time: number, z: number) {
 
 export function stormAt(seed: number, time: number, z: number, preview?: number, x?: number) {
   const front = preview === undefined ? frontAt(seed, time, z) : preview - stormSpeed * time
+  // Width sets the time a stationary traveller spends in the wall.
+  // Draw independently of density so even a light front can linger.
+  const band = Math.round((front + stormSpeed * time) / spacing)
+  const key = preview === undefined ? 41 : Math.round(preview)
+  const duration = 35 + 59 * ((cellSeed(seed ^ 0x37ab9, band, key) >>> 0) / 4294967296)
+  const width = stormSpeed * duration
   // Roaming fronts still cross the belt. The higher, fixed front
   // occupies the same place for every rider, including observers on foot.
   if (preview === undefined && x !== undefined) {
     const d = Math.abs(latitude(x, z) - belt - 660)
-    if (d < 3920 && (d < 1100 || d < Math.abs(z - front - 660)))
+    if (d < 3920 && (d < 1100 || d < Math.abs(z - front - width / 2)))
       return { front: belt, width: 1320, height: 980 }
   }
   // Each moving band keeps its own severity as it crosses the entire map.
   // Use the crest height to carry that signal to every material. Values
   // above 900 are reserved for the permanent cross-axis southern belt.
-  const band = Math.round((front + stormSpeed * time) / spacing)
-  const roll =
-    cellSeed(seed ^ 0x762bd, band, preview === undefined ? 41 : Math.round(preview)) / 2147483648
-  return { front, width: 1320, height: 720 + roll * 165 }
+  const roll = cellSeed(seed ^ 0x762bd, band, key) / 2147483648
+  return { front, width, height: 720 + roll * 165 }
+}
+
+// Match stormBeam in shared.glsl. A low sun can disappear behind the
+// advancing wall before the wind arrives. Travellers above it stay exposed.
+export function stormSunlight(
+  { front, width, height }: ReturnType<typeof stormAt>,
+  p: Direction,
+  sun: Direction,
+) {
+  const depth = (height > 900 ? latitude(p.x, p.z) : p.z) - front
+  const travel =
+    (height > 900 ? latitude(sun.x, sun.z) : sun.z) *
+    clamp((height - p.y) / Math.max(0.16, sun.y), 0, 2400)
+  const shade = Math.min(depth + Math.max(0, travel), width - depth - Math.min(0, travel))
+  const feather = 116 + Math.abs(travel) * 0.19
+  return (
+    1 -
+    0.91 * smooth(clamp(0.5 + shade / (2 * feather))) * (1 - smooth(clamp((p.y - height + 146) / 238)))
+  )
 }
 
 // Only the listener and their clothing use local conditions. Shaders get

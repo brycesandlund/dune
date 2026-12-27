@@ -632,7 +632,7 @@ export function field(
         out,
         'p',
         (touch ? 'Tap Sandwalk' : 'Press X') +
-          ' to toggle sandwalking on sand. Jumping and shields still draw worms.',
+          ' to toggle sandwalking. It quiets your steps, but worms can still hear you. Jumps and shields stay loud.',
       )
     if (has(j, 'shield'))
       add(

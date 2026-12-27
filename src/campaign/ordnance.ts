@@ -6,6 +6,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { Direction } from '../cycle.ts'
 import { Model, type V, iron } from '../works/model.ts'
 import { clamp, smooth } from '../geography.ts'
+import { missilePosition, type Missile } from './bombardment.ts'
 import { tracer } from './battle.ts'
 import { Batch } from './batches.ts'
 import vertexSource from '../shaders/columnFire.vert.glsl?raw'
@@ -58,6 +59,7 @@ export function ordnance(scene: Scene, grain: BaseTexture) {
   const lights = new Array<number>(4 * 4).fill(0),
     ranking = new Float32Array(4)
   const viewer = Vector3.Zero()
+  let reach = 2700
   let eye: Direction = { x: 0, y: 0, z: 0 },
     dark = 0
   function begin(p: Direction, night: number, veil: number) {
@@ -107,7 +109,7 @@ export function ordnance(scene: Scene, grain: BaseTexture) {
   ) {
     if (order.length >= capacity || w <= 0 || alpha < 0 || power < 0) return
     const d2 = (p.x - eye.x) ** 2 + (p.y - eye.y) ** 2 + (p.z - eye.z) ** 2
-    if (d2 > 2700 ** 2 || d2 < 0.001) return
+    if (d2 > reach ** 2 || d2 < 0.001) return
     const n = order.length,
       k = n * 16
     order.push(n)
@@ -340,6 +342,104 @@ export function ordnance(scene: Scene, grain: BaseTexture) {
       )
     }
   }
+  // A streak alone reads as small-arms fire. Give the casing a visible
+  // nozzle, a decaying turbulent wake, then a very different shield contact.
+  function penetration(m: Missile, t: number, dim: boolean) {
+    const { id, scale: k, to, brake } = m
+    reach = 6600
+    const key = id + 1000
+    const glow = dim ? 0.38 : 1
+    const hot: V = [1, 0.16, 0.036]
+    const head = missilePosition(m, t)
+    const rear = (when: number, length: number) =>
+      offset(missilePosition(m, when), length * m.dx, length, length * m.dz)
+    if (t < 0) {
+      const engine = rear(t, 14.93 * m.casing)
+      const thrust = 1 - smooth(clamp((t + brake + 0.41) / 0.72))
+      const length = k * (25 + thrust * (16 + 4 * Math.cos(t * 23 + id)))
+      trail(engine, rear(t, length), 3.6 * k, 2.45 * thrust, white)
+      trail(engine, rear(t, length * 1.36), 7 * k, 1.73 * thrust, flame)
+      flare(engine, 28 * k, (1.24 + 1.6 * thrust) * glow, flame)
+      flare(head, 8 * k, 1.18, hot)
+      illuminate(engine, 71 * k)
+    }
+    // Fixed-time sampling keeps trails in the same place on slow clients.
+    const interval = 0.156
+    for (let n = Math.ceil(Math.max(brake, -t) / interval); n * interval < m.duration; n++) {
+      const from = -n * interval
+      const age = t - from
+      if (age > 3.18) break
+      const width = (7.3 + age * 5.9) * k
+      const a = rear(from, 17 * m.casing)
+      const b = rear(from - interval * 1.17, 17 * m.casing)
+      const fade = (1 - smooth(clamp(age / 3.18))) * clamp(age * 7.7) * clamp((-from - brake) * 1.8)
+      const wind = age * (4 + 1.6 * Math.cos(id + n))
+      a.x += wind
+      b.x += wind
+      trail(a, b, width, 0.32 * fade, [0.29, 0.224, 0.194], true)
+      const h = Math.max(width, (b.y - a.y) * 0.79)
+      const center = tracer(a, b, 0.52)
+      const heat = clamp(1 - age * 1.78)
+      puff(
+        center,
+        width * 1.18,
+        h,
+        5.4,
+        age,
+        key + n,
+        0,
+        [0.24 + 0.67 * heat, 0.196 + 0.16 * heat, 0.16],
+        0.66 * fade,
+      )
+    }
+    if (t >= -brake && t < 0) {
+      const u = 1 + t / brake
+      const pressure = Math.min(1, u * 15)
+      const radius = (16 + 29 * u) * k
+      const contact = rear(t, 2.9 * m.casing)
+      const ring = (u * 2.4) % 1
+      const tint: V = [0.34, 0.77, 1]
+      puff(
+        contact,
+        radius * (0.6 + ring),
+        radius * 0.14,
+        8,
+        u,
+        key,
+        1.48 * pressure * (1 - ring) * glow,
+        tint,
+        0,
+      )
+      puff(contact, radius, radius * 0.16, 4, t * 2, key, 0.57 * pressure * glow, tint, 0)
+      flare(contact, (18 + 12 * u) * k, 2.34 * pressure * glow, hot)
+      trail(head, rear(t, 8 * k), 5 * k, 1.86 * pressure * glow, hot)
+      illuminate(contact, 60 * k)
+    }
+    if (t >= 0) {
+      const p = offset(to, 0, 4 * k, 0)
+      if (t < 1.14) {
+        const pulse = glow * (1 - smooth(clamp(t / 1.14)))
+        const ring = k * (18 + 138 * Math.sqrt(t))
+        puff(p, ring, 0.092 * ring, 8, t, key, 1.84 * pulse, [0.48, 0.81, 1], 0)
+        if (t < 0.49) {
+          const flash = glow * (1 - t / 0.49)
+          puff(p, 64 * k, 24 * k, 4, t * 4, key, 1.18 * flash, blue, 0)
+          flare(p, 100 * k, 5.8 * flash, [0.68, 0.89, 1])
+          illuminate(p, 274 * k * flash)
+        }
+      }
+      const burn = Math.max(0, t - 0.12)
+      if (burn > 0) fire(to, burn, key, (m.primary ? 44 : 33) * k, dim ? 0.64 : 1.19, 10)
+      if (t < 2.8) {
+        for (let n = 0; n < 7; n++) {
+          const s = sparks[(id * 7 + n) % sparks.length]
+          const r = k * (4 + 49 * (1 - Math.exp(-t * 1.64)))
+          dust(offset(to, r * s.x, 1 + r * 0.09, r * s.z), t, key + n, r * 0.56, 0.82 * (1 - t / 2.8))
+        }
+      }
+    }
+    reach = 2700
+  }
   function rocket(
     a: Direction,
     b: Direction,
@@ -436,6 +536,7 @@ export function ordnance(scene: Scene, grain: BaseTexture) {
     dust,
     trail,
     rocket,
+    penetration,
     blaze,
     duel,
     breach,

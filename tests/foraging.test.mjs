@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { START } from '../src/cycle.ts'
 import { haulCycle } from '../src/works/operation.ts'
+import { deckId } from '../src/campaign/population.ts'
 import { disarmed } from '../src/campaign/house.ts'
 import { decodeFrame, GRACE_MS, rackId } from '../src/online/protocol.ts'
 import { loadout, passiveKit } from '../src/loadout.ts'
@@ -361,7 +362,8 @@ for (const heavy of [false, true]) {
         if (q.id.startsWith('deck/crawler/')) crew.push(q)
       })
       assert.equal(crew.length, 2)
-      const q = crew.find((q) => q.id.endsWith('/1'))
+      const q = crew.find((q) => q.id === deckId(engine.id, 1, heavy ? 'Harkonnen' : 'Atreides'))
+      assert.ok(q)
       const side = crew.find((member) => member !== q)
       place(r, t, q.x - engine.site.sin * 52, q.z + engine.site.cos * 52)
       const head = (q) => ({ ...q, y: q.y + 1.69 * q.scale })

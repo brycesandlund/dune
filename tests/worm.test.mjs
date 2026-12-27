@@ -976,3 +976,39 @@ test('a late sidestep no longer steers the approaching mouth before lock', () =>
   assert.equal(w.locked, false)
   assert.equal(w.dx, 0)
 })
+
+test('running NPCs can draw a worm without a player, even in a shared field', () => {
+  const squad = Array.from({ length: 8 }, (_, i) => ({
+    ...person(),
+    x: i * 3,
+    hp: 1,
+    speed: i === 4 ? 5.4 : 2.6,
+    footing: { down: false },
+  }))
+  function first(people, soil = ground, repeats = 1) {
+    const worm = new Worm(4242)
+    for (let time = 0; time < 600; time++) {
+      for (let i = 0; i < repeats; i++) worm.patrol(soil, people, time + i * 0.04, 0.04)
+      if (worm.state.charges.length) {
+        assert.equal(worm.state.charges.length, 1)
+        const w = worm.state.charges[0]
+        assert.ok(Math.abs(w.x + w.remaining * w.dx - 12) < 1e-5)
+        return time
+      }
+    }
+    return Infinity
+  }
+  const call = first(squad)
+  assert.ok(Number.isFinite(call))
+  assert.equal(first(squad, ground, 16), call)
+  assert.equal(first(squad, { ...ground, conditions: () => rock }), Infinity)
+  for (const state of [
+    { speed: 0 },
+    { hp: 0 },
+    { stunned: 1 },
+    { footing: { down: true } },
+    { traveller: {} },
+  ]) {
+    assert.equal(first(squad.map((p) => ({ ...p, ...state }))), Infinity)
+  }
+})

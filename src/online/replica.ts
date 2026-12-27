@@ -48,7 +48,12 @@ export function replica(
   const timeline = new Timeline()
   const charges = new Map<number, Approach>()
   const flashes = new Playback()
-  const predicted = new Player(terrain, collide, (p, v, d) => works.trace(p, v, d))
+  const predicted = new Player(
+    terrain,
+    collide,
+    (p, v, d) => works.trace(p, v, d),
+    (p) => works.ladder(p),
+  )
   const pending: Input[] = []
   let lifeId = channel.identity.id
   let revision = -1,
@@ -119,6 +124,7 @@ export function replica(
     Object.assign(predicted.footing, s.footing)
     const { x, y, z, yaw, pitch, phase, vx, vy, vz, airborne, stance, mounted } = s
     p.floating = predicted.floating = !!s.floating
+    predicted.climbing = !!s.climbing
     Object.assign(predicted, { x, y, z, yaw, pitch, phase, vx, vy, vz, airborne, stance, mounted })
     if (!mounted && !s.down && !snap && !s.seeker) {
       // Stop extrapolating if only the return path is still working.
@@ -165,6 +171,7 @@ export function replica(
     }
     remote = !!s.seeker
     p.mounted = mounted
+    p.climbing = predicted.climbing
     if (mounted) {
       // Replay only the unacknowledged look deltas over the server's
       // orientation. Keep any motion since the last mouse sample.

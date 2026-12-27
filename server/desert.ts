@@ -1,5 +1,6 @@
 import { falls, cache, emplacements, defenceId, fleetAt, overrun } from '../src/campaign/cover.ts'
 import { councilPlan } from '../src/campaign/refuge.ts'
+import { currentWatch, relievedGates, settlementControl } from '../src/campaign/people.ts'
 import { occupied } from '../src/campaign/house.ts'
 import { south, latitude, belt, rangeTo } from '../src/campaign/atlas.ts'
 import { Ground } from './ground.ts'
@@ -10,6 +11,7 @@ import {
   city,
   cityLevel,
   crewCamp,
+  armory,
   chamber,
   buriedLoot,
   burrows,
@@ -22,6 +24,7 @@ import { district, surveySpacing, type Site } from '../src/sites.ts'
 import { District, type DamageReport, type HitStructure } from '../src/structures.ts'
 import { targetPoint, wavefront, sweepSeconds } from '../src/strikes.ts'
 import { released, type Journey } from '../src/journey.ts'
+import { ladderAt } from '../src/works/access.ts'
 import { obstruction, resolve, type Block, type FieldSite, type Structure } from '../src/works/space.ts'
 import { groundRise } from '../src/works/disturbance.ts'
 import { machinery, cutting, consumeHarvesters, type EngineSound } from '../src/works/machinery.ts'
@@ -111,10 +114,13 @@ export class Desert {
     const w = this.war
     const defence = w ? fleetAt(w, this.time) : 0
     const holding = w && occupied(w, this.time)
+    const control = settlementControl(w, this.time)
     const signature =
       this.provisions +
       '|' +
       Array.from(keys).sort().join(';') +
+      control +
+      relievedGates(w, this.time) +
       (holding ? '|occupied' : '') +
       (w
         ? '|' + defence + '|' + emplacements.map((_, i) => Number(overrun(w, this.time, i))).join('')
@@ -149,7 +155,10 @@ export class Desert {
     }
     for (const c of centres) {
       const sites = basinsIn(this.ground.seed, c.x, c.z, 2130, this.noise)
-      posts({ cx: c.x, cz: c.z, sites }, (p) => this.posts.set(p.id, p))
+      posts({ cx: c.x, cz: c.z, sites }, (post) => {
+        const p = currentWatch(post, w, this.time)
+        this.posts.set(p.id, p)
+      })
       for (const site of sites) {
         if (!inRange(site, c, 1870)) continue
         const key = coordinates(site)
@@ -234,12 +243,13 @@ export class Desert {
     for (const s of this.stations.values()) {
       const y = this.ground.sample(s.x, s.z)
       add('p' + coordinates(s), fixed(s), y, 3, () => [
-        { x: 0, z: -0.162, a: 0.452, b: 0.312, low: y - 0.15, high: y + 2.69 },
+        { x: 0, z: -0.162, a: 0.452, b: 0.312, low: y - 0.15, high: y + 0.84 },
       ])
     }
     for (const s of [
       ...buriedLoot(),
-      ...Array.from(pans.values()).flatMap((b) => crewCamp(b, this.provisions)),
+      ...armory(control),
+      ...Array.from(pans.values()).flatMap((b) => crewCamp(b, this.provisions, control)),
     ]) {
       if (!nearby(s, 1050)) continue
       const id = 's' + coordinates(s),
@@ -320,6 +330,9 @@ export class Desert {
       }
     if (this.waves.some((w) => w.bites))
       consumeHarvesters(this.shared, this.time, this.sounds, this.waves)
+  }
+  ladder(p: Direction) {
+    return ladderAt(p, this.machines.values()) ?? ladderAt(p, this.plots.values())
   }
   collide(p: Direction, radius = 0.38) {
     if (this.war) for (const i of this.war.lost) resolve(p, falls[i], radius)

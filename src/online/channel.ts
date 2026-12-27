@@ -332,6 +332,11 @@ export class Channel {
     clearTimeout(this.retry)
     this.ws?.close()
   }
+  menu(open: boolean) {
+    // Always send the closing edge, even before a pause frame has arrived.
+    if (this.online && this.ws?.readyState === WebSocket.OPEN)
+      this.ws.send(JSON.stringify({ type: 'menu', open }))
+  }
   setPaused(paused: boolean) {
     if (this.online && this.latest.canPause && this.ws?.readyState === WebSocket.OPEN)
       this.ws.send(JSON.stringify({ type: 'pause', paused }))

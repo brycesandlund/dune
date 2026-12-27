@@ -254,3 +254,31 @@ export function antiAir() {
   }
   return m
 }
+
+// Heavy drop casing, local origin at the penetrating tip. Two amber
+// collars and a recessed exhaust keep its dark silhouette legible at night.
+export function penetrator() {
+  const m = new Model()
+  m.post(black, 0, 0, 0, 0.21, 3.6, 12, 1.66)
+  m.post(gunmetal, 0, 3.6, 0, 1.66, 7.6, 12, 1.83)
+  m.post(black, 0, 11.2, 0, 1.85, 2.2, 12, 1.52)
+  m.post(steel, 0, 13.4, 0, 1.46, 1.2, 12, 1.72)
+  m.post(burn, 0, 14.6, 0, 1.45, 0.19)
+  for (const y of [3.67, 10.71]) {
+    m.post(iron, 0, y - 0.37, 0, 1.91, 0.74)
+    m.post(y > 5 ? burn : scarlet, 0, y - 0.11, 0, 1.94, 0.22)
+  }
+  for (let i = 0; i < 4; i++) {
+    m.place([0, 0, 0], [0, (i * tau) / 4, 0], () => {
+      m.hull(
+        black,
+        [8, 0, 1.6, 0.3, 0.53, 0.08],
+        [13.8, 0, 2.1, 0.27, 2.71, 0.1],
+        [15.6, 0, 2.45, 0.16, 1.84, 0.07],
+      )
+      m.rail(steel, [0, 4.1, 1.7], [0, 10.3, 1.86], 0.19)
+      m.box(burn, 0, 14.8, 3.18, 0.22, 0.7, 0.25)
+    })
+  }
+  return m
+}

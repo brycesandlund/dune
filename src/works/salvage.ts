@@ -17,6 +17,8 @@ import {
   type Paint,
   type V,
 } from './model.ts'
+import { catwalk } from './crawler.ts'
+import { tankDeck, towerDeck } from './access.ts'
 import { traps } from './yards.ts'
 import { crate, spill } from './cargo.ts'
 
@@ -51,7 +53,16 @@ function truss(m: Model, length: number) {
     m.rail(s === 1 ? oxide : iron, [0, 2.1, s], [length, 2.1, s], 1.01, 12)
   }
 }
-function scrubber(m: Model, x: number, y: number, z: number, r: number, h: number, cap: boolean) {
+function scrubber(
+  m: Model,
+  x: number,
+  y: number,
+  z: number,
+  r: number,
+  h: number,
+  cap: boolean,
+  side = -1,
+) {
   const ring = (c: Paint, k: number, d: number, t = 1) => m.post(c, x, y + k, z, r * t, d, 22)
   ring(oxide, 0, h)
   m.post(chalk, x, y + h, z, r + 0.03, 2, 24, r * 0.6)
@@ -73,12 +84,7 @@ function scrubber(m: Model, x: number, y: number, z: number, r: number, h: numbe
       m.post(oxide, x + 1.11 * r * Math.sin(a), y, z + 1.11 * r * Math.cos(a), 0.08, h + 1, 6)
     }
   }
-  for (const s of sides) {
-    m.post(iron, x + s * 0.7, y, z - r - 0.48, 0.112, h, 6)
-    for (let j = 0; j < h; j += 0.64)
-      if (s === 1)
-        m.rail(steel, [x - 0.7, y + j, z - r - 0.48], [x + 0.7, y + j, z - r - 0.48], 0.063, 5)
-  }
+  catwalk(m, tankDeck(x, y, z, r, h, side))
 }
 // Windward wall of a dead fractionating tower. Surviving intakes,
 // flare stacks, and freight conveyors give the yard a human scale.
@@ -118,10 +124,10 @@ export function refinery() {
       m.box(hazard, 0, 13.68, 16 * s, 10.6, 0.76, 1.5)
       for (let j = -3; j <= 3; j++)
         m.post(j % 2 ? rust : steel, 16 * s, -2, 3.7 * j, j % 3 === 0 ? 1.68 : 0.67, 75 + 4 * dice(), 12)
-      m.box(oxide, 0, 74, 0, 30, 2.3, 28, 4)
       m.box(oxide, -20, 19, s * 8, 7.8, 43, 15, 1.5)
     }
-    scrubber(m, -6, 70, -4, 6.35, 36, true)
+    m.box(oxide, 0, 74, 0, 30, 2.3, 28, 4)
+    scrubber(m, -6, 70, -4, 6.35, 36, true, 1)
     scrubber(m, 6, 66, 6, 5.1, 25, false)
     for (const s of sides) {
       const x = 12.5 * s
@@ -140,6 +146,7 @@ export function refinery() {
       line(m, [15 - j * 1.3, 90, -30], [13 - j * 2.8, 57 + j * 3, -32], 2, 0.11)
     line(m, [-16, 89, -23], [-10, 73, -14], 1.75, 0.17)
   })
+  catwalk(m, towerDeck)
   m.section(2)
   m.place([-31, 25, -7], [0, 0, 0], () => truss(m, 69))
   for (const x of [-10, 32]) {
@@ -159,9 +166,9 @@ export function refinery() {
   for (const x of [27, 51, 75]) {
     m.section(5 + (x - 27) / 24)
     scrubber(m, x, -3, 44, 9.1, x === 27 ? 49 : x === 51 ? 37 : 29, x === 27)
-    m.rail(oxide, [x, 5, 35], [x, 5, 31], 1.2, 14)
-    m.post(iron, x, 2.6, 31, 1.34, 22)
-    for (let j = 0; j < 10; j++) m.post(rust, x, 2 + 2.2 * j, 31, 1.49, 0.37)
+    m.rail(oxide, [x + 4.6, 5, 36.5], [x + 4.6, 5, 31], 1.2, 14)
+    m.post(iron, x + 4.6, 2.6, 31, 1.34, 22)
+    for (let j = 0; j < 10; j++) m.post(rust, x + 4.6, 2 + 2.2 * j, 31, 1.49, 0.37)
   }
   m.section(8)
   m.box(clinker, 4, 11, 39, 20, 34, 18, 1.1)

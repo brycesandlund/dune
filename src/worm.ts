@@ -1,4 +1,5 @@
 import { cellSeed, clamp, mix, rand, smooth } from './geography.ts'
+import type { Person } from './people/patrol.ts'
 import { STEP, type Terrain } from './terrain.ts'
 
 type Ground = Pick<Terrain, 'conditions' | 'sample'>
@@ -16,6 +17,8 @@ export const maxWormRadius = 225
 export const riderPitch = 0.221
 // Keep one approach available for movement even with every stake planted.
 export const maxWorms = 6
+export const sandwalkNoise = 0.1
+export const encounterRate = 0.18
 const maxThumpers = maxWorms - 1
 // Up to 450 m to a crawler plus its remaining cut, within the 3.2 km charge budget.
 const maxRunout = 560
@@ -384,6 +387,7 @@ export class Worm {
   readonly state: WormState
   readonly seed: number
   caught = false
+  private patrolSecond = -1
   constructor(seed: number, state?: WormCheckpoint) {
     this.seed = seed
     this.state = state
@@ -396,7 +400,12 @@ export class Worm {
     if (
       this.caught ||
       this.state.charges.length >= maxWorms ||
-      this.state.charges.some((w) => w.harvest)
+      this.state.charges.filter((w) => w.harvest).length >= 2 ||
+      this.state.charges.some(
+        (w) =>
+          w.harvest &&
+          Math.hypot(w.x + w.dx * w.remaining - target.x, w.z + w.dz * w.remaining - target.z) < 220,
+      )
     )
       return false
     const bed = ground.conditions(target.x, target.z)
@@ -543,6 +552,56 @@ export class Worm {
     })
     return true
   }
+  // One roll per patch of sand and simulation second, independent of
+  // how many players can hear this patrol. Concentrate the sound of a
+  // charge on the loudest runner. A crowd is louder than a lone scout,
+  // but cannot consume every approach in one update.
+  patrol(ground: Ground, people: Iterable<Person>, time: number, dt: number) {
+    const second = Math.floor(time)
+    const { charges } = this.state
+    if (this.caught || dt <= 0 || this.patrolSecond === second) return
+    this.patrolSecond = second
+    if (charges.length >= maxWorms - 2) return
+    const patches = new Map<number, { lead: Person; peak: number; total: number }>()
+    for (const p of people) {
+      if (p.hp <= 0 || p.traveller || p.speed < 0.35 || p.footing.down || p.stunned > 0) continue
+      const bed = ground.conditions(p.x, p.z)
+      const volume = disturbance(bed, p.speed, 0, 1)
+      if (volume <= 0) continue
+      const trained = p.local && !p.allied && !p.fleeing && !p.charging
+      const noise = volume * (trained ? sandwalkNoise : 1)
+      const id = cellSeed(this.seed, Math.round(p.x / 140), Math.round(p.z / 140))
+      const patch = patches.get(id)
+      if (!patch) patches.set(id, { lead: p, peak: noise, total: noise })
+      else {
+        patch.total += noise
+        if (noise > patch.peak) {
+          patch.lead = p
+          patch.peak = noise
+        }
+      }
+    }
+    for (const [id, { lead, peak, total }] of patches) {
+      const signal = Math.min(0.19, peak + 0.31 * (total - peak))
+      if ((cellSeed(id, second, 813) >>> 0) / 4294967296 >= -Math.expm1(-encounterRate * signal))
+        continue
+      if (
+        charges.some(
+          (w) => Math.hypot(w.x + w.remaining * w.dx - lead.x, w.z + w.remaining * w.dz - lead.z) < 180,
+        )
+      )
+        continue
+      if (
+        this.summon(
+          ground,
+          { x: lead.x, z: lead.z, yaw: lead.yaw, free: false, airborne: false },
+          undefined,
+          0.36 + clamp(signal * 7),
+        )
+      )
+        break
+    }
+  }
   advance(
     dt: number,
     ground: Ground,
@@ -551,6 +610,7 @@ export class Worm {
     landing = 0,
     shield = false,
     cutter?: Lure,
+    sandwalk = false,
   ) {
     if (this.caught || dt <= 0) return
     const state = this.state
@@ -558,10 +618,20 @@ export class Worm {
     // contrast, quiets footfalls but can still end inside a mouth.
     const bed = p.free || p.mounted ? undefined : ground.conditions(p.x, p.z)
     if (shield && bed && !bed.rock && bed.worm >= 0.55) speed = Math.max(5, speed)
+    const quiet = sandwalk && !shield && landing === 0
     const { charges } = state
     for (let i = 0; i < charges.length;) {
       const w = charges[i]
-      const result = advanceCharge(w, dt, ground, p, bed, speed, landing, cutter)
+      const result = advanceCharge(
+        w,
+        dt,
+        ground,
+        p,
+        bed,
+        quiet ? speed * sandwalkNoise : speed,
+        landing,
+        cutter,
+      )
       if (result === 'caught') {
         // The consuming mouth owns the final camera move and death save.
         if (i > 0) {
@@ -577,7 +647,7 @@ export class Worm {
     if (!bed || p.airborne) return
     const delta =
       disturbance(bed, speed, landing, dt) + (shield && !bed.rock && bed.worm >= 0.55 ? dt * 0.162 : 0)
-    state.pressure = clamp(state.pressure + delta)
+    state.pressure = clamp(state.pressure + (delta > 0 && quiet ? sandwalkNoise * delta : delta))
     // Only spending a full charge of movement resets the pressure.
     // At capacity the next footfall can draw a worm as soon as one leaves.
     if (state.pressure >= 1 && delta > 0 && charges.length < maxWorms) {

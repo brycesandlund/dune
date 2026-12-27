@@ -394,3 +394,53 @@ test('a sustained beam counts one hit per moving hull, even when its box is rebu
     assert.equal(j.marks.filter((k) => k.startsWith('wreck/' + id + '@')).length, n === 4 ? 1 : 0)
   }
 })
+
+test('a guard has to hit a live shield before swapping to a blade and running in', () => {
+  const { j, guard, battle, listener, run, map } = scene()
+  j.shield = true
+  const clear = map.trace
+  map.trace = () => 1
+  run(120, true)
+  assert.ok(!guard.drewBlade && !listener.includes('lasgun'))
+  map.trace = clear
+  run(36, true)
+  assert.equal(guard.held, 'sword')
+  assert.ok(guard.charging && guard.speed > 5)
+  assert.equal(battle.injury, 0)
+  for (let i = 0; i < 230 && !guard.strike; i++) run(1, true)
+  assert.equal(listener.filter((x) => x === 'lasgun').length, 1)
+  assert.ok(listener.includes('shield') && listener.includes('sword'))
+  assert.ok(guard.strike > 0 && battle.injury > 0)
+})
+test('a shooter can resume fire after a shield drops and respects disarmament mid-charge', () => {
+  const { j, guard, battle, listener, run } = scene()
+  j.shield = true
+  run(15, true)
+  assert.equal(guard.held, 'sword')
+  j.shield = false
+  run(85, true)
+  assert.equal(guard.held, 'lasgun')
+  assert.ok(battle.injury > 0)
+  j.shield = true
+  run(60, true)
+  assert.ok(guard.drewBlade)
+  guard.dropped = guard.disarmed = true
+  const count = listener.length
+  run(360, true)
+  assert.equal(listener.length, count)
+  assert.ok(!guard.drewBlade)
+})
+test('a rifle tracks a strafing target through its reload and checks cover before firing again', () => {
+  const { p, guard, battle, listener, run, map } = scene()
+  guard.z = 36
+  guard.cooldown = 0.93
+  for (let i = 0; i < 63; i++) {
+    p.x += 3.6 / 60
+    run(1, true)
+  }
+  assert.ok(battle.injury > 0)
+  assert.equal(listener.filter((q) => q === 'lasgun').length, 1)
+  map.trace = () => 1
+  run(90, true)
+  assert.equal(listener.filter((q) => q === 'lasgun').length, 1)
+})

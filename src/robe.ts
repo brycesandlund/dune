@@ -98,8 +98,8 @@ export class Robe {
     const crouch = clamp((1.7 - player.eye) / 0.68)
     const speed = clamp(Math.hypot(player.vx, player.vz) / 4)
     const gust = wind * (0.58 + 0.42 * Math.sin(windTime * 1.7))
-    const sideWind = Math.cos(player.yaw + 0.17) * gust
-    const frontWind = Math.sin(player.yaw + 0.17) * gust
+    const sideWind = Math.cos(pose.yaw + 0.17) * gust
+    const frontWind = Math.sin(pose.yaw + 0.17) * gust
     for (let j = 0; j <= rows; j++) {
       const v = this.drop(j)
       const left = guide(pose, sides[0].base, -1, v)

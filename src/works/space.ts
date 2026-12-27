@@ -11,6 +11,10 @@ export interface Block {
   b: number
   low: number
   high: number
+  // A vertical drum uses a as its radius (a === b).
+  round?: boolean
+  // An access platform carries its ladder on the outward Z edge.
+  ladder?: { side: number; height: number }
   part?: number
   sill?: number
   bearings?: number[]
@@ -67,16 +71,29 @@ function escapeRow(x: number, z: number, y: number, radius: number, boxes: Block
     changed = false
     for (const q of boxes) {
       if (y + 1.8 < q.low || y > q.high) continue
-      const x0 = q.x - q.a - radius,
-        x1 = q.x + q.a + radius
-      const z0 = q.z - q.b - radius,
-        z1 = q.z + q.b + radius
-      if (z0 < z && z < z1 && x0 < right && x1 > left && (x0 < left || x1 > right)) {
+      const r = q.a + radius
+      const dx = q.round ? Math.sqrt(Math.max(0, r * r - (z - q.z) ** 2)) : r
+      const dz = q.round ? Math.sqrt(Math.max(0, r * r - (x - q.x) ** 2)) : q.b + radius
+      const x0 = q.x - dx,
+        x1 = q.x + dx
+      const z0 = q.z - dz,
+        z1 = q.z + dz
+      if (
+        (q.round ? dx > 0 : z0 < z && z < z1) &&
+        x0 < right &&
+        x1 > left &&
+        (x0 < left || x1 > right)
+      ) {
         left = Math.min(left, x0)
         right = Math.max(right, x1)
         changed = true
       }
-      if (x0 < x && x < x1 && z0 < front && z1 > back && (z0 < back || z1 > front)) {
+      if (
+        (q.round ? dz > 0 : x0 < x && x < x1) &&
+        z0 < front &&
+        z1 > back &&
+        (z0 < back || z1 > front)
+      ) {
         back = Math.min(back, z0)
         front = Math.max(front, z1)
         changed = true
@@ -102,7 +119,12 @@ export function resolve(p: Direction, { site, boxes, reach }: Structure, radius 
     const overlapX = box.a + radius - Math.abs(dx),
       overlapZ = box.b + radius - Math.abs(dz)
     if (overlapX <= 1e-8 || overlapZ <= 1e-8) continue
-    if (overlapX < overlapZ) x += Math.sign(dx || 1) * overlapX
+    if (box.round) {
+      const length = Math.hypot(dx, dz)
+      if (length >= box.a + radius - 1e-8) continue
+      x = box.x + (box.a + radius) * (length ? dx / length : 1)
+      z = box.z + (box.a + radius) * (length ? dz / length : 0)
+    } else if (overlapX < overlapZ) x += Math.sign(dx || 1) * overlapX
     else z += Math.sign(dz || 1) * overlapZ
     hit = true
   }
@@ -113,7 +135,8 @@ export function resolve(p: Direction, { site, boxes, reach }: Structure, radius 
           p.y + 1.8 >= q.low &&
           p.y <= q.high &&
           Math.abs(x - q.x) < q.a + radius - 1e-8 &&
-          Math.abs(z - q.z) < q.b + radius - 1e-8,
+          Math.abs(z - q.z) < q.b + radius - 1e-8 &&
+          (!q.round || Math.hypot(x - q.x, z - q.z) < q.a + radius - 1e-8),
       )
     ) {
       const out = escapeRow(x, z, p.y, radius, boxes)
@@ -153,7 +176,25 @@ export function obstruction(
       (dz + Math.sign(iz) * box.b) * iz,
       ((iy < 0 ? box.low : box.high) - p.y) * iy,
     )
-    if (near < far) range = near
+    if (near >= far) continue
+    if (box.round) {
+      // Clip the broad-phase segment to the circular wall. Vertical
+      // shots through the cap have no horizontal component.
+      const vx = v.x * site.cos + v.z * site.sin,
+        vz = v.z * site.cos - v.x * site.sin
+      const d2 = vx * vx + vz * vz
+      const c = dx * dx + dz * dz - box.a * box.a
+      if (d2 < 1e-16) {
+        if (c <= 0) range = near
+        continue
+      }
+      const dot = dx * vx + dz * vz
+      const det = dot * dot - d2 * c
+      if (det <= 0) continue
+      const root = Math.sqrt(det)
+      const enter = Math.max(near, (dot - root) / d2)
+      if (enter < Math.min(far, (dot + root) / d2, range)) range = enter
+    } else range = near
   }
   return range
 }

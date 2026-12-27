@@ -14,7 +14,8 @@ import {
   tau,
   hazard,
 } from './model.ts'
-import { exhaust, guard, ladder, track } from './crawler.ts'
+import { crawlerDeck } from './access.ts'
+import { exhaust, guard, catwalk, track } from './crawler.ts'
 import { rand } from '../geography.ts'
 
 const shell: Paint = [0.337, 0.304, 0.25, 1]
@@ -113,7 +114,7 @@ export function beetle() {
     m.box(brass, 33, 24, 16.5 * s, 18, 0.31, 0.35)
     m.box(steel, 32, 23.46, 17.1 * s, 17, 0.46, 2.26)
     guard(m, 24, 23.75, 18.1 * s, 16)
-    ladder(m, 41, 11, 14.88 * s, 12.8)
+    catwalk(m, crawlerDeck(true, s))
     m.box(iron, -41, 21, 9 * s, 15, 7, 6, 0.84)
     for (let j = 0; j < 3; j++) exhaust(m, -46 + j * 3.38, 23, 9 * s, 1.24, 8 - j)
   }

@@ -65,6 +65,7 @@ export interface SavedCharacter {
   provokedUntil?: number
   pose: Pose
   vy: number
+  climbing?: boolean
   footing: object
   water: number
   inventory: Journey
@@ -127,6 +128,7 @@ export class Traveller {
   landing = 0
   jumps = 0
   speed = 0
+  sandwalking = false
   visibility = 1
   nextLight = 0
   sight?: Self['sight']
@@ -155,6 +157,7 @@ export class Traveller {
       field.ground,
       (q) => field.collide(q),
       (p, v, d) => field.trace(p, v, d),
+      (p) => field.ladder(p),
     ))
     this.j = saved?.inventory ?? newJourney()
     this.j.solari ??= purse
@@ -163,7 +166,7 @@ export class Traveller {
     this.route = new Exploration(saved?.route)
     this.life.stillsuit = has(this.j, 'stillsuit')
     if (saved) {
-      Object.assign(p, saved.pose, { vy: saved.vy, mounted: false })
+      Object.assign(p, saved.pose, { vy: saved.vy, mounted: false, climbing: !!saved.climbing })
       Object.assign(p.footing, saved.footing)
       this.trial = saved.trial
       this.threads = saved.threads ?? {}
@@ -243,6 +246,7 @@ export class Traveller {
     this.target.hp = 0
     this.p.vx = this.p.vz = this.p.vy = 0
     this.p.airborne = false
+    this.p.climbing = false
     this.p.footing.topple(1)
   }
   revive() {
@@ -271,6 +275,7 @@ export class Traveller {
     const { shield, equipped } = this.j
     return {
       ...pose(this.p),
+      climbing: this.p.climbing && !this.down,
       id,
       name,
       outfit,
@@ -294,6 +299,7 @@ export class Traveller {
     return {
       ...pose(this.p),
       vy: this.p.vy,
+      climbing: this.p.climbing || undefined,
       ack: this.ack,
       seeker: this.seeker ? { ...this.seeker } : undefined,
       linkReady: this.linkReady > this.life.time ? this.linkReady : undefined,
@@ -335,6 +341,7 @@ export class Traveller {
       provokedUntil: this.provokedUntil,
       pose: pose(this.p),
       vy: this.p.vy,
+      climbing: this.p.climbing || undefined,
       footing: { ...this.p.footing },
       inventory: this.j,
       found: this.found,

@@ -18,6 +18,7 @@ import { precinct, lid, gallery, dais } from './caverns.ts'
 import { refinery, wreck, derelict, condenser, trapBlades } from './salvage.ts'
 import { industrialFloor, traps, rigging } from './yards.ts'
 import type { Direction } from '../cycle.ts'
+import { ladderAt } from './access.ts'
 import { resolve, obstruction, type Structure, type Block } from './space.ts'
 import type { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { conveyor, travelBelt } from './belt.ts'
@@ -506,6 +507,9 @@ export class Works {
       plant.update(time, eye, windTime)
       this.casters.push(...plant.meshes)
     }
+  }
+  ladder(p: Direction) {
+    return ladderAt(p, this.plants.values())
   }
   collide(p: Direction, radius = 0.38) {
     if (this.j.war) for (const i of this.j.war.lost) resolve(p, falls[i], radius)

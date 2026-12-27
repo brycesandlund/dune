@@ -162,6 +162,13 @@ export function pedestrians(
   populate('districts')
 }
 
+// Occupiers keep the existing ledger key. The outgoing and relief crews
+// have their own lives even when the very same crawler changes hands.
+export function deckId(machine: string, side: number, faction: ReturnType<typeof standard>) {
+  return (
+    'deck/' + machine + '/' + side + (faction === 'Atreides' ? '~A' : faction === 'Fremen' ? '~F' : '')
+  )
+}
 export function crewMember(w: War, t: number, m: EngineSound, n: number): Quarry {
   const { cos, sin } = m.site,
     x = m.heavy ? 36 : 5.2,
@@ -171,7 +178,7 @@ export function crewMember(w: War, t: number, m: EngineSound, n: number): Quarry
   const landing = { x: m.x + x * cos - edge * sin, z: m.z + x * sin + edge * cos }
   return {
     landing,
-    id: 'deck/' + m.id + '/' + n,
+    id: deckId(m.id, n, faction),
     kind: 'human',
     team: faction === 'Fremen' ? 'tribes' : faction === 'Atreides' ? 'hawk' : 'iron',
     x: m.x + x * cos - n * z * sin,

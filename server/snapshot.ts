@@ -69,6 +69,7 @@ export class Snapshot {
       time: room.time,
       travelRate: room.paused ? 0 : room.travelRate,
       paused: room.paused || undefined,
+      menuPaused: room.menuPaused(t) || undefined,
       canPause: room.isHost(t) || undefined,
       nextSeed: t.down ? room.nextSeed : undefined,
       self: {
@@ -151,7 +152,9 @@ export class Snapshot {
         q(a.hurt),
         +a.disarmed |
           (Number(a.charging) << 1) |
-          (Number(threatens(t.j, a, room.time < t.provokedUntil)) << 2),
+          (Number(threatens(t.j, a, room.time < t.provokedUntil)) << 2) |
+          (+a.drewBlade << 3) |
+          (Math.round(15 * a.strike) << 4),
       ]
       if (a.footing.down || a.footing.height) actor.push({ ...a.footing })
       actors.push(actor)

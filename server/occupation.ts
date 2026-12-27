@@ -1,3 +1,4 @@
+import { deckId } from '../src/campaign/population.ts'
 import { cityGuards, streetName, reliefPost, reliefSize, dropPost } from '../src/campaign/people.ts'
 import { occupied, trialPost } from '../src/campaign/house.ts'
 import { occupationDay, trooper, type Detachment } from '../src/campaign/state.ts'
@@ -113,7 +114,7 @@ export class Occupation {
       const shift = deployment(site, room.seed).shift(history, time, w.occupied, Infinity)
       this.nextShift = Math.min(this.nextShift, shift.next)
       if (Number.isFinite(shift.lost)) continue
-      for (const side of [-1, 1]) count('Harvester crews', site, 'deck/' + shift.id + '/' + side)
+      for (const side of [-1, 1]) count('Harvester crews', site, deckId(shift.id, side, 'Harkonnen'))
     }
     // Troopers board as one squad. The descent and subsequent ground
     // actor are one life. Destroying a lift only kills those still aboard.

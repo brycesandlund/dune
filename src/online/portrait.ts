@@ -81,6 +81,7 @@ export function portrait(canvas: HTMLCanvasElement) {
     body = rig(model, {
       instance: (name, make) => make().mesh(scene, fabric, name),
       floor: () => 0,
+      ladder: () => undefined,
     })
     draw()
   }

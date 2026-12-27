@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { frontAt, stormAt, stormSpeed, stormExposure } from '../src/storm.ts'
+import { waterRate, DAY } from '../src/cycle.ts'
+import { Room } from '../server/room.ts'
+import { STEP_SECONDS } from '../src/online/protocol.ts'
+import { frontAt, stormAt, stormSpeed, stormExposure, stormSunlight } from '../src/storm.ts'
 
 test('a front travels across the world without following the camera or resetting at tile boundaries', () => {
   for (const z of [-9e5, -161, 0, 4900, 1e6]) {
@@ -44,8 +47,9 @@ test('storms are rare and irregular with a warning, a dense core and a clearing 
   assert.ok(at(-5).wind > 0 && at(-5).wind < 1)
   assert.equal(at(32).wind, 1)
   assert.ok(at(55).rumble < at(0).rumble)
-  assert.equal(at(75).wind, 0)
-  assert.equal(at(90).rumble, 0)
+  const seconds = stormAt(127, hits[1], 120).width / stormSpeed
+  assert.equal(at(seconds + 15).wind, 0)
+  assert.equal(at(seconds + 30).rumble, 0)
 })
 
 test('a triggered front stays on the same trajectory when an observer flies through it', () => {
@@ -127,4 +131,53 @@ test('successive fronts vary on both sides of the old density and keep their ide
   }
   assert.ok(Math.min(...heights) < 590 && Math.max(...heights) > 850)
   assert.ok(new Set(heights).size > 70)
+})
+
+test('each roaming storm has a stable, independent duration', () => {
+  const spans = new Set()
+  for (let i = 0; i < 64; i++) {
+    const time = i * 2400
+    const wall = stormAt(681, time, 0)
+    const duration = wall.width / stormSpeed
+    assert.ok(duration >= 35 && duration <= 94)
+    spans.add(Math.round(duration))
+    assert.equal(stormAt(681, time + duration, wall.front).width, wall.width)
+    assert.equal(stormExposure(wall, wall.front + wall.width - 1).wind, 1)
+  }
+  assert.ok(spans.size > 25)
+})
+
+test('storm shadow saves water in sunlight and clears above the wall', () => {
+  const wall = { front: 0, height: 720, width: 1400 }
+  const sun = { x: 0, y: 1, z: 0 }
+  const p = { x: 0, y: 0, z: 650 }
+  const fraction = stormSunlight(wall, p, sun)
+  assert.ok(fraction > 0 && fraction < 0.1)
+  for (const suit of [false, true]) {
+    const shaded = waterRate(56, fraction, 4, suit)
+    assert.ok(shaded < waterRate(56, 1, 4, suit) * 0.6 && shaded > waterRate(56, 0, 4, suit))
+  }
+  assert.equal(stormSunlight(wall, { ...p, y: 1000 }, sun), 1)
+  assert.equal(stormSunlight(wall, { ...p, z: -500 }, sun), 1)
+  assert.ok(stormSunlight(wall, { ...p, z: -500 }, { x: 0, y: 0.5, z: 0.866 }) < 0.13)
+  assert.ok(stormSunlight({ ...wall, height: 980 }, { x: -600, y: 0, z: 0 }, sun) < 0.1)
+})
+
+test('the shared clock gives a player under a front less water loss than a player outside it', () => {
+  const room = new Room(10, undefined, DAY / 2)
+  const mid = room.join('inside', 'woman', 0),
+    clear = room.join('outside', 'man', 0)
+  const wall = stormAt(room.seed, room.time, 0)
+  for (const [t, z] of [
+    [mid, wall.front + wall.width / 2],
+    [clear, wall.front + wall.width + 1800],
+  ]) {
+    Object.assign(t.p, { x: 0, z, y: room.field.floor(0, z) })
+  }
+  for (let i = 1; i <= 50; i++) room.tick(i * STEP_SECONDS * 1000)
+  assert.equal(mid.visibility, 1)
+  assert.equal(clear.visibility, 1)
+  assert.ok(clear.life.sunlight > 0.9 && mid.life.sunlight < 0.1)
+  const ratio = (1 - mid.life.water) / (1 - clear.life.water)
+  assert.ok(ratio > 0.44 && ratio < 0.6, ratio)
 })

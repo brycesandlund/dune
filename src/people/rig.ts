@@ -4,6 +4,7 @@ import { headdress, insignia, riderWrap, robeFor } from './insignia.ts'
 import { coat } from './civic.ts'
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import { climbContact, ladderYaw, gripWeight } from '../works/access.ts'
 import type { Works } from '../works/scene.ts'
 import { hookHead } from '../works/hooks.ts'
 import { brass, iron, sides, Model } from '../works/model.ts'
@@ -16,11 +17,11 @@ import { guardHelm, head } from './faces.ts'
 import { body, cloak, arm, neck, shoulder, hip, leg, shoe, sleeve, thigh, calf, reach } from './kit.ts'
 import type { Person } from './patrol.ts'
 
-export function rig(person: Person, works: Pick<Works, 'floor' | 'instance'>) {
+export function rig(person: Person, works: Pick<Works, 'floor' | 'instance' | 'ladder'>) {
   const local = person.local,
     v = person.post.variant,
     device = person.traveller?.tool,
-    w = device ? 'maula' : person.post.weapon
+    w = device ? 'maula' : person.held
   const visitor = person.traveller
   const robe = robeFor(person)
   const portrait = !visitor && speaker(person.post)
@@ -175,6 +176,12 @@ export function rig(person: Person, works: Pick<Works, 'floor' | 'instance'>) {
     const brace = footing.brace * (1 - fall)
     const kneel = footing.drop * (1 - fall)
     const riding = !!visitor?.riding
+    // The peer supplies only the climb state. Resolve the same moving
+    // ladder locally and plant limbs using interpolated body height.
+    const ladder = visitor?.climbing && !fall ? works.ladder(person) : undefined
+    const weight = ladder ? gripWeight(ladder, person.y + 0.025) : 0
+    const climbing = ladder && weight > 0.04
+    const level = ladder ? person.y + 0.025 - ladder.bottom : 0
     const jab = visitor?.punch !== undefined && !fall && !brace ? punchPose(visitor.punch) : undefined
     const crouch = (riding ? 0.42 : (visitor?.crouch ?? 0)) * (1 - fall) * (1 - kneel)
     const tip = footing.pitch * (1 - fall) + crouch * 0.535
@@ -193,7 +200,7 @@ export function rig(person: Person, works: Pick<Works, 'floor' | 'instance'>) {
     const lean = (0.057 + 0.124 * run) * walk
     chest.rotation.set(
       0.012 * breath + lean - 1.49 * fall + tip,
-      person.yaw + 0.057 * walk * Math.cos(gait),
+      ladder ? ladderYaw(ladder) : person.yaw + 0.057 * walk * Math.cos(gait),
       0.029 * walk * Math.sin(gait) + 0.16 * fall + roll,
     )
     if (mantle) {
@@ -268,16 +275,26 @@ export function rig(person: Person, works: Pick<Works, 'floor' | 'instance'>) {
       const push = (2 - support) * length * t * (1 - t) * (1 - 2 * t)
       const travel =
         f < support ? 0.34 - length * f : 0.68 * smooth(t) - 0.34 - push / (1 + 10 * t * (1 - t))
-      const forward = travel * walk + 0.067 * s * (1 - walk)
+      const step = climbing ? climbContact(level, 0.57, -s) : undefined
+      const forward = mix(
+        travel * walk + 0.067 * s * (1 - walk),
+        step ? (step.z - 0.064) / chest.scaling.z : 0,
+        weight,
+      )
       const rise =
         walk * (0.11 + 0.147 * run) * Math.sin(t * Math.PI) ** 2 * (1 + 0.63 * Math.cos(t * Math.PI))
       const x = person.x + scale * (forward * Math.sin(yaw) + s * 0.137 * Math.cos(yaw))
       const z = person.z + scale * (forward * Math.cos(yaw) - s * 0.137 * Math.sin(yaw))
-      const under =
-        riding || visitor?.airborne
-          ? person.y + (visitor?.airborne ? 0.12 + 0.07 * s : 0)
+      const under = step
+        ? person.y + weight * (0.055 + step.y)
+        : riding || visitor?.airborne
+          ? person.y + (visitor?.airborne && !ladder ? 0.12 + 0.07 * s : 0)
           : works.floor(x, z) - 0.03
-      const drop = clamp((chest.position.y - under) / scale - 0.088 - rise, 0.54 - crouch * 0.24, 0.881)
+      const drop = clamp(
+        (chest.position.y - under) / scale - 0.088 - rise,
+        step ? 0.18 : 0.54 - crouch * 0.24,
+        0.881,
+      )
       const span = clamp(Math.hypot(forward, drop), 0.18, thigh + calf - 0.0002)
       const bend = Math.acos(
         clamp((span * span - thigh * thigh - calf * calf) / (2 * thigh * calf), -1, 1),
@@ -295,11 +312,19 @@ export function rig(person: Person, works: Pick<Works, 'floor' | 'instance'>) {
         foot.rotation.x = mix(foot.rotation.x, -0.3, kneel)
       } else upper.rotation.x -= tip
       if (hook && grip && line) {
-        hook.setEnabled(!jab && !riding && fall < 0.18)
-        grip.setEnabled(!jab && fall < 0.18)
+        hook.setEnabled(!climbing && !jab && !riding && fall < 0.18)
+        grip.setEnabled(!climbing && !jab && fall < 0.18)
         line.setEnabled(riding)
       }
-      if (riding && line) {
+      if (climbing) {
+        const rung = climbContact(level, 1.69, s)
+        reachPoint.set(
+          (s * 0.235) / chest.scaling.x,
+          mix(-0.12, (rung.y + 0.056) / scale - height, weight),
+          mix(0.061, (rung.z + 0.068) / chest.scaling.z, weight),
+        )
+        grasp(sleeveTop, hand, reachPoint, s)
+      } else if (riding && line) {
         upper.rotation.z = s * 0.19
         reachPoint.set(s * 0.241, 0.237 + 0.035 * Math.sin(time * 3.1 + s), 0.488)
         grasp(sleeveTop, hand, reachPoint, s)
@@ -335,9 +360,12 @@ export function rig(person: Person, works: Pick<Works, 'floor' | 'instance'>) {
           hand.rotation.y -= lift * 0.65
         }
       }
-      if (edged && visitor && !person.disarmed && s === -1) {
-        sleeveTop.rotation.x -= aim * 1.08
-        hand.rotation.x -= aim * 0.83
+      if (!climbing && edged && !person.disarmed && s === -1) {
+        const cut = Math.sin(person.strike * Math.PI)
+        // Carry the blade high on approach, then cut across the body.
+        sleeveTop.rotation.x -= aim * (visitor ? 1.08 : 0.66) + 1.24 * cut
+        sleeveTop.rotation.z += cut * (1.05 - 2.1 * person.strike)
+        hand.rotation.x -= aim * (visitor ? 0.83 : 0.68) - cut * 0.41
       }
       if (brace && (person.disarmed || s === 1 || edged)) {
         // Invert the leaning chest transform to reach a patch of ground
@@ -375,11 +403,11 @@ export function rig(person: Person, works: Pick<Works, 'floor' | 'instance'>) {
         Quaternion.SlerpToRef(lowerRest, hand.rotationQuaternion!, brace, hand.rotationQuaternion!)
       }
     }
-    gun.setEnabled(!person.disarmed && fall < 0.18)
+    gun.setEnabled(!climbing && !person.disarmed && fall < 0.18)
     if (edged) {
       gun.position.set(0, -reach, 0.029)
       gun.rotation.set(1.93 - 1.93 * brace, -0.05 - 0.65 * brace, -0.18)
     }
   }
-  return { parts, move, far: false, dispose: () => chest.dispose(false, false) }
+  return { parts, move, held: person.held, far: false, dispose: () => chest.dispose(false, false) }
 }

@@ -47,7 +47,7 @@ export type Meeting = (typeof meetings)[number]
 // A previous tab can reconnect after a host restart. Check before loading
 // a life so players always have the matching resource HUD and controls.
 // Bump when changing generated locations too. Pickup IDs can survive a map change.
-export const PROTOCOL = 14
+export const PROTOCOL = 15
 export type Join = {
   type: 'join'
   protocol: typeof PROTOCOL
@@ -129,6 +129,7 @@ export type Self = Pose & {
   reloading?: import('../stores.ts').Reload
   ordnance?: import('../stores.ts').Armory
   vy: number
+  climbing?: boolean
   footing?: object
   water: number
   rate: number
@@ -148,6 +149,7 @@ export type Self = Pose & {
   riding?: number
 }
 export type Other = Pose & {
+  climbing?: boolean
   id: string
   name: string
   sex: Sex
@@ -190,7 +192,9 @@ export type Actor = [
   hp: number,
   fall: number,
   hurt: number,
-  combatFlags: number, // bit 0 disarmed, bit 1 charging, bit 2 hostile to the observer
+  // Bits 0–3 mean disarmed, charging, hostile to this observer and blade drawn.
+  // The upper nibble carries the remaining strike animation (0–15).
+  combatFlags: number,
   footing?: object,
 ]
 export type Effects = Flash & { id: number }
@@ -228,6 +232,7 @@ export type SharedScore = {
 export type Frame = {
   travelRate?: number
   paused?: boolean
+  menuPaused?: boolean
   canPause?: boolean
   score?: SharedScore
   type: 'frame'
@@ -308,7 +313,8 @@ export function packOther(p: Other): PackedOther {
     (+(p.tool === 'thumper') << 10) |
     (+(p.tool === 'beacon') << 11) |
     (+(p.tool === 'seeker') << 12) |
-    (+!!p.punching << 13)
+    (+!!p.punching << 13) |
+    (+!!p.climbing << 14)
   const row: PackedOther = [
     p.id,
     q(p.x),
@@ -345,6 +351,7 @@ function unpackOther(row: PackedOther): Other {
     stance,
     firing,
     punching: !!(f & 8192),
+    climbing: !!(f & 16384),
     outfit,
     equipped: equipped ?? undefined,
     slip,

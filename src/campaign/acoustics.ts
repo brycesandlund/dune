@@ -17,6 +17,7 @@ import {
   shotInterval,
   stationFall,
 } from './battle.ts'
+import { bombardment, missilePosition } from './bombardment.ts'
 import { defenceId, fleetAt } from './cover.ts'
 import type { Journey } from '../journey.ts'
 
@@ -137,6 +138,21 @@ export function fieldSound(j: Journey, w: War, listener: Listener, t: number, pr
     const gate = { x: city.x + 380, y: 190, z: city.z }
     const power = smooth(clamp(age / 12)) * smooth(clamp((224 - age) / 31))
     rumble(gate, 635, power * 2.13)
+    if (!c.reverse) {
+      for (const round of bombardment) {
+        const since = now - round.impact
+        if (since < -round.duration || since > 2.4) continue
+        const at = missilePosition(round, since)
+        if (since < 0) {
+          const power = smooth(clamp((since + round.duration) / 2))
+          rumble(at, 136, 0.85 * round.scale * power)
+          report('shield', at, since + round.brake, 2.21 * round.scale)
+        } else {
+          report(round.primary ? 'crash' : 'blast', round.to, since, 3.67 * round.scale)
+          rumble(round.to, 272, round.scale * 1.6 * (1 - smooth(since / 2.4)))
+        }
+      }
+    }
     const end = Math.floor(now / shotInterval)
     for (let i = Math.max(0, end - 13); i <= end; i++) {
       const shot = barrage(c, i)

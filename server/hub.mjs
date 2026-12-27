@@ -473,6 +473,10 @@ export function multiplayer(
       }
       if (host) {
         if (host.peers.get(owner)?.ws !== ws) return
+        if (packet?.type === 'menu') {
+          if (typeof packet.open === 'boolean') host.room.setMenu(owner, packet.open, now)
+          return
+        }
         if (packet?.type === 'pause') {
           if (!host.visit && typeof packet.paused === 'boolean')
             host.room.setPaused(owner, packet.paused, now)

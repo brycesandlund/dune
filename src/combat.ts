@@ -559,7 +559,8 @@ export class Battle {
   }
   private guard(who: Person, p: Walker, dt: number) {
     const d = distance(who, p)
-    const close = blade(who.post.weapon)
+    if (!this.j.shield && d > 2.1 && who.strike === 0) who.drewBlade = false
+    const close = blade(who.held)
     const far = close ? 2.04 : Math.min(160, weapons[who.post.weapon].range)
     const ready = !who.footing.down && !who.disarmed && who.stunned <= 0 && !who.order
     const face = Math.abs(yawDelta(Math.atan2(p.x - who.x, p.z - who.z), who.yaw))
@@ -584,23 +585,38 @@ export class Battle {
       this.tell(close ? 'Blade drawn   ·   ' + who.label : 'Incoming fire   ·   ' + who.label, 1850)
       this.flash('order', eye, chest, 0.18)
     }
-    who.alert = this.j.shield || close ? 4 : 2
-    if (who.cooldown > 0 || d > far || face > 0.75) {
-      if (who.cooldown < 0.34 && !this.target.has(who)) this.target.set(who, chest)
-      return
-    }
+    who.alert = close ? 4 : 2
+    // Track during the whole reload. Freezing the point of aim 340 ms
+    // early used to guarantee a miss against almost any lateral motion.
+    const tracking = this.target.get(who) ?? { ...chest }
+    const response = 1 - Math.exp(-dt * (who.post.sardaukar ? 20 : 14))
+    tracking.x += (chest.x - tracking.x) * response
+    tracking.y += (chest.y - tracking.y) * response
+    tracking.z += (chest.z - tracking.z) * response
+    this.target.set(who, tracking)
+    if (who.cooldown > 0 || d > far || face > 0.75) return
     const melee = d < 2.05
-    const aim = this.target.get(who) ?? chest
-    this.target.delete(who)
-    const spread = Math.sin(++this.count * 63.169 + who.post.x * 2.19)
-    const lateral = (0.145 + d * 0.016) * spread
-    aim.x += lateral * Math.cos(who.yaw)
-    aim.z -= lateral * Math.sin(who.yaw)
-    const landed = melee || distance(chest, aim) < 0.63
-    const shot = melee ? 'sword' : who.post.weapon
-    who.cooldown = melee ? 1.27 : shot === 'maula' ? 0.92 : 1.49
-    if (this.incoming(shot, eye, landed ? chest : aim, 0.16, landed))
+    if (melee && !close) who.drewBlade = true
+    const shot = who.held
+    const phase = ++this.count * 2.39996 + who.post.x * 2.19 + who.post.z * 0.31
+    const spread = 0.56 * Math.sin(phase) + 0.44 * Math.sin(phase * 4.37)
+    const lateral = (0.23 + d * (who.post.sardaukar ? 0.008 : 0.012)) * spread
+    const aim = {
+      x: tracking.x + lateral * Math.cos(who.yaw),
+      y: tracking.y,
+      z: tracking.z - lateral * Math.sin(who.yaw),
+    }
+    const landed = melee || distance(chest, aim) < 0.59
+    who.cooldown = melee ? 1.13 : (shot === 'maula' ? 0.71 : 1.13) + 0.08 * Math.sin(phase)
+    if (melee) who.strike = 1
+    if (this.incoming(shot, eye, landed ? chest : aim, 0.16, landed)) {
       this.wound(melee ? 0.35 : shot === 'maula' ? 0.16 : 0.245, p, melee, this.j.shield, eye)
+      if (!melee && this.j.shield && !who.dropped) {
+        who.drewBlade = true
+        who.alert = 4
+        this.target.delete(who)
+      }
+    }
   }
   step(dt: number, p: Walker, engage: boolean) {
     // Shared worlds expire alarms before they assign targets in Room.tick.

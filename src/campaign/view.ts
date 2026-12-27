@@ -23,10 +23,11 @@ import {
   siegeShot,
   type Clock,
 } from './battle.ts'
+import { bombardment, missilePosition } from './bombardment.ts'
 import { batches } from './batches.ts'
 import { parade } from './march.ts'
 import { ordnance } from './ordnance.ts'
-import { monitor, transport, skiff, gunBase, antiAir } from './ships.ts'
+import { monitor, transport, skiff, gunBase, antiAir, penetrator } from './ships.ts'
 import { stormExposure, type stormAt } from '../storm.ts'
 import { approach, escort, elapsedAt, dropShip, stations, type War } from './state.ts'
 import { burrows, city, cityLevel, under } from '../landmarks.ts'
@@ -52,6 +53,7 @@ export function campaignView(
   const fx = ordnance(scene, grain)
   const landing = make('descent carriers', transport, 34)
   const siege = make('siege monitor', monitor, 4)
+  const casings = make('orbital penetrators', penetrator, 16, false)
   const artillery = make('battery', gunBase, 11)
   const turret = make('twin repeaters', antiAir, 11)
   const fleet = {
@@ -64,7 +66,7 @@ export function campaignView(
   const devices = make('burner', stoneBurner, 40)
   const wrecks = new Map<string, number>()
   let seen = 0
-  function cityBattle(w: War, t: number, p: Direction, c: Clock) {
+  function cityBattle(w: War, t: number, p: Direction, c: Clock, dimFlash: boolean) {
     const { age, now } = c
     const near = rangeTo(p, city)
     if (c.active && !c.reverse && near < 6300) {
@@ -72,6 +74,25 @@ export function campaignView(
         age,
         smooth(clamp(age / 8)) * smooth(clamp((220 - age) / 34)) * smooth(clamp((6300 - near) / 1950)),
       )
+    }
+    // The falling column can be seen well before the detailed street battle.
+    if (c.active && !c.reverse && w.victory === undefined && near < 6100) {
+      for (const round of bombardment) {
+        const relative = now - round.impact
+        if (relative < -round.duration || relative > 7.5) continue
+        if (relative < 0) {
+          const v = missilePosition(round, relative)
+          casings.put(
+            v.x,
+            v.y,
+            v.z,
+            Math.atan2(round.dx, round.dz),
+            round.casing,
+            Math.atan(Math.hypot(round.dx, round.dz)),
+          )
+        }
+        fx.penetration(round, relative, dimFlash)
+      }
     }
     if (near > 2675) return
     const fleetId = fleetAt(w, t)
@@ -369,7 +390,7 @@ export function campaignView(
         (x, z) => terrain.sample(x, z),
         (id) => wrecks.get(id) ?? Infinity,
       )
-      cityBattle(w, t, p, c)
+      cityBattle(w, t, p, c, dimFlash)
       deployments(w, t, p, dimFlash, night)
     }
     air.setVector2('armada', armada)
