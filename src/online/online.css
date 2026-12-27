@@ -5,7 +5,9 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: clamp(18px, 5.5vh, 72px) var(--edge);
+  --gutter: clamp(18px, 5.5vh, 72px);
+  padding: max(var(--gutter), env(safe-area-inset-top)) max(var(--edge), env(safe-area-inset-right))
+    max(var(--gutter), env(safe-area-inset-bottom)) max(var(--edge), env(safe-area-inset-left));
   overflow: auto;
   background:
     linear-gradient(
@@ -442,6 +444,25 @@ body:not(.multiplayer) .shared {
   font-size: 12px;
   letter-spacing: 0.14em;
 }
+#restartLife button {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  padding: 8px 16px;
+  margin: 0 10px 6px 0;
+  background: #21161196;
+  border: 1px solid #ffdea67a;
+  border-radius: 2px;
+}
+#restartLife #startOver {
+  color: #301c11;
+  background: #ffdfad;
+}
+#restartLife button:hover {
+  border-color: #fff4df;
+}
 #casualty h2 {
   font-size: clamp(23px, 3.3vw, 46px);
   letter-spacing: 0.145em;
@@ -517,6 +538,7 @@ body:not(.multiplayer) .shared {
   pointer-events: auto;
 }
 #speak input {
+  min-width: 0;
   flex: 1;
   padding: 12px;
   font: inherit;
@@ -528,6 +550,10 @@ body:not(.multiplayer) .shared {
 #speak button {
   height: 38px;
   width: 40px;
+}
+#speak #closeChat {
+  font-size: 24px;
+  color: var(--paper);
 }
 #speak input:focus-visible {
   outline: none;

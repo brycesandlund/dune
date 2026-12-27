@@ -13,7 +13,8 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { maxWorms, type Charge, type WormView } from './worm.ts'
 import encounters from './shaders/encounters.glsl?raw'
 import { Wake, wakeSamples, wakeInterval } from './wake.ts'
-import { carapace, ejecta } from './leviathan.ts'
+import { inWormView, PlumeClock } from './wormDetail.ts'
+import { carapace, ejecta, gritCount } from './leviathan.ts'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { RawTexture3D } from '@babylonjs/core/Materials/Textures/rawTexture3D'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -151,6 +152,7 @@ export function wormRenderer(
     field.wrapU = field.wrapV = field.wrapR = Texture.CLAMP_ADDRESSMODE
     return field
   }
+  let serial = 0
   function createSlot() {
     const body = material('sandworm', bodyVertex, flow + objectShadow + bodyPixel)
     body.setTexture('surgeBed', beds)
@@ -184,7 +186,9 @@ export function wormRenderer(
     ])
     bodySource ??= creature
     spraySource ??= spray
-    const wake = new Wake()
+    const clock = new PlumeClock((serial++ * 0.618) % 1)
+    const fullSpray = spray.getTotalIndices()
+    let projectedRange = 0
     const plume = new Plume()
     const suspended = new Mesh(cloud.name, scene)
     const { positions, colors, normals, uvs, indices } = plume
@@ -201,7 +205,7 @@ export function wormRenderer(
       mat.setVector4('course', course)
       mat.setVector4('eruption', eruption)
     }
-    function update(next: WormView, offset: number) {
+    function update(next: WormView, offset: number, path: number[], camera: FreeCamera) {
       view = next
       body.setFloat('surgeSlot', offset / 12)
       body.setFloat('closure', view.closure)
@@ -210,7 +214,8 @@ export function wormRenderer(
       maw.set(x, y, z, r).toArray(approaches, offset)
       course.set(dx, dz, age, lift).toArray(approaches, offset + 4)
       eruption.set(height, fade, Number(view.radial), view.stroke).toArray(approaches, offset + 8)
-      trail = wake.sample(view)
+      trail = path
+      projectedRange = (Math.hypot(camera.position.y - height, view.range) * camera.fov) / r
       dust.setArray4('wakeTrail', trail)
       for (const mat of materials) bind(mat)
       creature.setEnabled(lift > 0.015)
@@ -225,7 +230,12 @@ export function wormRenderer(
           pass.setFloat('heave', view.heave).setFloat('bow', view.bow)
         }
       // During an ambush only the deforming surface betrays the approach.
-      spray.setEnabled(!view.radial)
+      // Before breach the shader clips every sheet and rim vertex. Draw
+      // only the tail of the index buffer containing the loose grains.
+      const sprayPart = spray.subMeshes[0]
+      sprayPart.indexCount = lift > 0 ? fullSpray : gritCount * 6
+      sprayPart.indexStart = fullSpray - sprayPart.indexCount
+      spray.setEnabled(!view.radial && (lift > 0 || projectedRange < 32))
       suspended.setEnabled(!view.radial)
       // Keep a distant spray behind nearer dust as two paths cross.
       const order = -2 * Math.round(view.range)
@@ -233,7 +243,8 @@ export function wormRenderer(
       spray.alphaIndex = order
     }
     function clear() {
-      wake.clear()
+      clock.reset()
+      shadow.radius = 0
       creature.setEnabled(false)
       spray.setEnabled(false)
       suspended.setEnabled(false)
@@ -241,8 +252,11 @@ export function wormRenderer(
     function illuminate(sun: Vector3, eye: Vector3, wind: number, gust: number, groundLevel: number) {
       if (view.radial) return
       dust.setFloat('groundLevel', groundLevel)
-      plume.update(view, trail, terrain, sun, eye, wind, gust)
-      field.update(plume.light.volume)
+      const pass = clock.next(view.age, projectedRange)
+      if (pass === 'hold') return
+      const relight = pass === 'light'
+      plume.update(view, trail, terrain, sun, eye, wind, gust, relight)
+      if (relight) field.update(plume.light.volume)
       suspended.updateVerticesData('position', plume.positions)
       suspended.updateVerticesData('normal', plume.normals)
       suspended.updateVerticesData('color', plume.colors)
@@ -252,6 +266,7 @@ export function wormRenderer(
   // Only allocate a slot when the number of overlapping charges grows.
   // Camera priority can reorder the inputs without swapping wake histories.
   type Slot = ReturnType<typeof createSlot>
+  const paths = new Map<Charge, Wake>()
   const slots = new Map<Charge, Slot>()
   const spare: Slot[] = []
   const materials: ShaderMaterial[] = []
@@ -266,10 +281,12 @@ export function wormRenderer(
     for (const name of wormUniforms) drift.setVector4(name, zero)
   }
   resetDrift()
-  function update(views: ReadonlyMap<Charge, WormView>) {
-    if (!views.size && !slots.size) return
+  function update(views: ReadonlyMap<Charge, WormView>, camera: FreeCamera, aspect: number) {
+    if (!views.size && !paths.size) return
+    for (const charge of paths.keys()) if (!views.has(charge)) paths.delete(charge)
     for (const [charge, slot] of slots) {
-      if (views.has(charge)) continue
+      const view = views.get(charge)
+      if (view && inWormView(view, camera, aspect, paths.get(charge)?.span)) continue
       slot.clear()
       slots.delete(charge)
       spare.push(slot)
@@ -277,12 +294,18 @@ export function wormRenderer(
     materials.length = 0
     let i = 0
     for (const [charge, view] of views) {
+      // Preserve the real wake across a camera turn, without allocating a
+      // mesh, splatting shadows or uploading a volume for a distant peer.
+      let wake = paths.get(charge)
+      if (!wake) paths.set(charge, (wake = new Wake()))
+      const path = wake.sample(view)
+      if (!slots.has(charge) && !inWormView(view, camera, aspect, wake.span)) continue
       let slot = slots.get(charge)
       if (!slot) {
         slot = spare.pop() ?? createSlot()
         slots.set(charge, slot)
       }
-      slot.update(view, i * 12)
+      slot.update(view, i * 12, path, camera)
       surgeSlice(slices, i, view, terrain)
       if (!i) slot.bind(drift)
       materials.push(...slot.materials)

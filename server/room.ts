@@ -355,7 +355,28 @@ export class Room {
     this.field.collide(p)
     p.y = ground.sample(p.x, p.z)
   }
-  join(owner: string, sex: Sex, now: number, saved?: SavedCharacter, used = new Set<string>()) {
+  // Replace only this life. The old id cannot be revived and late requests
+  // for it cannot reset a subsequent life, even on the same socket.
+  respawn(owner: string, id: string, now: number) {
+    const old = this.party.get(owner)
+    if (!old?.online || old.identity.id !== id || !old.down || old.count(now)) return
+    old.presence(false, now)
+    this.dismount(old)
+    this.party.delete(owner)
+    this.nextSeed = undefined
+    const t = this.join(owner, old.identity.sex, now, undefined, undefined, old.origin)!
+    t.identity.name = old.identity.name
+    t.identity.outfit = old.identity.outfit
+    return t
+  }
+  join(
+    owner: string,
+    sex: Sex,
+    now: number,
+    saved?: SavedCharacter,
+    used = new Set<string>(),
+    origin?: Traveller['origin'],
+  ) {
     const prior = this.party.get(owner)
     if (prior) {
       prior.presence(true, now)
@@ -409,6 +430,8 @@ export class Room {
         t.p.y = field.ground.sample(t.p.x, t.p.z)
         t.p.vx = t.p.vz = 0
       }
+    } else if (origin) {
+      Object.assign(t.p, origin, { y: field.floor(origin.x, origin.z) })
     } else this.spawn(t)
     this.party.set(owner, t)
     this.provisions = Math.max(this.provisions, this.party.size)
@@ -416,6 +439,10 @@ export class Room {
     this.refresh(0, now)
     if (saved) clearCave(this, t, now)
     if (!t.p.airborne) field.collide(t.p)
+    if (!saved) {
+      const { x, z, yaw, pitch } = t.p
+      t.origin = { x, z, yaw, pitch }
+    }
     t.syncTarget()
     this.dirty = true
     return t
@@ -527,7 +554,8 @@ export class Room {
         t.provokedUntil = 0
         t.note(
           enlisted(t.j)
-            ? 'House Harkonnen   ·   Sword received   ·   See field notes'
+            ? 'House Harkonnen   ·   Sword received' +
+                (has(t.j, 'notes') ? '   ·   See field notes' : '')
             : 'The Trial is over   ·   You return free',
         )
         this.dirty = true
@@ -706,7 +734,6 @@ export class Room {
     const amount = bed.rock ? 0 : bed.spice
     const vision = spice.breathe(time, dt, p, amount, amount > 0.05 ? field.floor(p.x, p.z) : p.y, {
       wind: stormExposure(stormAt(this.seed, time, p.z, undefined, p.x), p.z, p.x).wind,
-      waves: field.waves,
       engines: field.sounds,
       flight: field.plane,
       fleet: field.fleet,

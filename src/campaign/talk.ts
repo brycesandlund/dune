@@ -87,11 +87,11 @@ export function dispatches(person: Witness, w: War, t: number, raw: string): Les
   const reply = (words: string) => ({ words })
   if (/\b(stone ?burners?|blind(ness)?|flash)\b/.test(words))
     return reply(
-      'The spice crews keep stone burners by the rocket racks. You have twelve seconds to get behind stone. Turn away. Some who looked into the light never saw again.',
+      'There’s a stone burner in the hidden reserve. You have twelve seconds to get behind stone. Turn away. Some who looked into the light never saw again.',
     )
   if (/\b(suspensors?|harness|float|anti[ -]?gravity)\b/.test(words))
     return reply(
-      'I saw a suspensor harness beside a long cutter in the salvage yard. It lifts a single rider. The storm will drive you back if you try to fly south.',
+      'I saw a suspensor harness beside a shield belt in the salvage yard. It lifts a single rider. The storm will drive you back if you try to fly south.',
     )
   if (
     local &&
@@ -117,7 +117,7 @@ export function dispatches(person: Witness, w: War, t: number, raw: string): Les
       )
     if (councilLost(w) && stage === 'occupation')
       return reply(
-        'The council is gone. Find the remaining garrisons in your field notes. Leave none alive. Their numbers grow every dawn.',
+        'The council is gone. Hunt down the remaining garrisons and patrols. Leave none alive. Their numbers grow every dawn.',
       )
     if (w.lost.length === w.sieges.length)
       return reply(
@@ -164,7 +164,7 @@ export function dispatches(person: Witness, w: War, t: number, raw: string): Les
     return reply(
       (lastHooks(w)
         ? 'The last hooks are at South Pass.'
-        : 'Learn the hooks from Stilgar in Sietch Tabr. Follow your field notes to South Pass.') +
+        : 'Learn the hooks from Stilgar in Sietch Tabr. Head south to the storm belt at South Pass.') +
         ' Call a worm there. Ride straight through the storm until you find the southern council.',
     )
   }

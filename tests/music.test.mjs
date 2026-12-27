@@ -8,6 +8,7 @@ import { localMusic } from '../server/music.mjs'
 import { frameIndex } from '../server/frames.mjs'
 import { cues, Rotation } from '../src/music/cues.ts'
 import { MusicDirector } from '../src/music/director.ts'
+import { blockAt, lobbyMusic } from '../src/music/lobby.ts'
 import { cuePosition, Soundtrack } from '../src/music/player.ts'
 import { advanceCharge, secondsToStrike } from '../src/worm.ts'
 import { newWar, siegeLength } from '../src/campaign/state.ts'
@@ -47,7 +48,8 @@ test('only the local listener can stream numbered tracks, with ranges relative t
   await writeFile(join(dir, '99 - Not an album track.mp3'), data)
   await writeFile(join(dir, 'cover.jpg'), 'no')
   await symlink(join(dir, 'cover.jpg'), join(dir, '04 - Skip.mp3'))
-  const music = localMusic(root)
+  let now = 12_300
+  const music = localMusic(root, undefined, () => now)
   const server = createServer((req, res) => music(req, res, () => res.end('fallback')))
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   t.after(async () => {
@@ -76,7 +78,7 @@ test('only the local listener can stream numbered tracks, with ranges relative t
   // Only a designated title can be heard before joining a world. A lobby
   // player cannot request another track or offset via a query string.
   assert.equal((await read('/lobby')).status, 404)
-  const title = Buffer.concat([data, ...Array(420).fill(data.subarray(434))])
+  const title = Buffer.concat([data, ...Array(1024).fill(data.subarray(434))])
   const offset = frameIndex(title)(28000)
   assert.ok(offset > 0)
   await writeFile(join(dir, '05 - Opening.mp3'), title)
@@ -86,6 +88,39 @@ test('only the local listener can stream numbered tracks, with ranges relative t
   assert.equal(lobby.headers.get('content-range'), 'bytes 0-15/' + (title.length - offset))
   assert.deepEqual(Buffer.from(await lobby.arrayBuffer()), title.subarray(offset, offset + 16))
   assert.equal((await read('/lobby?from=0')).status, 404)
+  // Everyone with lobby access gets one common timeline. Checking the
+  // full library in the meantime doesn't reset that clock.
+  const clock = () => read('/lobby', { accept: 'application/json' })
+  const response = await clock()
+  assert.equal(response.headers.get('vary'), 'Accept')
+  const loop = await response.json()
+  assert.equal(loop.elapsed, 0)
+  assert.equal(loop.parts[0].from, 0)
+  assert.equal(loop.parts.at(-1).to, title.length - offset - 1)
+  assert.ok(loop.parts.length > 3)
+  const seek = frameIndex(title)
+  for (const [i, part] of loop.parts.entries()) {
+    const { from, to, skip } = part
+    const packet = await read('/lobby', { range: 'bytes=' + from + '-' + to })
+    assert.equal(packet.status, 206)
+    assert.equal(packet.headers.get('vary'), 'Accept')
+    const bytes = Buffer.from(await packet.arrayBuffer())
+    assert.deepEqual(bytes, title.subarray(offset + from, offset + to + 1))
+    // Skip decoder lead-in frames. The first audible sample of each
+    // block must hit its intended time even with varying bitrates.
+    const subIndex = frameIndex(bytes)
+    assert.equal(subIndex(skip * 1000) + from + offset, seek(28000 + i * loop.stride * 1000))
+    if (i) assert.ok(loop.parts[i - 1].to > from)
+  }
+  now += 13_550
+  await read()
+  const later = await (await clock()).json()
+  assert.deepEqual(later, { ...loop, elapsed: 13.55 })
+  assert.deepEqual(blockAt(loop, later.elapsed), blockAt(later, later.elapsed))
+  assert.equal(blockAt(loop, later.elapsed).part, loop.parts[1])
+  assert.equal(blockAt(loop, loop.duration - 0.001).end, loop.duration)
+  assert.equal(blockAt(loop, loop.duration).part, loop.parts[0])
+  assert.equal(blockAt(loop, loop.duration * 2 + 1).at, loop.duration * 2)
   assert.equal((await read('/206', {}, 'POST')).status, 405)
   assert.equal((await read('/206', { origin: 'https://unrelated.example' })).status, 404)
   for (const [remoteAddress, host, site] of [
@@ -111,6 +146,12 @@ test('only the local listener can stream numbered tracks, with ranges relative t
     await music(req, res)
     assert.equal(res.body, '{}')
     await music({ ...req, url: '/api/music/206' }, res)
+    assert.equal(res.status, 404)
+    res.status = undefined
+    await music(
+      { ...req, url: '/api/music/lobby', headers: { ...req.headers, accept: 'application/json' } },
+      res,
+    )
     assert.equal(res.status, 404)
   }
 })
@@ -325,16 +366,146 @@ test('a stationary belt has no countdown, a moving storm has one', () => {
   assert.deepEqual(d.select(s, 1), { scene: 'storm', lead: 13.5 })
 })
 
-async function player(t, library) {
-  const original = new Map(
-    ['window', 'Audio', 'fetch'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
-  )
+function saveGlobals(t, ...names) {
+  const original = new Map(names.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]))
   t.after(() => {
     for (const [k, desc] of original) {
       if (desc) Object.defineProperty(globalThis, k, desc)
       else delete globalThis[k]
     }
   })
+}
+
+test('staggered lobby arrivals, mute, late decoding and tab resume follow one clock', async (t) => {
+  saveGlobals(t, 'window', 'document', 'AudioContext', 'fetch', 'performance')
+  let elapsed = 1,
+    delay = 0
+  const clocks = [],
+    fades = [],
+    intervals = new Set()
+  const flush = () => new Promise((resolve) => setImmediate(resolve))
+  globalThis.performance = { now: () => elapsed * 1000 }
+  globalThis.document = new EventTarget()
+  globalThis.window = {
+    setTimeout: (fn) => fades.push(fn),
+    setInterval(fn) {
+      intervals.add(fn)
+      return fn
+    },
+    clearInterval: (fn) => intervals.delete(fn),
+  }
+  globalThis.fetch = async (_, { headers }) =>
+    headers.Range
+      ? new Response(new Uint8Array(1), { status: 206 })
+      : Response.json({
+          elapsed,
+          processing: 0,
+          duration: 18,
+          stride: 9,
+          parts: [
+            { from: 0, to: 99, skip: 0 },
+            { from: 94, to: 198, skip: 0.25 },
+          ],
+        })
+  globalThis.AudioContext = class extends EventTarget {
+    starts = []
+    born = elapsed
+    state = 'running'
+    constructor() {
+      super()
+      clocks.push(this)
+    }
+    get currentTime() {
+      return elapsed - this.born
+    }
+    async suspend() {
+      this.state = 'suspended'
+    }
+    async resume() {
+      this.state = 'running'
+    }
+    async close() {
+      this.state = 'closed'
+    }
+    async decodeAudioData() {
+      elapsed += delay
+      delay = 0
+      return {}
+    }
+    createGain() {
+      const gain = {
+        value: 0,
+        setValueAtTime() {},
+        linearRampToValueAtTime(v) {
+          this.value = v
+        },
+      }
+      this.volume ??= gain
+      return { gain, connect: (dest) => dest }
+    }
+    createBufferSource() {
+      return {
+        connect: (dest) => dest,
+        stop() {},
+        start: (when, offset) => this.starts.push({ when, offset }),
+      }
+    }
+  }
+  async function join(level) {
+    const button = Object.assign(new EventTarget(), { querySelector: () => ({}), setAttribute() {} })
+    const music = lobbyMusic(button, level)
+    await flush()
+    return {
+      click: async () => {
+        button.dispatchEvent(new Event('click'))
+        await flush()
+      },
+      ...music,
+    }
+  }
+  const a = await join(0.42)
+  elapsed = 4
+  delay = 0.8
+  const b = await join(0.175)
+  const [first, second] = clocks
+  const at = (ctx) => {
+    const { when, offset } = ctx.starts.at(-1)
+    return offset + ctx.currentTime - when
+  }
+  assert.ok(Math.abs(at(first) - 4.8) < 1e-6)
+  assert.ok(Math.abs(at(first) - at(second)) < 1e-6)
+  assert.deepEqual(
+    clocks.map((ctx) => ctx.volume.value),
+    [0.42, 0.175],
+  )
+  await a.click()
+  assert.equal(first.state, 'suspended')
+  assert.equal(second.state, 'running')
+  elapsed = 11
+  await a.click()
+  // Two seconds into the second block, after its decoder lead-in.
+  assert.ok(Math.abs(at(first) - 2.25) < 1e-6)
+  await b.click()
+  document.hidden = true
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flush()
+  elapsed = 21
+  document.hidden = false
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flush()
+  assert.ok(Math.abs(at(first) - 3) < 1e-6)
+  assert.equal(second.state, 'suspended')
+  assert.equal(second.starts.length, 1)
+  a.stop()
+  b.stop()
+  assert.equal(intervals.size, 0)
+  assert.equal(first.volume.value, 0)
+  for (const finish of fades) finish()
+  assert.ok(clocks.every((ctx) => ctx.state === 'closed'))
+})
+
+async function player(t, library) {
+  saveGlobals(t, 'window', 'Audio', 'fetch')
   let frozen
   globalThis.window = {
     setTimeout(fn) {

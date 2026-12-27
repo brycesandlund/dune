@@ -214,7 +214,7 @@ export class Relay {
     }
     world.burst.update([this.flash], camera.position)
     world.animate(player, clock, 0, windTime, wind, true)
-    world.worms.update(new Map())
+    world.worms.update(new Map(), world.camera, 1)
     world.render(
       windTime + wind * t,
       wind,

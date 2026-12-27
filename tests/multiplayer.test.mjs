@@ -255,7 +255,7 @@ test('the first shot after joining hits another player. Their belt blocks ranged
 test('noise changes both arrival odds and size bias, independent of tick length', () => {
   const walk = attraction(0.02 * 0.04, 0.04, 0)
   const run = attraction(0.05 * 0.04, 0.04, 0)
-  assert.ok(Math.abs((1 - run.chance) ** 25 - Math.exp(-0.36 * 0.05)) < 1e-10)
+  assert.ok(Math.abs((1 - run.chance) ** 25 - Math.exp(-0.18 * 0.05)) < 1e-10)
   assert.equal(attraction(0, 0.04, 0).chance, 0)
   assert.ok(run.chance > walk.chance && run.strength > walk.strength)
   assert.ok(Math.abs((1 - run.chance) ** 25 - (1 - attraction(0.05, 1, 0).chance)) < 1e-10)
@@ -263,7 +263,7 @@ test('noise changes both arrival odds and size bias, independent of tick length'
 })
 
 test('a party sprinting away from seed 123456’s survey flag draws a shared, moving worm', (t) => {
-  t.mock.method(Math, 'random', () => 0.0001)
+  t.mock.method(Math, 'random', () => 0.00001)
   const room = new Room(123456)
   const { x, z } = room.startingFlag()
   const walkers = Array.from({ length: 7 }, (_, i) => {

@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"
+    />
     <meta name="theme-color" content="#211a17" />
     <title>Dune World · The Great Erg</title>
     <link rel="icon" type="image/svg+xml" href="/dune.svg" />
@@ -156,10 +159,17 @@
     <section id="inventory" role="dialog" aria-modal="true" aria-labelledby="packTitle" hidden>
       <header>
         <h2 id="packTitle">Inventory</h2>
-        <button id="packNotes">Field notes <kbd>Tab</kbd></button>
+        <button id="packNotes" hidden>Field notes <kbd>Tab</kbd></button>
         <button id="packClose" aria-label="Close inventory">×</button>
       </header>
       <div class="packScroll">
+        <section id="packResources" class="shared">
+          <div class="purse"><span id="packBalance"></span><span id="packFlasks"></span></div>
+          <h3>Share water</h3>
+          <div id="shareWater"></div>
+          <p id="waterHint">Stand within 3 m of another traveller to share water or a flask.</p>
+          <p id="waterReceipt" role="status"></p>
+        </section>
         <h3>Equipment</h3>
         <ol id="packList" aria-live="polite"></ol>
         <p id="packHint"></p>
@@ -167,11 +177,27 @@
           <h3>Worn &amp; automatic</h3>
           <p id="packGear"></p>
         </section>
+        <button id="packMemory" hidden>Ask ancestral memory <kbd>Shift + Enter</kbd></button>
       </div>
       <footer>
         <button id="packNext"><kbd>Q</kbd> Next item</button>
         <button id="packDrop"><kbd>G</kbd> Drop active item</button>
         <span><kbd>I</kbd> Close</span>
+      </footer>
+    </section>
+    <section id="market" role="dialog" aria-modal="true" aria-labelledby="marketTitle" hidden>
+      <header>
+        <div>
+          <span class="marketKicker">Arrakeen</span>
+          <h2 id="marketTitle">Market</h2>
+        </div>
+        <div id="marketBalance"></div>
+        <button id="marketClose" aria-label="Leave market">×</button>
+      </header>
+      <div id="goods"></div>
+      <footer>
+        <p id="marketReceipt" role="status"></p>
+        <button id="marketTalk">Talk to trader</button>
       </footer>
     </section>
     <aside id="field" hidden aria-label="Field notes">
@@ -289,16 +315,49 @@
       >
     </div>
     <div id="fieldKeys" hidden>
-      <button id="touchPack">Inventory</button>
-      <button id="touchNext" hidden>Next</button>
-      <button id="touchUse" hidden>Use</button>
-      <button id="less" aria-label="Decrease" hidden>−</button>
-      <button id="more" aria-label="Increase" hidden>+</button>
-      <button id="plant" hidden>Plant</button>
+      <div id="touchTop">
+        <button id="touchPack" aria-label="Inventory">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 5V3h6v2M5 10a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v10H5zM5 13h14m-10 0v3m6-3v3m-6-7h6" />
+          </svg>
+        </button>
+        <button id="touchChat" aria-label="Nearby chat" class="shared">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 4h16v13H11l-5 4v-4H4zM8 9h8M8 12h5" />
+          </svg>
+        </button>
+        <button id="touchShield" hidden>Shield</button>
+        <button id="touchFloat" hidden>Float</button>
+        <button id="touchExit" hidden>Exit</button>
+      </div>
+      <div id="stick" aria-hidden="true">
+        <svg viewBox="-60 -60 120 120">
+          <circle r="58" />
+          <path d="M-55 0h6m98 0h6M0 55v-6M-7-43l7-5 7 5M-7-49l7-5 7 5" />
+        </svg>
+        <i></i>
+      </div>
+      <div id="touchMove">
+        <button id="touchStep" hidden>Sandwalk</button>
+      </div>
+      <div id="touchTools">
+        <button id="touchNext" hidden>Next</button>
+        <button id="touchReload" hidden>Reload</button>
+        <button id="less" aria-label="Decrease" hidden>−</button>
+        <button id="more" aria-label="Increase" hidden>+</button>
+        <button id="plant" hidden>Plant</button>
+      </div>
+      <div id="touchActions">
+        <button id="touchAlt" hidden>Aim</button>
+        <button id="touchUse" hidden>Use</button>
+        <button id="touchJump">Jump</button>
+        <button id="touchLow">Crouch</button>
+      </div>
     </div>
     <aside id="nearby" hidden>
       <div id="voices" role="log" aria-label="Nearby voices"></div>
       <form id="speak" hidden>
+        <button id="closeChat" type="button" aria-label="Cancel chat">×</button>
         <input
           maxlength="320"
           aria-label="Say something to nearby players"
@@ -344,6 +403,17 @@
               New World moves the party to a fresh desert.<br />
               <span id="partyRescue">You can invite a rescuer until someone starts over.</span>
             </p>
+            <div id="restartLife" hidden>
+              <button id="respawn" type="button">Respawn at starting point</button>
+              <div id="confirmRespawn" hidden>
+                <p>
+                  Start over here? You’ll lose your gear, skills and money. Your party stays in this
+                  world.
+                </p>
+                <button id="keepWaiting" type="button">Wait for revival</button>
+                <button id="startOver" type="button">Respawn</button>
+              </div>
+            </div>
           </div>
           <div class="worldActions">
             <button class="secondary" id="share">
@@ -390,6 +460,7 @@
           <button
             class="secondary"
             id="diagnostics"
+            hidden
             aria-labelledby="diagnosticLabel"
             aria-describedby="diagnosticNote"
           >
@@ -506,7 +577,7 @@
         ></label>
         <button id="customize">Customize HUD <span id="stylePair" class="mono"></span></button>
         <label class="debug">Preview instruments<input id="previewInstruments" type="checkbox" /></label>
-        <label>Darken stone burner flash<input id="dimBurn" type="checkbox" /></label>
+        <label>Reduce bright flashes<input id="dimBurn" type="checkbox" /></label>
         <label id="fullscreenSetting"
           >Fullscreen on play<input id="autoFullscreen" type="checkbox" checked
         /></label>
@@ -516,115 +587,11 @@
           ><button class="link" id="spawn">Return to start</button>
         </div>
       </section>
-      <section id="controls">
-        <dl>
-          <dt>Move</dt>
-          <dd>W A S D</dd>
-          <dt>Look around</dt>
-          <dd>Mouse / arrows</dd>
-          <dt>Sprint · all running speeds up time</dt>
-          <dd>Shift</dd>
-          <dt>Jump / get up</dt>
-          <dd>Space</dd>
-          <dt>Crouch</dt>
-          <dd>C</dd>
-          <dt>Recover / revive / use</dt>
-          <dd>E</dd>
-          <dt>Inventory</dt>
-          <dd>I</dd>
-          <dt>Next item</dt>
-          <dd>Q</dd>
-          <dt>Drop active item</dt>
-          <dd>G</dd>
-          <dt>Field notes / rescue / supplies</dt>
-          <dd>Tab</dd>
-          <dt class="shared">Speak nearby (45 m)</dt>
-          <dd class="shared">Y</dd>
-          <dt>
-            Talk / Voice command<small style="display: block; margin-top: 0.4em; line-height: 1.35"
-              >Named conversations and ancestral memory may use an external service and are saved with
-              your traveller outside practice.</small
-            >
-          </dt>
-          <dd>Enter</dd>
-          <dt>Ancestral memory after ritual</dt>
-          <dd>Shift + Enter</dd>
-          <dt>Accept food / leave a vision</dt>
-          <dd>B</dd>
-          <dt>Sandwalk after training</dt>
-          <dd>Hold X · Shift to sprint</dd>
-          <dt>Use active item</dt>
-          <dd>Left click</dd>
-          <dt>Fire / rifle scope</dt>
-          <dd>Left / hold right</dd>
-          <dt>Reload early</dt>
-          <dd>R</dd>
-          <dt>Slice / stab</dt>
-          <dd>Left / right</dd>
-          <dt>Board / leave on ground</dt>
-          <dd>E</dd>
-          <dt>Lift / descend</dt>
-          <dd>Space / C</dd>
-          <dt>Switch pilot weapons</dt>
-          <dd>Q</dd>
-          <dt>Crew fire / zoom</dt>
-          <dd>Left / hold right</dd>
-          <dt>Navigator · mark target</dt>
-          <dd>Left click</dd>
-          <dt>Engineer · load mounts</dt>
-          <dd>Left click</dd>
-          <dt>Throw hooks near flank</dt>
-          <dd>Jump then E</dd>
-          <dt>Balance and turn / release</dt>
-          <dd>A D / E</dd>
-          <dt>Worm breach / dive and brace</dt>
-          <dd>W / S</dd>
-          <dt>Suspensors / rise / sink</dt>
-          <dd>V / Space / C</dd>
-          <dt>Stone burner · 12 s fuse</dt>
-          <dd>Left click</dd>
-          <dt>Council / battle orders</dt>
-          <dd>E</dd>
-          <dt>Shield belt</dt>
-          <dd>H</dd>
-          <dt>Raise / lower field scope</dt>
-          <dd>Left click</dd>
-          <dt>Both scopes (2×, 4×, 8×)</dt>
-          <dd>Scroll / PgUp / PgDn</dd>
-          <dt>Set / cancel thumper</dt>
-          <dd>Left / right click</dd>
-          <dt>Plant on deep sand</dt>
-          <dd>Left click / Enter</dd>
-          <dt class="debug">Game speed</dt>
-          <dd class="debug">− / +</dd>
-          <dt class="debug">Send a sandstorm</dt>
-          <dd class="debug">Shift + G</dd>
-          <dt class="debug">Call a worm on deep sand</dt>
-          <dd class="debug">B</dd>
-          <dt class="debug">Toggle free camera</dt>
-          <dd class="debug">F</dd>
-          <dt class="debug">Rise / descend in free camera</dt>
-          <dd class="debug">Space / C</dd>
-          <dt>Zoom / set diameter</dt>
-          <dd>Scroll wheel</dd>
-          <dt>Save screenshot</dt>
-          <dd>P</dd>
-          <dt>Toggle sound</dt>
-          <dd>M</dd>
-          <dt>Menu</dt>
-          <dd>Esc</dd>
-        </dl>
-        <p>
-          Press Tab for rescue beacons and supply bearings. Press E at orange flags to pack up to three
-          flasks. You drink one automatically at 72% water. The blue lamp inside a sietch marks a full
-          refill. Use a deathstill siphon beside a body to reclaim water once. Empty weapons reload
-          automatically. Press E at a matching case for spare ammo or harness fuel.
-        </p>
-        <p>
-          Look for double stripes on the other flags to find a chronometer (gold), paracompass (teal),
-          hydration monitor (blue), scope (white) or thumper (red). Face where you want the worm to go
-          and scroll to choose its size. For a harvester, choose Ø 60 m or larger and aim ahead of its
-          tracks. Plant, then move sideways to clear the path.
+      <section id="controls" hidden>
+        <div id="guide"></div>
+        <p id="dialogueNotice">
+          Named conversations may use an external service.
+          <span id="chatSaved" hidden>They’re saved with your traveller.</span>
         </p>
       </section>
       <button class="enter" id="back">Done</button>
@@ -687,11 +654,58 @@
         <div id="returning" hidden>
           <span class="mono">Traveller</span><strong></strong><small></small>
         </div>
+        <button
+          id="tailor"
+          type="button"
+          aria-haspopup="dialog"
+          aria-label="Generate a Fremen name and customize clothing"
+        >
+          <i aria-hidden="true"></i><span><strong></strong><small></small></span>
+          <span class="editLook"
+            >Customize <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M6 3l6 6-6 6" /></svg
+          ></span>
+        </button>
         <button class="enter" id="join" disabled>
           <span>Join world</span><svg viewBox="0 0 32 16"><path d="M0 8h30m-7-7 7 7-7 7" /></svg>
         </button>
         <div role="status" id="joinStatus"></div>
       </form>
+      <dialog id="wardrobe" aria-labelledby="tailorTitle">
+        <form id="dressTraveller">
+          <div class="fitting">
+            <div class="fittingLight"></div>
+            <canvas
+              tabindex="0"
+              aria-label="Clothing preview. Drag or use arrow keys to rotate."
+            ></canvas>
+            <small id="turnHint">Drag to rotate</small>
+          </div>
+          <div id="swatches" class="swatchBook">
+            <div class="bar">
+              <h2 id="tailorTitle">Your traveller</h2>
+              <button type="button" class="icon" aria-label="Cancel changes" id="closeTailor">×</button>
+            </div>
+            <label for="chosenName" class="mono">Fremen name</label>
+            <output id="chosenName" for="nameIdea" aria-live="polite"></output>
+            <label for="nameIdea" class="mono">Inspiration</label>
+            <div class="inspiration">
+              <input id="nameIdea" placeholder="Quiet moon rider" maxlength="100" autocomplete="off" />
+              <button type="button" id="generateNames" disabled>Generate</button>
+            </div>
+            <div class="dyeLabel"><span class="mono">Fabric</span><span id="dyeName"></span></div>
+            <div class="lookOptions" id="fabric" role="group" aria-label="Fabric colour"></div>
+            <div class="mono">Cut</div>
+            <div class="lookOptions" id="cuts" role="group" aria-label="Robe cut"></div>
+            <div class="mono">Trim</div>
+            <div class="lookOptions" id="trims" role="group" aria-label="Trim and head wrap"></div>
+          </div>
+          <div class="finishLook">
+            <button class="enter" id="saveLook">
+              Done <svg viewBox="0 0 26 18" aria-hidden="true"><path d="M1 9l7 7L25 1" /></svg>
+            </button>
+          </div>
+        </form>
+      </dialog>
       <section id="gathering" aria-labelledby="groupTitle" hidden>
         <div class="mono" id="groupSeed"></div>
         <h1 id="groupTitle">Start world?</h1>
@@ -707,7 +721,7 @@
         </div>
       </section>
       <footer class="mono">
-        <a href="?stream" id="testVisit"
+        <a href="?stream" id="testVisit" hidden
           ><svg viewBox="0 0 24 24"><path d="M1 12h5l3-9 5 18 3-9h6" /></svg>Diagnostics</a
         >
         <button id="lobbyMusic" class="mono" aria-label="Play lobby music" hidden>

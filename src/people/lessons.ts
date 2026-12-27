@@ -153,7 +153,7 @@ export function answer(role: Partner, raw: string, j: Journey, prior = ''): Less
     !ask(/water of life|suck|draw|reclaim|extract|fallen|dead|body|siphon|deathstill/)
   )
     return say(
-      'Rest in the shade. Look for flasks beneath the orange flags. Check your field notes for a bearing. In a sietch, turn left at the blue lamp to refill. The turquoise drop marks the stillsuit stand.',
+      'Rest in the shade. Look for flasks beneath the orange flags. In a sietch, turn left at the blue lamp to refill. The turquoise drop marks the stillsuit stand.',
     )
   if (
     ask(
@@ -173,7 +173,7 @@ export function answer(role: Partner, raw: string, j: Journey, prior = ''): Less
     )
   )
     return say(
-      'Take the rocket tube at the spice field to bring down shielded aircraft. A siege laser from the old yard can stop a crawler.',
+      'Take the rocket tube at the spice field to bring down shielded aircraft. A siege laser from the sietch can stop a crawler.',
     )
   if (ask(/gunship|aircraft|patrol/) && ask(/cover|hide|sight|evade|sneak|stay out|avoid/))
     return say(
@@ -219,7 +219,8 @@ export function answer(role: Partner, raw: string, j: Journey, prior = ''): Less
   if (role === 'marshal' && (nukes || (yes && /secret/.test(prior))))
     return teach(
       'vault',
-      'Find the split rock southwest of the first ridge. The door faces the old yard. I have marked the approach in your field notes.',
+      'Find the split rock southwest of the first ridge. The door faces the old yard.' +
+        (has(j, 'notes') ? ' I have marked the approach in your field notes.' : ''),
     )
   if (role === 'marshal' && (combat || (yes && /blade/.test(prior))))
     return teach(
@@ -233,7 +234,7 @@ export function answer(role: Partner, raw: string, j: Journey, prior = ''): Less
     !nukes
   )
     return say(
-      'Look for twin lights in the mountains east of the crawler, beyond the dunes. The passage goes down. Tab will show you both canyon entrances.',
+      'Look for twin lights in the mountains east of the crawler, beyond the dunes. Follow the passage down into the rock.',
     )
   if (ask(/harvest|spice|crawler/))
     return say(

@@ -15,7 +15,7 @@ import { guardHelm, head } from './faces.ts'
 import { body, cloak, arm, neck, shoulder, hip, leg, shoe, sleeve, thigh, calf, reach } from './kit.ts'
 import type { Person } from './patrol.ts'
 
-export function rig(person: Person, works: Works) {
+export function rig(person: Person, works: Pick<Works, 'floor' | 'instance'>) {
   const local = person.local,
     v = person.post.variant,
     device = person.traveller?.tool,

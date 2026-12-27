@@ -1,7 +1,8 @@
 import { converse, remember } from './parley.ts'
 import { yields } from '../src/campaign/fieldLife.ts'
 import { duelAction } from '../src/trial/duel.ts'
-import { speaker } from '../src/campaign/house.ts'
+import { balance, merchant, isWare, unavailable, wares, salvagePay, type Ware } from '../src/market.ts'
+import { opposes, speaker } from '../src/campaign/house.ts'
 import { trail, rangeTo } from '../src/campaign/atlas.ts'
 import { signal } from './campaign.ts'
 import { ignite } from './equipment.ts'
@@ -11,7 +12,15 @@ import { distance } from '../src/combat.ts'
 import { diameters, firstCrawlerSize } from '../src/fieldTools.ts'
 import { clamp } from '../src/geography.ts'
 import { placeDrop, withinReach } from '../src/drops.ts'
-import { cycle, discard, ensureActive, isHandItem, itemName, pickUpDrop } from '../src/loadout.ts'
+import {
+  cycle,
+  discard,
+  ensureActive,
+  isHandItem,
+  itemName,
+  pickUpDrop,
+  toolHint,
+} from '../src/loadout.ts'
 import {
   has,
   ownsHooks,
@@ -27,7 +36,17 @@ import { board, disembark, operate } from './crew.ts'
 import { drinkingWater, fountain, supplies, burrows } from '../src/landmarks.ts'
 import { talkRange } from '../src/people/lessons.ts'
 import { supply, rackSupply } from '../src/provisions.ts'
-import { maxFlasks, packFlask, fillAtWell, flaskCount, isGun, needsRefit, refit } from '../src/stores.ts'
+import {
+  shareAmount,
+  drinkStored,
+  maxFlasks,
+  packFlask,
+  fillAtWell,
+  flaskCount,
+  isGun,
+  needsRefit,
+  refit,
+} from '../src/stores.ts'
 import { equipment, labels } from '../src/sites.ts'
 import { isTarget } from '../src/strikes.ts'
 import { thumperTarget } from '../src/works/operation.ts'
@@ -50,6 +69,10 @@ function validAction(a: Action) {
     case 'burner':
     case 'signal':
       return true
+    case 'buy':
+      return id && isWare(a.item)
+    case 'share':
+      return id && (a.gift === 'water' || a.gift === 'flask')
     case 'take':
     case 'revive':
     case 'extract':
@@ -120,6 +143,94 @@ export function rescueTarget(room: Room, t: Traveller) {
   }
   return id
 }
+export function canShare(t: Traveller, other: Traveller) {
+  if (
+    t === other ||
+    !t.online ||
+    !other.online ||
+    t.trial ||
+    other.trial ||
+    t.down ||
+    other.down ||
+    t.p.mounted ||
+    other.p.mounted ||
+    t.drink ||
+    other.drink ||
+    t.p.footing.down
+  )
+    return false
+  return canReach(t, other.p, REACH)
+}
+function share(room: Room, t: Traveller, action: Extract<Action, { kind: 'share' }>) {
+  const other = Array.from(room.party.values()).find((q) => q.identity.id === action.id)
+  if (!other || !canShare(t, other)) return t.note('Move within 3 m of the traveller')
+  let gift = 'a flask'
+  if (action.gift === 'flask') {
+    if (!t.j.flasks) return t.note('No spare flasks')
+    if (!packFlask(other.j, other.life)) return t.note('Their flasks are full')
+    t.j.flasks--
+  } else {
+    const amount = shareAmount(t.life.water, other.life.water)
+    if (amount < 0.005) return t.note('No water to transfer')
+    t.life.water -= amount
+    other.life.water += amount
+    drinkStored(t.j, t.life)
+    gift = Math.round(amount * 100) + '% water'
+  }
+  t.note('Gave ' + gift + ' to ' + other.identity.name)
+  other.note(t.identity.name + ' gave you ' + gift)
+  other.notes.push({ type: 'pickup', water: true })
+  room.dirty = true
+}
+function buy(room: Room, t: Traveller, id: string, item: Ware) {
+  const trader = room.people.get(id)
+  const { j, life, found } = t
+  if (
+    !trader ||
+    !merchant(trader.post) ||
+    trader.hp <= 0 ||
+    trader.footing.down ||
+    opposes(j, trader) ||
+    !canReach(t, trader, talkRange) ||
+    room.field.destroyed(trader.x, trader.z)
+  )
+    return t.note('Return to an open market stall')
+  if (!isWare(item)) return
+  const reason = unavailable(item, j, equipment(found))
+  if (reason) return t.note(reason)
+  switch (item) {
+    case 'water':
+      if (!packFlask(j, life)) return
+      break
+    case 'ammo': {
+      const gun = j.equipped
+      if (!isGun(gun)) return
+      refit(j, gun)
+      if (j.ammo?.[gun]?.loaded === 0) t.battle.reload()
+      break
+    }
+    case 'fuel':
+      refit(j, 'suspensor')
+      break
+    case 'paracompass':
+    case 'hydration':
+      found.push(item + ':market')
+      break
+    case 'stillsuit':
+    case 'shield':
+      if (!award(j, item)) return
+      life.stillsuit = has(j, 'stillsuit')
+      break
+    default:
+      if (!pickUpDrop(j, found, item)) return
+      t.battle.cancelAttack()
+  }
+  const ware = wares[item]
+  j.solari = balance(j) - ware.cost
+  t.notes.push({ type: 'pickup', water: item === 'water' })
+  t.note(ware.title + '  ·  Paid ' + ware.cost + ' solaris')
+  room.dirty = true
+}
 function take(room: Room, t: Traveller, id: string) {
   const { field, time, spent } = room
   const { p, life, found, j } = t
@@ -163,21 +274,26 @@ function take(room: Room, t: Traveller, id: string) {
       draw(j, rack.id as Weapon)
     }
     life.stillsuit = has(j, 'stillsuit')
+    const tips: Partial<Record<typeof rack.id, string>> = {
+      handbook: '  ·  Hold X to sandwalk',
+      notes: '  ·  Tab to read',
+
+      suspensor: '  ·  V to engage  ·  Refuel here',
+      shield: '  ·  H to activate',
+      stillsuit: '  ·  Water recovery active',
+    }
     const tip =
-      rack.id === 'handbook'
-        ? '  ·  Hold X to sandwalk'
-        : rack.id === 'extractor'
-          ? '  ·  E beside a fallen person or animal'
-          : rack.id === 'burner'
-            ? '  ·  Q to cycle  ·  Click to plant'
-            : rack.id === 'suspensor'
-              ? '  ·  V to engage  ·  Refuel here'
-              : rack.id === 'shield'
-                ? '  ·  H to activate'
-                : rack.id === 'stillsuit'
-                  ? '  ·  Water recovery active'
-                  : ''
-    t.note(supplies[rack.id] + tip)
+      rack.id === 'extractor' || rack.id === 'burner'
+        ? toolHint(rack.id, inHand(j))
+        : (tips[rack.id] ?? '')
+    // Currency comes from the physical case once per traveller. Dropping,
+    // reloading or waiting for the contents to restock cannot mint money.
+    const salvage = !t.salvaged.has(id)
+    if (salvage) {
+      t.salvaged.add(id)
+      j.solari = balance(j) + salvagePay
+    }
+    t.note(supplies[rack.id] + tip + (salvage ? '  ·  +' + salvagePay + ' solaris' : ''))
   } else if (site) {
     const gear = equipment(found)
     if (site.item) {
@@ -185,7 +301,7 @@ function take(room: Room, t: Traveller, id: string) {
       t.note(
         labels[site.item] +
           ' recovered' +
-          (site.item === 'scope' || site.item === 'thumper' ? '  ·  Q to cycle  ·  Click to use' : ''),
+          (site.item === 'scope' || site.item === 'thumper' ? toolHint(site.item, inHand(j)) : ''),
       )
     } else {
       const result = packFlask(j, life)
@@ -264,6 +380,10 @@ export function act(room: Room, t: Traveller, a: Action) {
     return
   }
   switch (a.kind) {
+    case 'buy':
+      return buy(room, t, a.id, a.item)
+    case 'share':
+      return share(room, t, a)
     case 'burner':
       if (j.tool === 'burner') ignite(room, t)
       return

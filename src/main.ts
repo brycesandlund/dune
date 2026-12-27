@@ -6,7 +6,7 @@ import { campaignAction, campaignHud, campaignHint } from './campaign/hud.ts'
 import { Channel } from './online/channel.ts'
 import { Defence, fronts, type Front } from './defence.ts'
 import { markLine } from './works/beacons.ts'
-import { fieldVisits } from './visits.ts'
+import { diagnosticAccess, fieldVisits, playParams } from './visits.ts'
 import { atBasin, pickupVisit, extractionLead, thumperTarget, cuttingSignal } from './works/operation.ts'
 import { Riding, crosswind } from './riding.ts'
 import { Relay, ShockWave, StreetView } from './reserve.ts'
@@ -20,7 +20,17 @@ import { field } from './field.ts'
 import { Ritual } from './ritual.ts'
 import { attend } from './works/keeper.ts'
 import { interaction } from './interaction.ts'
-import { cycle, discard, ensureActive, itemName, pickUpDrop, switchable } from './loadout.ts'
+import { controlGuide, renderGuide } from './controls.ts'
+import {
+  canCycle,
+  cycle,
+  discard,
+  ensureActive,
+  itemName,
+  pickUpDrop,
+  switchable,
+  toolHint,
+} from './loadout.ts'
 import { nearbyDrop, placeDrop } from './drops.ts'
 import {
   has,
@@ -55,6 +65,7 @@ import { equipment, labels, reserve, type Site } from './sites.ts'
 import { Exploration } from './exploration.ts'
 import { paracompass } from './paracompass.ts'
 import { closestCraft, stations, stationGun } from './flight.ts'
+import { touchControls, touchHint } from './touch.ts'
 import { fieldTools, lensFov, firstCrawlerSize, bearingLabel } from './fieldTools.ts'
 import { stormAt, stormExposure, stormSpeed, stormLead } from './storm.ts'
 import {
@@ -71,7 +82,7 @@ import {
 import { clamp, mix } from './terrain.ts'
 import { GUARD } from './stream.ts'
 import { createEngine, createWorld } from './world.ts'
-import { renderSize, MAX_HEIGHT } from './resolution.ts'
+import { renderSize, autoLimits } from './resolution.ts'
 import { Person } from './people/patrol.ts'
 import { Player } from './player.ts'
 import { Soundscape, gustAt } from './sound.ts'
@@ -101,7 +112,7 @@ const pref = [
 let timer: number
 function message(text: string, ms = 3100) {
   clearTimeout(timer)
-  hint.textContent = text
+  hint.textContent = document.body.classList.contains('touch') ? touchHint(text) : text
   hint.classList.toggle('show', !!text)
   timer = window.setTimeout(() => hint.classList.remove('show'), ms)
 }
@@ -132,8 +143,15 @@ function lobbyLevel() {
 }
 
 async function main() {
-  const params = new URLSearchParams(location.search)
-  const destinations = fieldVisits(params)
+  const canTest = await diagnosticAccess()
+  const params = playParams(location.search, canTest)
+  if (!canTest && location.search) {
+    const url = new URL(location.href)
+    url.search = params.toString()
+    history.replaceState(history.state, '', url)
+  }
+  el('testVisit').hidden = !canTest
+  const destinations = canTest ? fieldVisits(params) : undefined
   let diagnostics = params.has('stream')
   const hudDemo = params.has('hud')
   const preview = slider('previewInstruments')
@@ -565,14 +583,6 @@ async function main() {
     )
       journal.inspect(player)
   }
-  el('touchNext').onclick = nextItem
-  el('touchUse').onclick = () => {
-    if (!playing || dead() || !switchable(player) || journal.visible() || room?.typing()) return
-    if (tools.settingThumper) tools.close()
-    else if (journey.tool) useTool()
-    else if (hooksDrawn(journey)) recover()
-    else if (journey.equipped) fire()
-  }
   const interactions = interaction(
     world,
     journey,
@@ -642,6 +652,7 @@ async function main() {
     presence(
       account,
       player,
+      canTest,
       () => {
         keys.clear()
         release()
@@ -656,6 +667,11 @@ async function main() {
   let mountedGun: 'lasgun' | 'launcher' = 'lasgun'
   const mountType = () => stationGun(flight.localSeat, mountedGun)
   const aircraftWeapon = () => {
+    if (touch) {
+      if (flight.localSeat === 3) return 'Navigator'
+      if (flight.localSeat === 4) return 'Engineer'
+      return mountType() === 'lasgun' ? 'Wing laser' : 'Rockets'
+    }
     if (flight.localSeat === 3) return 'Click to mark   ·   Hold right for 8×'
     if (flight.localSeat === 4) {
       const wait = Math.ceil(flight.serviceAt - life.time)
@@ -782,8 +798,8 @@ async function main() {
     site = undefined
     collect.hidden = true
     if (!item) message(result + '  ·  ' + flaskCount(journey) + (first ? '  ·  Thermometer found' : ''))
-    else if (item === 'scope' && !touch) message('Field scope  ·  Q to cycle  ·  Click to look')
-    else if (item === 'thumper' && !touch) message('Thumper  ·  Q to cycle  ·  Click to tune')
+    else if (item === 'scope' || item === 'thumper')
+      message(labels[item] + toolHint(item, inHand(journey)))
     else message(labels[item] + ' recovered')
   }
   collect.onclick = recover
@@ -834,12 +850,12 @@ async function main() {
   }
   let playing = false,
     started = false,
-    dragging = false,
-    touching = false
+    dragging = false
   let clock = 0,
     windTime = 0,
     capture = false
-  let autoHeight = 1440,
+  let limits = autoLimits(touch, innerWidth, innerHeight)
+  let autoHeight = limits.initial,
     count = 0,
     elapsed = 0,
     frames = 0,
@@ -887,7 +903,12 @@ async function main() {
     frames = 0
     margin = 0
   }
-  addEventListener('resize', resize)
+  addEventListener('resize', () => {
+    const next = autoLimits(touch, innerWidth, innerHeight)
+    autoHeight = clamp(Math.round((autoHeight * next.initial) / limits.initial), next.min, next.max)
+    limits = next
+    resize()
+  })
   const defaults = pref.map((field) => field.value)
   function showTrack() {
     const label = el('musicTitle')
@@ -1037,6 +1058,7 @@ async function main() {
     if (event.persisted) syncEnvironment()
   })
   function showDiagnosticsMode() {
+    el('diagnostics').hidden = !canTest
     document.body.classList.toggle('testing', !account || !!campaign)
     el('visitBar').hidden = !!account && !campaign
     el('timeControl').hidden = el('spawn').hidden = !!account
@@ -1048,6 +1070,7 @@ async function main() {
   }
   showDiagnosticsMode()
   el('diagnostics').onclick = () => {
+    if (!canTest) return
     const url = new URL(location.href)
     if (diagnostics) url.searchParams.delete('stream')
     else url.searchParams.set('stream', '')
@@ -1061,11 +1084,36 @@ async function main() {
     history.replaceState(history.state, '', url)
     showDiagnosticsMode()
   }
+  // Shared play continues behind the menu. A new life or a change of
+  // seat can invalidate the visible controls even while the guide is open.
+  let guideKey = ''
+  let nextGuideCheck = 0
+  function refreshGuide() {
+    const self = account?.latest.self
+    const context = {
+      mode: !account ? 'field' : campaign ? 'rehearsal' : 'world',
+      touch,
+      seat: flight.active ? flight.localSeat : undefined,
+      riding: !!riding.active,
+      meal: !!(self?.meal ?? localSpice?.offer),
+      trial: self?.trial && { stage: self.trial.stage, dropped: !!self.trial.dropped },
+    } as const
+    const kit = visibleGear()
+    const key = JSON.stringify([context, journey.marks, journey.hookPair, kit.scope, kit.thumper])
+    nextGuideCheck = performance.now() + 500
+    if (key === guideKey) return
+    guideKey = key
+    renderGuide(el('guide'), controlGuide(journey, kit, context))
+    el('dialogueNotice').hidden = !!context.trial || context.riding || flight.active
+    el('chatSaved').hidden = context.mode !== 'world'
+  }
   function openTab(settings: boolean) {
+    if (!settings) refreshGuide()
     el('settings').hidden = !settings
     el('controls').hidden = settings
     el('panelTitle').textContent = settings ? 'Settings' : 'Controls'
     panel.showModal()
+    panel.scrollTop = 0
   }
   // Commit in the click handler. A reload can preempt the dialog's close event.
   el('applyHud').onclick = () => {
@@ -1157,7 +1205,7 @@ async function main() {
     if (!account && dead()) ended()
     keys.clear()
     dragging = false
-    touching = false
+    thumbs?.visible(false)
     message('')
     audio.pause(dead() && !document.hidden)
     showTrack()
@@ -1168,7 +1216,7 @@ async function main() {
     return playing && !document.hidden && !journal.visible() && !room?.typing()
   }
   function lock() {
-    if (!looking() || document.pointerLockElement || !canvas.requestPointerLock) return
+    if (touch || !looking() || document.pointerLockElement || !canvas.requestPointerLock) return
     try {
       canvas.requestPointerLock()?.catch(() => {})
     } catch {
@@ -1176,7 +1224,7 @@ async function main() {
     }
   }
   function play() {
-    if (returning || playing || gallery.open || panel.open || destinations.open || first) return
+    if (returning || playing || gallery.open || panel.open || destinations?.open || first) return
     if (account && (!account.online || dead())) return
     if (dead()) {
       const next = new URL(location.href)
@@ -1247,10 +1295,10 @@ async function main() {
       message(
         account && !touch
           ? (campaignHint(campaign) ??
-              'WASD   Move     ·     E   Interact     ·     Y   Speak nearby     ·     I   Inventory     ·     Tab   Field notes     ·     Esc   Menu')
+              'WASD   Move     ·     E   Interact     ·     Y   Speak nearby     ·     I   Inventory     ·     Esc   Menu')
           : touch
-            ? 'Drag left to move  ·  Swipe right to look'
-            : 'WASD   Move     ·     Shift   Sprint     ·     E   Interact     ·     I   Inventory     ·     Tab   Field notes     ·     Esc   Pause',
+            ? 'Push past the ring to sprint  ·  Swipe right to look'
+            : 'WASD   Move     ·     Shift   Sprint     ·     E   Interact     ·     I   Inventory     ·     Esc   Pause',
         5800,
       )
     started = true
@@ -1350,50 +1398,149 @@ async function main() {
   window.onmousemove = (e) => {
     if (playing && (document.pointerLockElement || dragging)) look(e.movementX, e.movementY)
   }
-  let left = -1,
-    tx = 0,
-    ty = 0,
-    rx = 0,
-    ry = 0
-  canvas.ontouchstart = (e) => {
-    e.preventDefault()
-    if (ritual.active) return
-    for (const pt of e.changedTouches) {
-      if (pt.clientX < innerWidth * 0.46) {
-        left = pt.identifier
-        tx = pt.clientX
-        ty = pt.clientY
-        touching = true
-      } else {
-        rx = pt.clientX
-        ry = pt.clientY
-      }
-    }
+  function reload() {
+    const gun = flight.active ? mountType() : journey.equipped
+    if (!isGun(gun) || battle.reloading) return
+    if (account) return account.act({ kind: 'reload', rocket: gun === 'launcher' })
+    return battle.reload(gun, flight.active)
   }
-  canvas.ontouchmove = (e) => {
-    e.preventDefault()
-    if (ritual.active) return
-    for (const pt of e.changedTouches) {
-      if (touching && pt.identifier === left) {
-        const x = pt.clientX - tx,
-          y = pt.clientY - ty
-        keys.clear()
-        if (Math.abs(x) > 18) keys.add(x > 0 ? 'KeyD' : 'KeyA')
-        if (Math.abs(y) > 13) keys.add(y > 0 ? 'KeyS' : 'KeyW')
-        if (y < -70) keys.add('ShiftLeft')
-      } else {
-        look((pt.clientX - rx) * 2.2, (pt.clientY - ry) * 2.2)
-        rx = pt.clientX
-        ry = pt.clientY
-      }
-    }
+  function shield() {
+    if (account?.latest.self.trial) return account.act({ kind: 'shield' })
+    if (!has(journey, 'shield')) return
+    if (account) return account.act({ kind: 'shield' })
+    journey.shield = !journey.shield
+    message(journey.shield ? 'Shield on  ·  Worms can hear it' : 'Shield off')
   }
-  canvas.ontouchend = canvas.ontouchcancel = (e: TouchEvent) => {
-    for (const pt of e.changedTouches)
-      if (pt.identifier === left) {
-        touching = false
-        keys.clear()
-      }
+  function switchGuns() {
+    mountedGun = mountedGun === 'lasgun' ? 'launcher' : 'lasgun'
+    message(aircraftWeapon(), 1100)
+  }
+  const thumbs = touch
+    ? touchControls(canvas, keys, {
+        look,
+        closeChat: () => {
+          if (!room?.typing()) return false
+          room.close()
+          return true
+        },
+        jump: () => {
+          if (flight.active || player.free || player.floating) return
+          if (riding.active || account?.latest.self.trial) return account?.act({ kind: 'jump' })
+          if (player.footing.down) return recover()
+          if (!account && !player.airborne) jumps++
+          jump()
+        },
+        trigger: (held) => {
+          trigger = held
+          if (held) fire()
+        },
+        action: () => {
+          if (account?.latest.self.trial) return account.act({ kind: 'fire' })
+          if (flight.active) return fire()
+          if (tools.settingThumper) tools.close()
+          else if (hooksDrawn(journey)) {
+            if (player.airborne) recover()
+            else jump()
+          } else if (journey.tool) useTool()
+          else if (journey.equipped) fire()
+        },
+      })
+    : undefined
+  if (thumbs) {
+    el('touchNext').onclick = () => {
+      if (account?.latest.self.trial) ring?.toggleGlasses()
+      else if (flight.active) switchGuns()
+      else nextItem()
+    }
+    el('touchAlt').onclick = () => {
+      if (account?.latest.self.trial) account.act({ kind: 'fire', stab: true })
+      else if (flight.active) aiming = !aiming
+      else if (journey.equipped && blade(journey.equipped)) fire(true)
+      else tools.aim(tools.mode !== 'rifle')
+    }
+    el('touchExit').onclick = recover
+    el('touchReload').onclick = reload
+    el('touchFloat').onclick = () => account?.act({ kind: 'float' })
+    el('touchShield').onclick = shield
+    el('touchChat').hidden = !account
+    el('touchChat').onclick = () => room?.open()
+  }
+  function showThumbs() {
+    if (!thumbs) return
+    const available =
+      playing &&
+      !dead() &&
+      !worm.caught &&
+      !journal.visible() &&
+      !room?.typing() &&
+      !ritual.active &&
+      !relay.target
+    thumbs.visible(available)
+    if (!available) return
+    // The arena has its own touch controls. Keep just look and movement.
+    if (account?.latest.self.trial) {
+      thumbs.mode(false, false)
+      return
+    }
+    const ridingNow = !!riding.active
+    const seat = flight.active ? flight.localSeat : -1
+    const onFoot = !flight.active && !ridingNow && !player.free && !player.footing.down
+    const flying = seat === 0 || player.floating || player.free
+    const item = onFoot && inHand(journey)
+    const gun = flight.active ? mountType() : onFoot ? journey.equipped : undefined
+    const ranged = isGun(gun)
+    const knife = !!gun && blade(gun)
+    const scope = gun === 'lasgun' || gun === 'cutter'
+    const { button } = thumbs
+    thumbs.mode(flying || ridingNow, ranged)
+    button('touchShield', onFoot && has(journey, 'shield') && 'Shield', journey.shield)
+    button('touchFloat', !!account && onFoot && has(journey, 'suspensor') && 'Float', !!player.floating)
+    button('touchStep', onFoot && !flying && has(journey, 'step') && 'Sandwalk', keys.has('KeyX'))
+    button('touchExit', ridingNow ? 'Dismount' : flight.active && 'Exit')
+    button('touchJump', ridingNow ? 'Leap' : flying ? 'Up' : seat < 0 && !player.footing.down && 'Jump')
+    button(
+      'touchLow',
+      ridingNow ? 'Dive' : flying ? 'Down' : onFoot && 'Crouch',
+      onFoot && !flying ? keys.has('KeyC') : undefined,
+    )
+    button(
+      'touchNext',
+      seat === 0
+        ? 'Switch'
+        : !!item && !tools.settingThumper && canCycle(journey, gear, !!account) && 'Next',
+    )
+    button('touchReload', ranged && 'Reload')
+    button(
+      'touchAlt',
+      knife ? 'Stab' : (scope || (flight.active && seat !== 4)) && 'Aim',
+      knife ? undefined : aiming || tools.mode === 'rifle',
+    )
+    button(
+      'touchUse',
+      knife
+        ? 'Slice'
+        : ranged
+          ? 'Fire'
+          : seat === 3
+            ? 'Mark'
+            : seat === 4
+              ? 'Refill'
+              : tools.mode === 'scope'
+                ? 'Lower'
+                : tools.settingThumper
+                  ? 'Cancel'
+                  : item === 'hooks' && has(journey, 'ride')
+                    ? player.airborne
+                      ? 'Cast'
+                      : 'Leap'
+                    : item === 'thumper'
+                      ? 'Tune'
+                      : item === 'scope'
+                        ? 'Look'
+                        : item === 'extractor'
+                          ? 'Draw'
+                          : item === 'burner' && 'Plant',
+    )
   }
   addEventListener('keydown', (e) => {
     if (
@@ -1405,7 +1552,7 @@ async function main() {
           !relay.target &&
           !panel.open &&
           !gallery.open &&
-          !destinations.open,
+          !destinations?.open,
       )
     )
       return
@@ -1416,7 +1563,7 @@ async function main() {
       e.ctrlKey ||
       gallery.open ||
       panel.open ||
-      destinations.open ||
+      destinations?.open ||
       e.repeat
     )
       return
@@ -1480,12 +1627,7 @@ async function main() {
       keys.add(e.code)
       return
     }
-    if (e.code === 'KeyR' && !e.repeat && !player.footing.down) {
-      const gun = flight.active ? mountType() : journey.equipped
-      if (!isGun(gun) || battle.reloading) return
-      if (account) return account.act({ kind: 'reload', rocket: gun === 'launcher' })
-      return battle.reload(gun, flight.active)
-    }
+    if (e.code === 'KeyR' && !e.repeat && !player.footing.down) return reload()
     if (account && !player.mounted && !player.footing.down) {
       if (e.code === 'KeyV') return account.act({ kind: 'float' })
       if (e.code === 'Space' && player.floating) {
@@ -1498,10 +1640,7 @@ async function main() {
       if (e.code === 'Space') e.preventDefault()
       if (e.code === 'KeyE') return recover()
       if (e.code === 'KeyP') capture = true
-      if (e.code === 'KeyQ' && flight.localSeat === 0 && !e.repeat) {
-        mountedGun = mountedGun === 'lasgun' ? 'launcher' : 'lasgun'
-        return message(aircraftWeapon(), 1100)
-      }
+      if (e.code === 'KeyQ' && flight.localSeat === 0 && !e.repeat) return switchGuns()
       keys.add(e.code)
       return
     }
@@ -1527,13 +1666,7 @@ async function main() {
       else message('Move closer to speak')
       return
     }
-    if (e.code === 'KeyH') {
-      if (!has(journey, 'shield')) return message('Find a shield belt at a spice field')
-      if (account) return account.act({ kind: 'shield' })
-      journey.shield = !journey.shield
-      message(journey.shield ? 'Shield on  ·  Worms can hear it' : 'Shield off')
-      return
-    }
+    if (e.code === 'KeyH') return shield()
     if (e.code === 'Space') {
       e.preventDefault()
       if (account) account.act({ kind: 'jump' })
@@ -1595,7 +1728,10 @@ async function main() {
           ? campaignAction(journey.war, player, life.time, journey, account.act)
           : undefined) ??
         (hooks
-          ? { label: hooks, run: jump }
+          ? {
+              label: touch ? (player.airborne ? 'Throw hooks' : 'Jump for the flank') : hooks,
+              run: jump,
+            }
           : flight.nearby(player)
             ? {
                 label:
@@ -1609,6 +1745,8 @@ async function main() {
                 run: recover,
               }
             : interactions.nearby(player)))
+    if (!busy && !action && !site && account?.latest.self.share?.length)
+      action = { label: 'Share water', run: () => journal.inspect(player) }
     const rise = player.footing.waiting && !dead()
     collect.hidden = !site && !action && !rise
     if (rise && playing) collect.textContent = touch ? 'Get up' : 'Space  ·  Get up'
@@ -1671,7 +1809,10 @@ async function main() {
       if (note.type === 'vision') dream.receive(note.vision)
       if (note.type === 'chat') room.hear(note.name, note.text)
       if (note.type === 'reply') journal.reply(note.turn, note.response)
-      if (note.type === 'note') message(note.text)
+      if (note.type === 'note') {
+        message(note.text)
+        journal.receipt(note.text)
+      }
       if (note.type === 'pickup' && playing) audio.pickup(note.water ? 'flask' : 'clasp')
       if (note.type === 'relay') relay.start(note.target)
     }
@@ -1870,6 +2011,7 @@ async function main() {
     focusPitch = 0
   let ring: ReturnType<typeof arena> | undefined
   function tick(dt: number) {
+    if (touch) showThumbs()
     if (!playing) audio.farewell(dead())
     if (journal.visible() || account?.latest.self.trial || ritual.active) dream.hide()
     if (!account && journal.visible()) return audio.pauseScore()
@@ -2023,7 +2165,6 @@ async function main() {
         world.works.floor(player.x, player.z),
         {
           wind: local.wind,
-          waves: wakes,
           engines: world.works.sounds,
           flight,
           fleet,
@@ -2033,7 +2174,6 @@ async function main() {
       if (vision) dream.receive(vision)
     }
     dream.update(present, account?.latest.self.meal ?? localSpice?.offer, range('motion') === 0)
-    world.worms.update(views)
     audio.thump(world.sites.thumpers(views, player), player)
     audio.update(
       dt,
@@ -2047,6 +2187,7 @@ async function main() {
       shelter(player.x, player.y, player.z),
     )
     journal.refreshInventory()
+    if (panel.open && !el('controls').hidden && performance.now() >= nextGuideCheck) refreshGuide()
     tools.update(player.yaw, playing && !dead() && switchable(player) && !room?.typing())
     const camera = world.camera
     const breathing = ((0.008 + 0.009 * player.sprint) * Math.sin(clock * 1.43) * range('motion')) / 100
@@ -2152,7 +2293,8 @@ async function main() {
         ' m  ·  ' +
         Math.round(Math.hypot(player.vx, player.vz) * 3.6) +
         ' km/h'
-      const call = flight.threat > 0.15 ? 'Incoming  ·  ' : flight.stopped ? 'E  ·  Exit  /  ' : ''
+      const call =
+        flight.threat > 0.15 ? 'Incoming  ·  ' : flight.stopped && !touch ? 'E  ·  Exit  /  ' : ''
       const outOfView =
         aiming ||
         player.pitch < -0.1 ||
@@ -2186,13 +2328,23 @@ async function main() {
         ? 'Releasing'
         : Math.abs(slip) > 0.59
           ? slip > 0
-            ? 'A   ·   Lean left'
-            : 'D   ·   Lean right'
+            ? touch
+              ? 'Lean left'
+              : 'A   ·   Lean left'
+            : touch
+              ? 'Lean right'
+              : 'D   ·   Lean right'
           : !hooks.secured
-            ? 'A   ·   Balance   ·   D'
-            : crosswind(riding.active!) > 0.25
-              ? 'Crosswind   ·   A / D  Balance   ·   S  Brace   ·   E  Release'
-              : 'A / D  Turn   ·   W  Breach   ·   S  Dive   ·   E  Release'
+            ? touch
+              ? 'Balance with the stick'
+              : 'A   ·   Balance   ·   D'
+            : touch
+              ? crosswind(riding.active!) > 0.25
+                ? 'Crosswind  ·  Hold Dive to brace'
+                : 'Steer with the stick'
+              : crosswind(riding.active!) > 0.25
+                ? 'Crosswind   ·   A / D  Balance   ·   S  Brace   ·   E  Release'
+                : 'A / D  Turn   ·   W  Breach   ·   S  Dive   ·   E  Release'
       if (el('mount').textContent !== text) el('mount').textContent = text
       el('tilt').style.setProperty('--lean', String(clamp(hooks.roll, -1, 1)))
       el('tilt').classList.toggle('slip', Math.abs(hooks.roll) > 0.64)
@@ -2247,6 +2399,7 @@ async function main() {
       blackout.style.opacity = String(
         view?.radial ? clamp((view.swallowed - 0.77) / 0.22) : clamp((engulfed - 0.38) / 0.68),
       )
+    world.worms.update(views, camera, engine.getAspectRatio(camera))
     world.render(
       windTime,
       wind,
@@ -2283,15 +2436,15 @@ async function main() {
         const prev = autoHeight
         if (fps < 52) {
           autoHeight = Math.max(
-            540,
+            limits.min,
             Math.round(
               Math.min(engine.getRenderHeight(), autoHeight) * Math.max(0.65, Math.sqrt(fps / 60)),
             ),
           )
           margin = 0
         } else if (fps <= 58) margin = 0
-        else if (++margin >= 5 && autoHeight < innerHeight * devicePixelRatio) {
-          autoHeight = Math.min(MAX_HEIGHT, Math.round(autoHeight * 1.08))
+        else if (++margin >= 5 && autoHeight < Math.min(limits.max, innerHeight * devicePixelRatio)) {
+          autoHeight = Math.min(limits.max, Math.round(autoHeight * 1.08))
           margin = 0
         }
         if (prev !== autoHeight) resize()

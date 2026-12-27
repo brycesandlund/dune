@@ -1,4 +1,4 @@
-import { rescueTarget } from './commands.ts'
+import { canShare, rescueTarget } from './commands.ts'
 import type { Flight } from '../src/flight.ts'
 import type { Room } from './room.ts'
 import { distance } from '../src/combat.ts'
@@ -90,7 +90,18 @@ export class Snapshot {
         const { id, name } = other.identity
         beacons.push({ id, name, x, y, z })
       }
-      if (other !== t && distance(t.p, other.p) < 930) players.push(packOther(other.other()))
+      if (other !== t && distance(t.p, other.p) < 930) {
+        players.push(packOther(other.other()))
+        if (canShare(t, other)) {
+          const { id, name } = other.identity
+          ;(frame.self.share ??= []).push({
+            id,
+            name,
+            water: Math.round(100 * other.life.water),
+            flasks: other.j.flasks ?? 0,
+          })
+        }
+      }
       for (const fx of other.battle.flashes) {
         if (fx.remaining <= 0 || Math.min(distance(fx.from, t.p), distance(fx.to, t.p)) > 1800) continue
         // Only the wearer gets a camera flash. The other players see a
@@ -146,6 +157,7 @@ export class Snapshot {
       frame.ledger = ledger
     }
     const inventory = {
+      solari: t.j.solari,
       alarms: t.j.alarms,
       ammo: t.j.ammo,
       flasks: t.j.flasks,

@@ -62,9 +62,27 @@ test('a triggered front stays on the same trajectory when an observer flies thro
 import { dustWeather } from '../src/storm.ts'
 test('weather is shared by world clock, bounded and continuous across bands', () => {
   const sample = (seed) => Array.from({ length: 1800 }, (_, i) => dustWeather(seed, i))
+
   const levels = sample(71)
   assert.deepEqual(levels, sample(71))
   assert.notDeepEqual(levels, sample(72))
   assert.ok(Math.max(...levels) > 0.6 && Math.max(...levels) < 1 && Math.min(...levels) > 0.07)
   for (let i = 1; i < levels.length; i++) assert.ok(Math.abs(levels[i] - levels[i - 1]) < 0.07)
+})
+
+test('light haze persists between passing dust banks without turning every day into a storm', () => {
+  let thick = 0,
+    clear = 0,
+    total = 0
+  for (let seed = 0; seed < 100; seed++) {
+    for (let t = 0; t < 1800; t += 4) {
+      const density = dustWeather(seed, t)
+      assert.ok(density >= 0.114 && density < 1)
+      if (density > 0.4) thick++
+      if (density < 0.22) clear++
+      total++
+    }
+  }
+  assert.ok(thick / total > 0.26 && thick / total < 0.36)
+  assert.ok(clear / total > 0.5)
 })

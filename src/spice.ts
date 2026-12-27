@@ -6,15 +6,13 @@ import { burrows, chamber, shelter } from './landmarks.ts'
 import { talkHeight } from './people/lessons.ts'
 import type { Person } from './people/patrol.ts'
 import type { Player } from './player.ts'
-import { sandShift } from './wake.ts'
 import type { EngineSound } from './works/machinery.ts'
-import type { WormView } from './worm.ts'
 
 // A deck belongs to a single life. Only the player who inhaled the dust or
 // accepted the food receives the draw. The film itself never crosses the socket.
 export const glimpses = ['palace', 'sanctuary', 'jaws', 'crossing', 'reserves', 'night', 'pool'] as const
 export type Glimpse = (typeof glimpses)[number]
-export type Source = 'storm' | 'worm' | 'wings' | 'harvester' | 'blast' | 'meal'
+export type Source = 'storm' | 'wings' | 'harvester' | 'blast' | 'meal'
 export type Vision = { scene: Glimpse; source: Source }
 export const dishes = ['spice bread', 'dates steeped in spice', 'spiced lentils'] as const
 export type Meal = { id: string; dish: number }
@@ -27,7 +25,6 @@ export type SpiceMemory = {
 
 type Dust = {
   wind: number
-  waves: readonly WormView[]
   engines: readonly EngineSound[]
   flight: Flight
   fleet?: Flight[]
@@ -42,10 +39,7 @@ export function disturbance(p: Direction, dust: Dust): Exclude<Source, 'meal'> |
     if (f.kind !== 'blast' && f.kind !== 'crash' && f.kind !== 'collapse') continue
     if (Math.abs(f.to.y - p.y) <= 9 && distance(f.to, p) < (f.kind === 'blast' ? 23 : 37)) return 'blast'
   }
-  // Use the actual bow wave and wake, including the annulus around a
-  // sinkhole. A submerged worm en route to a distant strike is silent here.
-  for (const w of dust.waves)
-    if (w.fade > 0.05 && Math.abs(sandShift(w, p.x, p.z)) > 0.065) return 'worm'
+  // A worm wake alone must never obscure the player's escape window.
   const { sentry } = dust.flight
   const downwash = (q: Direction) => Math.abs(q.y - p.y) < 32 && distance(p, q) < 39
   if (
@@ -135,7 +129,7 @@ export class Spice {
     }
     this.clear = 0
     if (m.inCloud || now < (m.nextBreath ?? 0)) return
-    const rate = source === 'blast' ? 12 : source === 'worm' ? 5 : source === 'wings' ? 3 : 1
+    const rate = source === 'blast' ? 12 : source === 'wings' ? 3 : 1
     this.dose += dt * rate * (0.54 + spice)
     if (this.dose < 1) return
     m.inCloud = true

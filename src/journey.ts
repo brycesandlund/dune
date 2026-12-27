@@ -42,6 +42,7 @@ export interface Journey {
   damage?: Record<string, number>
   releasedAt?: number
   alarms?: import('./people/alarm.ts').Alarms
+  solari?: number
   flasks?: number
   fuel?: number
   ammo?: import('./stores.ts').Armory

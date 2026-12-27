@@ -60,7 +60,9 @@ export function ridingCoat(outfit: number, s: number) {
     m,
     c,
     [
-      [-thigh, 0.129, 0.155, -0.009, s * 0.02],
+      // Tuck the upper fold inside the skirt so it cannot poke back
+      // through the pleats when the knee is straight.
+      [-thigh, 0.113, 0.127, -0.009, s * 0.02],
       [-0.358, 0.136, 0.158, -0.012, s * 0.018],
       [-0.24, 0.126, 0.15, -0.013, s * 0.016],
       [-0.15, 0.124, 0.15, -0.006, s * 0.01],
@@ -70,7 +72,7 @@ export function ridingCoat(outfit: number, s: number) {
     0.047,
     24,
   )
-  m.oval(c, s * 0.018, -thigh, -0.005, 0.134, 0.146, 0.154, 22)
+  m.oval(c, s * 0.018, -thigh, -0.009, 0.119, 0.134, 0.133, 22)
   return m
 }
 export function gaiter(outfit: number, s: number) {
@@ -102,7 +104,7 @@ export function gaiter(outfit: number, s: number) {
   drape(
     m,
     clothDye(outfit),
-    [profile(-h), profile(-h * 0.75), profile(0), [0.06, 0.129, 0.147, -0.01, s * 0.018]],
+    [profile(-h), profile(-h * 0.75), profile(0), [0.06, 0.111, 0.126, -0.01, s * 0.018]],
     0.045,
     24,
   )

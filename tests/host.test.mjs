@@ -6,8 +6,10 @@ import { join } from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import WebSocket from 'ws'
+import { generateName, restoredName, travellerName } from '../src/people/names.ts'
 import { openingTime } from '../src/cycle.ts'
-import { multiplayer } from '../server/hub.mjs'
+import { multiplayer, onHost } from '../server/hub.mjs'
+import { playParams } from '../src/visits.ts'
 import { meeting } from '../server/meeting.ts'
 import { trial } from '../src/trial/duel.ts'
 import { openStore } from '../server/store.mjs'
@@ -815,6 +817,46 @@ test('music access follows the joined device and expires at disconnect', async (
   assert.equal(allowed(a), false)
 })
 
+test('diagnostics check the socket, leave LAN players in the shared world and keep graphics settings', async (t) => {
+  const address = '192.168.1.200'
+  const req = (remoteAddress, host, localAddress = address) => ({
+    headers: { host: host + ':5173' },
+    socket: { remoteAddress, localAddress },
+  })
+  for (const address of ['127.0.0.1', '::1', '::ffff:127.0.0.1'])
+    assert.ok(onHost(req(address, 'localhost', address)))
+  assert.ok(onHost(req(address, address)))
+  assert.ok(onHost(req('::ffff:' + address, address)))
+  assert.ok(!onHost(req('192.168.1.34', address)))
+  assert.ok(!onHost(req('192.168.1.34', 'localhost')))
+  assert.ok(!onHost(req('::ffff:192.168.1.34', '127.0.0.1')))
+  assert.ok(!onHost(req('127.0.0.1', 'example.com')))
+  const query =
+    '?seed=123&stream&region=gate&storm&instruments&hud&kit=1&campaign=trial&at=40&hour=23&water=1&webgl&noaa&res=720'
+  assert.deepEqual([...playParams(query, false).keys()], ['webgl', 'noaa', 'res'])
+  assert.equal(playParams(query, true).get('campaign'), 'trial')
+  const h = await host(t)
+  const endpoint = h.origin + '/api/access'
+  const local = await fetch(endpoint)
+  assert.match(local.headers.get('cache-control'), /no-store/)
+  assert.deepEqual(await local.json(), { diagnostics: true })
+  const headers = { 'X-Forwarded-For': '127.0.0.1' }
+  assert.deepEqual(await (await fetch(endpoint, { headers })).json(), { diagnostics: false })
+  const cross = await fetch(endpoint, { headers: { Origin: 'http://example.com' } })
+  assert.deepEqual(await cross.json(), { diagnostics: false })
+  for (const path of ['/api/rehearsal', '/api/dialogue'])
+    assert.equal((await fetch(h.origin + path, { headers })).status, 403)
+
+  const { cookie } = await h.visit()
+  const ws = new WebSocket(h.url, { headers: { ...headers, Origin: h.origin, Cookie: cookie } })
+  t.after(() => ws.terminate())
+  await once(ws, 'open', { signal: timeout() })
+  const reply = next(ws)
+  ws.send(JSON.stringify({ type: 'join', protocol: PROTOCOL, seed: 7109, sex: 'woman', visit: 'nima' }))
+  assert.match((await reply).message, /Unknown visit/)
+  assert.equal(h.game.worlds.size, 0)
+})
+
 test('only local same-origin practice prompts can use the unsaved dialogue route', async (t) => {
   const turns = []
   const voices = Object.assign(
@@ -850,4 +892,133 @@ test('only local same-origin practice prompts can use the unsaved dialogue route
   assert.equal((await (await request(prompt)).json()).words, 'On the left.')
   assert.deepEqual(turns, [[prompt, 'local-practice']])
   assert.equal(h.game.worlds.size, 0)
+})
+
+test('the host derives a unique name from a generated code and keeps it across reconnects', async (t) => {
+  const h = await host(t)
+  const a = await h.visit(),
+    b = await h.visit()
+  const appearance = { nameCode: generateName('woman', 'fierce desert storm'), outfit: 95 }
+  for (const invalid of [
+    { name: 'Nickname', outfit: 95 },
+    { ...appearance, name: 'Custom' },
+    { ...appearance, nameCode: 99999 },
+    { ...appearance, outfit: 96 },
+    { ...appearance, outfit: 3.5 },
+  ])
+    assert.equal((await h.enter(b.cookie, 505, 'woman', { appearance: invalid })).packet.type, 'error')
+  const c = await h.enter(a.cookie, 505, 'woman', { appearance })
+  const { id } = c.packet.identity
+  assert.deepEqual(c.packet.identity, {
+    name: travellerName('woman', appearance.nameCode),
+    outfit: 95,
+    id,
+    sex: 'woman',
+  })
+  const duplicate = { appearance: { ...appearance, outfit: 3 } }
+  assert.match((await h.enter(b.cookie, 505, 'woman', duplicate)).packet.message, /taken/)
+  const room = h.room(505)
+  const life = room.party.values().next().value
+  life.j.solari = 21
+  await disconnect(c)
+  h.advance(GRACE_MS + 1)
+  assert.match((await h.enter(b.cookie, 505, 'woman', duplicate)).packet.message, /taken/)
+  const edit = { nameCode: generateName('woman', 'river'), outfit: 6 }
+  const back = await h.enter(a.cookie, 505, 'woman', { appearance: edit, session: 'mine' })
+  assert.deepEqual(back.packet.identity, {
+    name: travellerName('woman', edit.nameCode),
+    outfit: 6,
+    id,
+    sex: 'woman',
+  })
+  assert.equal(back.packet.frame.inventory.solari, 21)
+  await disconnect(back)
+  const again = await h.enter(a.cookie, 505, 'woman', { appearance, resume: id, session: 'mine' })
+  assert.deepEqual(again.packet.identity, back.packet.identity)
+  assert.equal((await h.visit(a.cookie)).data.worlds[0].outfit, 6)
+})
+
+test('returning legacy travellers keep their life and equipment but only publish a generated name', async (t) => {
+  const h = await host(t)
+  const a = await h.visit()
+  const c = await h.enter(a.cookie, 707, 'man')
+  const { id } = c.packet.identity
+  const r = h.room(707)
+  const [traveller] = r.party.values()
+  const nickname = 'Custom Nickname 91'
+  const name = travellerName('man', restoredName('man', nickname))
+  traveller.identity.name = nickname
+  traveller.identity.outfit = 46
+  traveller.j.solari = 18
+  traveller.j.marks.push('maula')
+  r.dirty = true
+  await disconnect(c)
+  h.advance(GRACE_MS + 1)
+  assert.equal((await h.visit(a.cookie)).data.worlds[0].name, name)
+  const back = await h.enter(a.cookie, 707, 'man', { resume: id })
+  assert.deepEqual(back.packet.identity, { id, sex: 'man', name, outfit: 46 })
+  assert.equal(back.packet.frame.inventory.solari, 18)
+  assert.ok(back.packet.frame.inventory.marks.includes('maula'))
+})
+
+test('respawning after a wipe abandons one life, keeps the same world and invalidates its old rescue', async (t) => {
+  const h = await host(t, ':memory:', 100, null, true)
+  const a = await h.visit(),
+    b = await h.visit(),
+    seed = a.data.current
+  const first = await h.enter(a.cookie, seed)
+  const second = await h.enter(b.cookie, seed)
+  const r = h.room(seed)
+  const [old, friend] = r.party.values()
+  const id = old.identity.id
+  async function respawn(which) {
+    const packet = next(first.ws)
+    first.ws.send(JSON.stringify({ type: 'respawn', id: which }))
+    return await packet
+  }
+  assert.deepEqual(await respawn(id), { type: 'respawned' })
+  assert.equal(r.party.size, 2)
+  const origin = { ...old.origin }
+  old.p.x += 5
+  old.p.z -= 8
+  old.life.water = 0.07
+  old.j.solari = 4
+  old.j.flasks = 1
+  old.j.marks.push('sword', 'ride')
+  old.found.push('scope:19')
+  old.salvaged.add('s123')
+  old.threads.memory = { turns: [['me', 'you']], memory: 'our secret' }
+  friend.j.solari = 67
+  r.down(old, 'combat', 100)
+  r.down(friend, 'thirst', 100)
+  const frame = next(first.ws),
+    sync = next(second.ws)
+  h.advance(80)
+  const dest = (await frame).nextSeed
+  assert.ok(dest && dest === (await sync).nextSeed)
+  const clock = r.time
+  const { life } = await respawn(id)
+  const fresh = Array.from(r.party.values()).find((v) => v !== friend)
+  assert.ok(fresh)
+  assert.equal(r.time, clock)
+  assert.equal(r.nextSeed, undefined)
+  assert.notEqual(life.identity.id, id)
+  assert.deepEqual(life.identity, { ...old.identity, id: fresh.identity.id })
+  assert.equal(life.frame.self.x, origin.x)
+  assert.equal(life.frame.self.z, origin.z)
+  assert.equal(life.frame.self.water, 1)
+  assert.equal(life.frame.inventory.solari, 100)
+  assert.deepEqual(life.frame.inventory.found, [])
+  assert.deepEqual(life.frame.inventory.marks, [])
+  assert.equal(fresh.salvaged.size, 0)
+  assert.deepEqual(life.conversations, [])
+  assert.equal(friend.j.solari, 67)
+  assert.ok(friend.down)
+  assert.equal((await h.visit(a.cookie, '/new', { next: dest })).status, 409)
+  r.down(fresh, 'worm', 180)
+  assert.deepEqual(await respawn(id), { type: 'respawned' })
+  assert.ok(fresh.down)
+  fresh.revive()
+  assert.deepEqual(await respawn(fresh.identity.id), { type: 'respawned' })
+  assert.equal((await h.visit(a.cookie)).data.worlds[0].id, fresh.identity.id)
 })

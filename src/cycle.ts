@@ -6,7 +6,9 @@ import { cellSeed, clamp, smooth, mix } from './geography.ts'
 export const DAY = 1800
 export const START = DAY / 4
 export function openingTime(seed: number) {
-  return START + ((cellSeed(seed, 963, 47) >>> 0) % ((10 * DAY) / 24))
+  // A shared morning between 06:00 and 09:00. Even the last start
+  // leaves at least nine hours of daylight before the first night.
+  return START + ((cellSeed(seed, 963, 47) >>> 0) / 4294967296) * ((3 * DAY) / 24)
 }
 const tau = Math.PI * 2
 const latitude = ((23 + 26 / 60) * Math.PI) / 180

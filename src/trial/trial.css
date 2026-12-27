@@ -10,7 +10,6 @@
     #hitShade,
     #dot,
     #armed,
-    #fieldKeys,
     #nearby,
     #speakMenu,
     #collect,
@@ -298,10 +297,11 @@ body:not(.play) #crucible {
     background: white;
   }
   .pit-taps {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
     position: absolute;
-    right: 2vw;
-    bottom: 12vh;
+    right: var(--in-r, 2vw);
+    bottom: var(--in-b, 12vh);
     gap: 6px;
   }
   .pit-taps button {

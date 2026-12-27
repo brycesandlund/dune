@@ -1,3 +1,21 @@
+// Resolve access before reading any unsaved scene switches. Renderer
+// preferences remain shareable, including on a phone using the LAN link.
+export async function diagnosticAccess() {
+  try {
+    const res = await fetch('/api/access', { cache: 'no-store', signal: AbortSignal.timeout(3000) })
+    return res.ok && (await res.json()).diagnostics === true
+  } catch {
+    return false
+  }
+}
+export function playParams(search: string, allowed: boolean) {
+  const params = new URLSearchParams(search)
+  if (!allowed)
+    for (const key of Array.from(params.keys()))
+      if (!['res', 'webgl', 'noaa'].includes(key)) params.delete(key)
+  return params
+}
+
 // Preview locations always open without a save session. Keep these easy
 // to reach via the pause menu, with ordinary links for sharing a view.
 const places = [

@@ -36,6 +36,7 @@ export function unpack(mask: number) {
 export const rackId = (p: { x: number; z: number }) => 's' + Math.round(p.x) + ',' + Math.round(p.z)
 export type Sex = 'man' | 'woman'
 export type Identity = { id: string; name: string; sex: Sex; outfit: number }
+export type Appearance = { nameCode: number; outfit: number }
 export type Entry = Identity & { seed: number; down: boolean; left: number }
 export type Profile = { current: number; worlds: Entry[] }
 export const meetings = ['nima', 'elya', 'hadir', 'varro', 'sura', 'ordan'] as const
@@ -43,18 +44,21 @@ export type Meeting = (typeof meetings)[number]
 // A previous tab can reconnect after a host restart. Check before loading
 // a life so players always have the matching resource HUD and controls.
 // Bump when changing generated locations too. Pickup IDs can survive a map change.
-export const PROTOCOL = 8
+export const PROTOCOL = 10
 export type Join = {
   type: 'join'
   protocol: typeof PROTOCOL
   visit?: Meeting
   seed: number
   sex: Sex
+  appearance?: Appearance
   session?: string
   resume?: string
 }
 export type Action =
   | { kind: 'jump' | 'rise' | 'mount' | 'shield' | 'refill' | 'drink' | 'float' | 'burner' | 'signal' }
+  | { kind: 'buy'; id: string; item: import('../market.ts').Ware }
+  | { kind: 'share'; id: string; gift: 'water' | 'flask' }
   | { kind: 'cycle' }
   | { kind: 'drop'; item: HandItem }
   | { kind: 'thumper'; diameter: number }
@@ -93,6 +97,7 @@ export type Self = Pose & {
   trial?: import('../trial/duel.ts').Trial
   ack: number
   rescue?: string
+  share?: { id: string; name: string; water: number; flasks: number }[]
   meal?: import('../spice.ts').Meal
   sight?: import('../campaign/state.ts').Sight
   floating?: boolean
@@ -164,6 +169,7 @@ export type Actor = [
 ]
 export type Effects = Flash & { id: number }
 export type Journal = {
+  solari?: number
   alarms?: import('../people/alarm.ts').Alarms
   ammo?: import('../stores.ts').Armory
   flasks?: number
@@ -389,4 +395,10 @@ export type Notice =
   | { type: 'expired'; trial?: boolean; nextSeed?: number }
   | { type: 'error'; message: string }
 export type Gathering = { type: 'gathering'; count: number; host: boolean }
-export type Packet = Welcome | WireFrame | Notice | Gathering | { type: 'regroup'; nextSeed: number }
+export type Packet =
+  | Welcome
+  | { type: 'respawned'; life?: Welcome }
+  | WireFrame
+  | Notice
+  | Gathering
+  | { type: 'regroup'; nextSeed: number }

@@ -12,7 +12,13 @@ const causes: Record<Cause, string> = {
   blast: 'Caught in the blast',
   'water of life': 'Poisoned',
 }
-export function presence(channel: Channel, p: Player, quiet: () => void, resume: () => void) {
+export function presence(
+  channel: Channel,
+  p: Player,
+  canTest: boolean,
+  quiet: () => void,
+  resume: () => void,
+) {
   const { identity } = channel
   const chat = el('speak') as HTMLFormElement,
     messages = el('voices'),
@@ -35,6 +41,22 @@ export function presence(channel: Channel, p: Player, quiet: () => void, resume:
     url.searchParams.delete('seed')
     location.replace(url)
   }
+  const restart = el('restartLife')
+  const respawn = el('respawn') as HTMLButtonElement
+  const confirm = el('confirmRespawn')
+  const cancel = el('keepWaiting')
+  function choose(ask: boolean) {
+    respawn.hidden = ask
+    confirm.hidden = !ask
+    if (ask) cancel.focus()
+  }
+  respawn.onclick = () => choose(true)
+  cancel.onclick = () => choose(false)
+  el('startOver').onclick = () => {
+    choose(false)
+    channel.respawn()
+  }
+  let lastLife = identity.id
   const nextWorld = el('newWorld') as HTMLButtonElement
   nextWorld.onclick = async () => {
     const destination = channel.nextSeed
@@ -66,6 +88,7 @@ export function presence(channel: Channel, p: Player, quiet: () => void, resume:
     words.focus()
   }
   el('speakMenu').onclick = open
+  el('closeChat').onclick = () => close()
   function close(lock = true) {
     if (!typing()) return
     words.blur()
@@ -164,7 +187,7 @@ export function presence(channel: Channel, p: Player, quiet: () => void, resume:
       if (current) el('downCause').textContent = causes[current.cause]
       if (wasDown && !down) enter.querySelector('span')!.textContent = 'Resume'
       el('speakMenu').hidden = !online
-      el('diagnostics').hidden = down || !online
+      el('diagnostics').hidden = !canTest || down || !online
       paused.hidden = !!current || !online
       paused.textContent =
         wasDown && !down ? 'Revived  ·  World live' : 'World live  ·  You remain vulnerable'
@@ -174,7 +197,18 @@ export function presence(channel: Channel, p: Player, quiet: () => void, resume:
         el('share').hidden = true
       }
     }
+    restart.hidden = !current || !channel.online || !!ended || !!channel.visit || !!channel.practice
+    if (restart.hidden && !confirm.hidden) choose(false)
+    if (lastLife !== channel.identity.id) {
+      lastLife = channel.identity.id
+      paused.textContent = 'New life  ·  Back at your starting point'
+      enter.querySelector('span')!.textContent = 'Enter desert'
+    }
     if (current) {
+      if (respawn.disabled !== channel.respawning) {
+        respawn.disabled = channel.respawning
+        respawn.textContent = channel.respawning ? 'Respawning…' : 'Respawn at starting point'
+      }
       const next = countdown(current.left)
       if (timer !== next) panel.querySelector('time')!.textContent = timer = next
     }
@@ -185,5 +219,5 @@ export function presence(channel: Channel, p: Player, quiet: () => void, resume:
     }
     return down
   }
-  return { key, hear, rescue, typing, close, update }
+  return { key, hear, rescue, typing, open, close, update }
 }

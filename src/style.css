@@ -1110,7 +1110,7 @@ body:has(:is(#talk, #field, #scope, #inventory, #tuning):not([hidden])) #stores 
     0 1px 4px #090704,
     0 0 6px #1a1008c9;
 }
-body:has(#paracompass:not([hidden])) #stores {
+body:not(.touch):has(#paracompass:not([hidden])) #stores {
   bottom: calc(5vh + clamp(152px, 21.5vh, 248px) + 1em);
 }
 #rounds,
@@ -1170,7 +1170,7 @@ body:has(#paracompass:not([hidden])) #stores {
     right: 14px;
     font-size: 11px;
   }
-  body:has(#paracompass:not([hidden])) #stores {
+  body:not(.touch):has(#paracompass:not([hidden])) #stores {
     bottom: calc(5vh + clamp(108px, 32vw, 140px) + 0.8em);
   }
 }
@@ -1214,7 +1214,7 @@ body:has(#paracompass:not([hidden])) #stores {
   color: #ffe8bf;
   pointer-events: none;
 }
-body:has(#mapHabitat:not([hidden])) #stores {
+body:not(.touch):has(#mapHabitat:not([hidden])) #stores {
   margin-bottom: 28px;
 }
 #mapHabitat {
@@ -1328,7 +1328,7 @@ body:has(#mapHabitat:not([hidden])) #stores {
   inset: 43%;
 }
 @media (max-width: 1400px) {
-  body:has(#paracompass:not([hidden]), #hydration:not([hidden])) #hint {
+  body:not(.touch):has(#paracompass:not([hidden]), #hydration:not([hidden])) #hint {
     max-width: calc(100vw - clamp(410px, 52vh, 600px));
   }
 }
@@ -1346,7 +1346,8 @@ body:has(#mapHabitat:not([hidden])) #stores {
     left: calc(100% + 0.35em);
     font-size: 14px;
   }
-  body:has(#paracompass:not([hidden]), #hydration:not([hidden]), #stores > div:not([hidden])) #hint {
+  body:not(.touch):has(#paracompass:not([hidden]), #hydration:not([hidden]), #stores > div:not([hidden]))
+    #hint {
     /* Keep the top clear for the day and campaign objective. Fit hints
        between the instruments, or just above them on narrow screens. */
     bottom: calc(5vh + 244px);
@@ -1491,23 +1492,68 @@ body:has(#tuning:not([hidden])) #collect {
   letter-spacing: 0.03em;
   min-width: 120px;
 }
-#fieldKeys {
-  position: fixed;
-  top: 18px;
-  left: 2vw;
+#controls h3 {
   display: flex;
-  max-width: calc(96vw - 64px);
-  flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 12px;
+  margin: 17px 0 9px;
+  color: #edd1a8;
+  text-transform: uppercase;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.23em;
 }
-#fieldKeys button {
-  background: #140d08c4;
-  border: 1px solid #ffffff63;
-  padding: 11px;
-  letter-spacing: 0.03em;
+#controls h3::after {
+  content: '';
+  height: 1px;
+  background: #d9ba8d44;
+  flex: auto;
 }
 #controls dl {
-  row-gap: clamp(6px, 1.15vh, 14px);
+  gap: clamp(6px, 1vh, 11px) 14px;
+  margin: 0;
+  line-height: 1.28;
+  font-size: 15px;
+}
+#controls dd {
+  font-size: 13px;
+  letter-spacing: 0.025em;
+}
+#dialogueNotice {
+  margin: 18px 0 4px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+@media (min-width: 680px) and (max-height: 520px) {
+  #panel:has(#controls:not([hidden])) {
+    width: min(748px, 92vw);
+    margin: auto;
+    padding: 12px 24px;
+  }
+  #panel:has(#controls:not([hidden])) .bar {
+    margin-bottom: 0;
+  }
+  #guide {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 30px;
+  }
+  #controls h3 {
+    margin: 8px 0 6px;
+  }
+  #controls dl {
+    font-size: 14px;
+    row-gap: 4px;
+  }
+  #controls dd {
+    font-size: 12px;
+  }
+  #dialogueNotice {
+    margin-top: 9px;
+  }
+  #controls:not([hidden]) + #back {
+    height: 40px;
+  }
 }
 @media (max-height: 520px) {
   #tuning {

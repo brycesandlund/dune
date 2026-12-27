@@ -582,13 +582,16 @@ export async function createWorld(
   }
   bindMaps()
   let changed = -Infinity
-  function replace(lightProjection: Light, next: Uint8Array, ridgeLight: Uint8Array) {
+  let upload: { light: Light; map: Uint8Array; ridge: Uint8Array; row: number } | undefined
+  function replace(lightProjection: Light, next: Uint8Array, ridgeLight: Uint8Array, staged = false) {
+    // A terrain shift also supersedes any partial update to the old window.
+    upload = undefined
     ranges.relight(ridgeLight)
     prior = current
     current = lightProjection
     terrain.shadows = next
     ;[previous, shadows] = [shadows, previous]
-    shadows.update(next)
+    if (!staged) shadows.update(next)
     changed =
       Math.hypot(center.x - oldCenter.x, center.y - oldCenter.y) < 300 ? performance.now() : -Infinity
     bindMaps()
@@ -608,12 +611,39 @@ export async function createWorld(
       replace(batch.light, batch.field.shadows, batch.ridge)
     },
     (lightProjection, next, ridgeLight) => {
-      oldCenter.copyFrom(center)
-      replace(lightProjection, next, ridgeLight)
+      // On WebGL, uploading all 13 MiB of shadow data in one go can
+      // block a frame. Once the crossfade ends, the previous map is
+      // idle and can be filled in strips. Keep using the current light
+      // for both simulation and rendering until every row is ready.
+      if (!engine.isWebGPU && performance.now() - changed >= 1000)
+        upload = { light: lightProjection, map: next, ridge: ridgeLight, row: 0 }
+      else {
+        oldCenter.copyFrom(center)
+        replace(lightProjection, next, ridgeLight)
+      }
     },
   )
   function advance(x: number, z: number, state: Sky) {
     skyState = state
+    if (upload) {
+      const { light, map, ridge, row } = upload
+      const target = previous.getInternalTexture()
+      const end = Math.min(N, row + 224)
+      if (target)
+        engine.updateTextureData(
+          target,
+          map.subarray(row * LANES, end * LANES),
+          0,
+          row,
+          LANES,
+          end - row,
+        )
+      upload.row = end
+      if (!target || end === N) {
+        oldCenter.copyFrom(center)
+        replace(light, map, ridge, !!target)
+      }
+    }
     const next = projection(state.key)
     const distance = Math.abs(next.angle - current.angle) + 0.4 * Math.abs(next.shear - current.shear)
     const refresh =
@@ -621,7 +651,7 @@ export async function createWorld(
       next.reverse !== current.reverse ||
       distance > 0.01 ||
       (distance > 0.0015 && performance.now() - changed >= 1050)
-    return stream.update(x, z, next, refresh)
+    return stream.update(x, z, next, !upload && refresh)
   }
   function exposure(x: number, z: number) {
     if (shelter(x, terrain.sample(x, z) + 1, z) > 0.16) return 0

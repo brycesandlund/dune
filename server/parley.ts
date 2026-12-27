@@ -83,7 +83,7 @@ function request(
   const situation = [
     'Arrakeen: ' + (w.conquest ? 'under permanent Harkonnen rule' : chapter(w, room.time)) + '.',
     w.garrison
-      ? 'Eliminating the entire occupation also frees the north without a southern army. Fresh troops arrive at dawn. Field notes list the remaining ' +
+      ? 'Eliminating the entire occupation also frees the north without a southern army. Fresh troops arrive at dawn. Remaining forces include ' +
         w.garrison.harkonnen +
         ' Harkonnen and ' +
         w.garrison.sardaukar +
@@ -95,6 +95,9 @@ function request(
     w.lost.length + ' of ' + w.sieges.length + ' northern refuges have fallen.',
     'The traveller ' +
       (enlisted(t.j) ? 'serves House Harkonnen.' : 'has made no oath to the occupiers.'),
+    has(t.j, 'notes')
+      ? 'The traveller carries field notes with bearings.'
+      : 'The traveller has no field notes. Give directions by landmarks.',
     'Learned: ' +
       (['step', 'blade', 'ride', 'voice', 'vault', 'memory'] as const)
         .filter((k) => has(t.j, k))

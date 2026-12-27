@@ -96,6 +96,7 @@ export function campaignAction(w: War, p: Player, time: number, j: Journey, send
 const angle = (p: Player, at: { x: number; z: number }) => Math.atan2(at.x - p.x, at.z - p.z)
 export function campaignHud(audio: Soundscape) {
   const eye = document.getElementById('afterimage')!
+  const touch = matchMedia('(pointer: coarse)').matches
   const dim = document.getElementById('dimBurn') as HTMLInputElement
   const bar = document.getElementById('situation')!
   const line = bar.querySelector('strong')!
@@ -174,8 +175,12 @@ export function campaignHud(audio: Soundscape) {
     ) {
       heading = 'Prefect Ordan'
       info = j.marks.includes(writ)
-        ? 'The Trial awaits   ·   E to enter'
-        : 'Keep weapons away and shield off   ·   E to speak'
+        ? touch
+          ? 'The Trial awaits   ·   Tap to enter'
+          : 'The Trial awaits   ·   E to enter'
+        : touch
+          ? 'Keep weapons away and shield off   ·   Tap to speak'
+          : 'Keep weapons away and shield off   ·   E to speak'
       direction = angle(p, prefect)
     } else if (!heading && inSouth(p)) {
       heading = 'Southern hemisphere'
@@ -212,17 +217,26 @@ export function campaignHud(audio: Soundscape) {
               : 'The last Atreides line'
     } else if (!heading && !p.mounted && j.tool === 'thumper' && rangeTo(trail, p) < 80) {
       heading = 'South pass'
-      info = 'Face the arrow   ·   Tune to 60 m   ·   Enter to plant'
+      info = touch
+        ? 'Face the arrow   ·   Tune to 60 m   ·   Tap Plant'
+        : 'Face the arrow   ·   Tune to 60 m   ·   Enter to plant'
       direction = angle(p, crossing)
     } else if (!heading && !p.mounted && hooksDrawn(j) && rangeTo(trail, p) < 380) {
       const advice = castGuide(c.latest.worms, p)
       if (advice) {
         heading = advice.heading
-        info = advice.info
+        info = touch
+          ? advice.info
+              .replace('E   ·   Throw both hooks', 'Tap Cast')
+              .replace('Space to jump', 'Tap Leap')
+              .replace('E to cast', 'tap Cast')
+          : advice.info
         direction = advice.direction
       } else if (rangeTo(trail, p) < 80) {
         heading = 'South pass'
-        info = 'Face the arrow   ·   Q for thumper   ·   Click to tune'
+        info = touch
+          ? 'Face the arrow   ·   Next for thumper   ·   Tap Tune'
+          : 'Face the arrow   ·   Q for thumper   ·   Click to tune'
         direction = angle(p, crossing)
       }
     }

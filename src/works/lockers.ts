@@ -62,7 +62,7 @@ function rack(gear: Supply) {
   m.box(steel, 0, 1.238, 0.446, 1.398, 0.872, 0.126, 0.085)
   m.box(rubber, 0, 1.238, 0.368, 1.217, 0.723, 0.056, 0.049)
   m.box(iron, 0, 1.692, 0.389, 1.405, 0.086, 0.293, 0.037)
-  m.box(gear === 'handbook' ? mint : amber, 0, 1.68, 0.235, 0.909, 0.022, 0.037)
+  m.box(gear === 'handbook' || gear === 'notes' ? mint : amber, 0, 1.68, 0.235, 0.909, 0.022, 0.037)
   for (const s of sides) {
     m.box(steel, 0.671 * s, 1.264, 0.408, 0.047, 0.673, 0.11, 0.012)
     m.box(amber, 0.32 * s, 0.67, -0.473, 0.143, 0.017, 0.014)
@@ -70,7 +70,7 @@ function rack(gear: Supply) {
     m.rail(iron, [0.628 * s, 0.816, -0.41], [0.616 * s, 1.211, 0.386], 0.016)
   }
   m.post(iron, 0.638, 0.758, 0.415, 0.024, 1.485)
-  m.post(gear === 'handbook' ? mint : amber, 0.638, 1.98, 0.415, 0.025, 0.29, 8)
+  m.post(gear === 'handbook' || gear === 'notes' ? mint : amber, 0.638, 1.98, 0.415, 0.025, 0.29, 8)
   return m
 }
 // Leave the refill pack on the lower shelf after the equipment is gone.
@@ -241,6 +241,22 @@ function supplyModel(gear: Supply | HandTool) {
     m.box(rubber, 0, -0.14, -0.04, 0.477, 0.092, 0.177, 0.02)
     m.box(steel, 0, -0.14, -0.14, 0.115, 0.068, 0.02, 0.006)
     m.box(mint, 0, -0.14, -0.155, 0.082, 0.012, 0.01)
+    return m
+  }
+  if (gear === 'notes') {
+    const hide: Paint = [0.43, 0.19, 0.089]
+    // Leather over folded charts, a bound edge and a compass rose.
+    m.box([0.85, 0.683, 0.462], 0, 0, 0, 0.297, 0.385, 0.048, 0.004)
+    for (const s of sides) {
+      m.box(hide, 0, 0, s * 0.03, 0.325, 0.411, 0.016, 0.007)
+      m.box(brass, 0, s * 0.172, -0.04, 0.27, 0.006, 0.004)
+      m.rail(brass, [s * 0.066, 0, -0.042], [0, 0.112, -0.042], 0.005)
+      m.rail(brass, [s * 0.066, 0, -0.042], [0, -0.112, -0.042], 0.005)
+    }
+    m.box(brass, 0, 0, -0.042, 0.007, 0.254, 0.006)
+    m.box(brass, 0, 0, -0.042, 0.175, 0.007, 0.006)
+    m.box([0.13, 0.074, 0.047], -0.149, 0, 0, 0.04, 0.414, 0.088, 0.008)
+    m.box(brass, 0.149, 0, 0, 0.046, 0.053, 0.088, 0.006)
     return m
   }
   if (gear === 'handbook') {

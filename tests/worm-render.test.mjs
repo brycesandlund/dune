@@ -6,7 +6,64 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
+import { Wake } from '../src/wake.ts'
 import { maxWorms } from '../src/worm.ts'
+import { inWormView, PlumeClock } from '../src/wormDetail.ts'
+
+test('distant off-camera approaches skip work, retaining camera edges and near passes', () => {
+  const camera = {
+    position: { x: 0, y: 2, z: 0 },
+    rotation: { x: 0, y: 0, z: 0 },
+    maxZ: 4400,
+    fov: 1.12,
+  }
+  const visible = (x, z, radial = false) =>
+    inWormView({ x, z, height: 0, r: 25, speed: 40, age: 1, radial }, camera, 1.78)
+  assert.equal(visible(0, 1000), true)
+  assert.equal(visible(0, -1000), false)
+  assert.equal(visible(0, -235), true)
+  assert.equal(visible(0, 6000), false)
+  assert.equal(visible(1300, 1000), true)
+  assert.equal(visible(-2900, 900), false)
+  assert.equal(visible(0, -101, true), true)
+  camera.rotation.y = Math.PI / 2
+  assert.equal(visible(0, 1000), false)
+  assert.equal(visible(1000, 0), true)
+})
+
+test('a head that stops behind the camera retains visible airborne sand until the wake dissipates', () => {
+  const camera = {
+    position: { x: 0, y: 2, z: 0 },
+    rotation: { x: 0, y: 0, z: 0 },
+    maxZ: 4400,
+    fov: 1.12,
+  }
+  const wake = new Wake()
+  const view = { x: 0, z: -370, height: 0, r: 20, speed: 0, radial: false, impact: 0, lift: 0 }
+  for (let i = 0; i <= 20; i++) wake.sample({ ...view, z: 30 - i * 20, age: i * 0.25 })
+  const stop = { ...view, age: 5 }
+  assert.equal(inWormView(stop, camera, 1.78), false)
+  assert.equal(wake.span, 400)
+  assert.equal(inWormView(stop, camera, 1.78, wake.span), true)
+  wake.sample({ ...stop, age: 30 })
+  assert.equal(wake.span, 0)
+  assert.equal(inWormView(stop, camera, 1.78, wake.span), false)
+})
+
+test('lighting is staggered without decimating nearby animation, even after pausing or reusing a slot', () => {
+  const a = new PlumeClock(0),
+    b = new PlumeClock(0.6)
+  for (const c of [a, b]) assert.equal(c.next(0, 6), 'light')
+  assert.equal(a.next(0.017, 6), 'move')
+  assert.equal(b.next(0.017, 6), 'light')
+  assert.equal(a.next(0.017, 6), 'hold')
+  assert.equal(a.next(0.02, 40), 'hold')
+  assert.equal(a.next(0.09, 40), 'light')
+  assert.equal(a.next(0.098, 40), 'hold')
+  assert.equal(a.next(0.04, 40), 'light')
+  a.reset()
+  assert.equal(a.next(0.04, 40), 'light')
+})
 
 const hooks = shaderHooks()
 const { castShadows } = await import('../src/works/sun.ts')
@@ -33,6 +90,7 @@ test('concurrent worms share geometry but keep independent wakes as camera prior
   const ids = Array.from({ length: maxWorms }, () => ({}))
   const head = {
     age: 15,
+    speed: 41,
     z: 350,
     y: 0,
     height: 0,
@@ -50,7 +108,11 @@ test('concurrent worms share geometry but keep independent wakes as camera prior
   }
   const views = ids.map((id, i) => [id, { ...head, x: 200 * i, range: 350 + 200 * i }])
   const draw = (entries) => {
-    renderer.update(new Map(entries))
+    renderer.update(
+      new Map(entries),
+      { position: { x: 0, y: 1.7, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, maxZ: 4400, fov: 1.12 },
+      1.78,
+    )
     renderer.illuminate({ x: 0, y: 1, z: 0 }, { x: 0, y: 1.7, z: 0 }, 0.75, 1, 0)
     shadows.draw([], Vector3.Zero(), new Vector3(0.6, 0.8, 0))
     const count = entries.reduce((sum, [, v]) => sum + (v.radial ? 1 : 3), 0)

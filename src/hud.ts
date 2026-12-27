@@ -124,7 +124,7 @@ export function rescueHud(p: Player, beacons: Beacon[]) {
     }
   }
   bearing.style.display = nearest ? '' : 'none'
-  if (!nearest) return text('distressRange', 'Rescue · Tab')
+  if (!nearest) return text('distressRange', inSouth(p) ? 'Rescue · North' : 'Rescue · South')
   const dy = nearest.y - p.y
   const height = distance < 40 && Math.abs(dy) > 3 ? (dy > 0 ? ' above' : ' below') : ''
   text('distressRange', Math.round(distance) + ' m' + height)

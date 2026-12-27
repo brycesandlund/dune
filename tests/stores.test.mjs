@@ -64,7 +64,7 @@ test('flasks preserve the whole drink across the exact threshold, including a la
   assert.equal(j.flasks, 1)
 })
 
-test('the fourth flask stays on the shared post, auto-drink and reserves survive a save', () => {
+test('extra water stays on the shared post, auto-drink and reserves survive a save', () => {
   const { room, a, b } = pair()
   const site = district(room.seed, 0, 0)[0]
   position(room, a, site.x, site.z - 1.7)
@@ -73,11 +73,11 @@ test('the fourth flask stays on the shared post, auto-drink and reserves survive
   const take = { kind: 'take', id: site.id }
   for (let i = 0; i < 5; i++) act(room, a, take)
   assert.equal(a.j.flasks, 3)
-  assert.equal(supply(room, site.id, true).count, 1)
+  assert.equal(supply(room, site.id, true).count, 2)
   assert.ok(equipment(a.found).thermometer)
   act(room, b, take)
   assert.equal(b.j.flasks, 1)
-  assert.equal(supply(room, site.id, true).count, 0)
+  assert.equal(supply(room, site.id, true).count, 1)
   const { next, back } = restore(room, a)
   assert.equal(back.j.flasks, 3)
   back.life.water = 1 - reserve + 0.000001

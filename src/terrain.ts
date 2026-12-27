@@ -541,13 +541,15 @@ export class Terrain implements Field {
       j = Math.round((z - this.cz + HALF) / STEP)
     return this.light[(i + j * N) * 4 + 2]
   }
-  sample(x: number, z: number) {
-    const height = this.bed(x, z)
+  // Airborne dust can interpolate the loaded heightfield. Footing and
+  // collisions still follow the exact sand profile between grid vertices.
+  sample(x: number, z: number, refine = true) {
+    const height = this.bed(x, z, refine)
     if (!this.scour.count) return height
     const mark = this.scour.sample(x, z)
     return mark ? height + mark * this.sandWeight(x, z) : height
   }
-  private bed(x: number, z: number) {
+  private bed(x: number, z: number, refine = true) {
     if (Math.abs(x - this.cx) > HALF || Math.abs(z - this.cz) > HALF) {
       const sand = this.sand(x, z, undefined, this.outlying().sites)
       const grade = urbanFoundation(x, z)
@@ -558,6 +560,7 @@ export class Terrain implements Field {
     // Follow the continuous sand profile at crests, preserving the height
     // field at shared grid vertices and where exposed rock displaces the sand.
     if (
+      refine &&
       (dx !== 0 || dz !== 0) &&
       !this.light[k * 4 + 2] &&
       !this.light[(k + 1) * 4 + 2] &&

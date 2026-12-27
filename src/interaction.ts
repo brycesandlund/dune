@@ -1,4 +1,5 @@
 import { remainsName, yields } from './campaign/fieldLife.ts'
+import { merchant } from './market.ts'
 import { opposes } from './campaign/house.ts'
 import { talkHeight, talkRange } from './people/lessons.ts'
 import { fillAtWell, maxFlasks, refit, refitId, needsRefit } from './stores.ts'
@@ -8,6 +9,7 @@ import {
   has,
   award,
   draw,
+  inHand,
   type Journey,
   launch,
   released,
@@ -151,6 +153,7 @@ export function interaction(
             life.stillsuit = true
             hint = '  ·  Water recovery active'
           }
+          if (item.id === 'notes') hint = '  ·  Tab to read'
           if (item.id === 'handbook') hint = '  ·  Sandwalk learned  ·  Hold X'
           if (item.id === 'extractor') {
             draw(j, 'extractor')
@@ -158,8 +161,8 @@ export function interaction(
           }
           if (item.id === 'shield') hint = '  ·  Press H away from deep sand'
           if (Object.hasOwn(weapons, item.id)) {
+            hint = '  ·  Click to attack' + (inHand(j) ? '  ·  Q for next item' : '')
             draw(j, item.id as Weapon)
-            hint = '  ·  Click to attack  ·  Q for next item'
           }
           save()
           message(supplies[item.id] + hint, 3500)
@@ -192,7 +195,10 @@ export function interaction(
     if (person)
       return {
         label:
-          (!opposes(j, person) || person.post.id === 'prefect' ? 'Talk to ' : 'Command ') + person.label,
+          send && merchant(person.post) && !opposes(j, person)
+            ? 'Trade at Arrakeen market'
+            : (!opposes(j, person) || person.post.id === 'prefect' ? 'Talk to ' : 'Command ') +
+              person.label,
         run: () => journal.talk(person),
       }
   }

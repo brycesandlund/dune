@@ -55,6 +55,7 @@ body:has(#inventory:not([hidden])) :is(#collect, #hint, #armed, #dot, #paracompa
   flex: auto;
 }
 #packNotes,
+#packMemory,
 #openPack {
   color: var(--gold);
   font-size: 12px;
@@ -68,6 +69,10 @@ body:has(#inventory:not([hidden])) :is(#collect, #hint, #armed, #dot, #paracompa
   border: 1px solid var(--hair, #d9ba8d42);
   padding: 10px;
 }
+#packMemory {
+  margin-top: 12px;
+}
+#packMemory:hover,
 #packNotes:hover,
 #openPack:hover {
   color: var(--paper);
@@ -197,6 +202,9 @@ body:has(#inventory:not([hidden])) :is(#collect, #hint, #armed, #dot, #paracompa
 }
 #inventory #packHint {
   margin: 12px 0 0;
+}
+#inventory footer:has(#packDrop[hidden]) {
+  display: none;
 }
 #inventory footer {
   justify-content: space-between;

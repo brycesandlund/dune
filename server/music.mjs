@@ -59,8 +59,9 @@ function bytes(header, size) {
 export function localMusic(
   root = process.env.ERG_MUSIC_ROOT ?? join(homedir(), 'Downloads'),
   connected = () => false,
+  clock = () => performance.now(),
 ) {
-  let library
+  let library, lobbyStart
   return async function music(req, res, next) {
     if (req.url !== '/api/music' && !req.url?.startsWith('/api/music/')) return next()
     const fail = (code) => {
@@ -76,13 +77,16 @@ export function localMusic(
       res.setHeader('Content-Type', 'application/json')
       return res.end('{}')
     }
+    const opening = req.url === '/api/music/lobby'
+    const timing = opening && req.headers.accept === 'application/json'
+    const requested = timing ? clock() : 0
     let file
     try {
       if (list || !library) {
         const nextLibrary = await catalog(root)
         for (const [key, entry] of nextLibrary) {
           const prior = library?.get(key)
-          if (prior?.path === entry.path) entry.index = prior.index
+          if (prior?.path === entry.path) nextLibrary.set(key, prior)
         }
         library = nextLibrary
       }
@@ -92,7 +96,7 @@ export function localMusic(
           JSON.stringify(Object.fromEntries(Array.from(library, ([id, f]) => [id, f.title]))),
         )
       }
-      const opening = req.url === '/api/music/lobby'
+      if (opening) res.setHeader('Vary', 'Accept')
       const id = /^\/api\/music\/(\d{3})(?:\?from=(\d{1,7}))?$/.exec(req.url)
       const fromMs = opening ? 28000 : Number(id?.[2] ?? 0)
       const track = opening
@@ -113,6 +117,22 @@ export function localMusic(
         }
         const seek = await track.index
         offset = seek?.(fromMs)
+        if (timing) {
+          const loop = seek?.loop(fromMs)
+          if (!loop) return fail(416)
+          // One presentation clock even before a player or world exists.
+          // Muting, joining and re-reading the library never rewind it.
+          const now = clock()
+          lobbyStart ??= now
+          res.setHeader('Content-Type', 'application/json')
+          return res.end(
+            JSON.stringify({
+              ...loop,
+              elapsed: (now - lobbyStart) / 1000,
+              processing: (now - requested) / 1000,
+            }),
+          )
+        }
         if (offset === undefined || offset >= total) return fail(416)
       }
       const size = total - offset

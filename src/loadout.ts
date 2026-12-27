@@ -17,6 +17,18 @@ export function itemName(id: HandItem) {
   if (id === 'hooks') return 'Maker hooks'
   return supplies[id]
 }
+// A first tool goes straight into the hand. Mention cycling only when
+// another item is actually in use.
+export function toolHint(id: 'scope' | 'thumper' | 'burner' | 'extractor', held?: HandItem) {
+  const switchFirst = held && held !== id ? '  ·  Q to cycle' : ''
+  const action = {
+    scope: 'Click to look',
+    thumper: 'Click to tune',
+    burner: 'Click to plant',
+    extractor: 'E beside a fallen person or animal',
+  }[id]
+  return switchFirst + '  ·  ' + action
+}
 function usage(id: HandItem, j: Journey) {
   if (isGun(id)) {
     const { loaded, spare } = ammunition(j.ammo, id)
@@ -24,15 +36,15 @@ function usage(id: HandItem, j: Journey) {
   }
   switch (id) {
     case 'extractor':
-      return 'Click beside a body'
+      return 'Use beside a body'
     case 'hooks':
-      return has(j, 'ride') ? 'Jump, then E to cast' : 'Learn to ride first'
+      return has(j, 'ride') ? 'Jump, then cast' : 'Learn to ride first'
     case 'thumper':
-      return 'Click to tune, then plant'
+      return 'Tune, then plant'
     case 'scope':
-      return 'Click to look  ·  2× / 4× / 8×'
+      return 'Look  ·  2× / 4× / 8×'
     case 'burner':
-      return 'Click to plant  ·  12 s fuse'
+      return 'Plant  ·  12 s fuse'
     default:
       return 'Slice / stab  ·  ' + weapons[id].range + ' m'
   }
@@ -41,6 +53,11 @@ export function loadout(j: Journey, kit: Equipment, shared = true): Choice[] {
   return order
     .filter((id) => (shared || id !== 'burner') && ownsHandItem(j, id, kit))
     .map((id) => ({ id, label: itemName(id), use: usage(id, j) }))
+}
+// Used every frame by the touch HUD. Skip building labels and ammunition strings.
+export function canCycle(j: Journey, kit: Equipment, shared: boolean) {
+  const active = inHand(j)
+  return order.some((id) => id !== active && (shared || id !== 'burner') && ownsHandItem(j, id, kit))
 }
 export function cycle(j: Journey, kit: Equipment, shared = true) {
   const items = loadout(j, kit, shared)
@@ -84,6 +101,7 @@ export function passiveKit(j: Journey, kit: Equipment) {
   if (kit.thermometer) names.push('Thermometer')
   for (const k of ['chronometer', 'paracompass', 'hydration'] as const) if (kit[k]) names.push(labels[k])
   if (has(j, 'handbook')) names.push(supplies.handbook)
+  if (has(j, 'notes')) names.push(supplies.notes)
   return names
 }
 export function switchable(p: { mounted: boolean; free: boolean; footing: { down: boolean } }) {

@@ -29,7 +29,8 @@ test('gear, courses, water and the reserve are tied to the run and location', (t
     assert.ok(next, k)
     run = next
   }
-  const found = localBasins(run.seed, 0, 0).flatMap(camp).concat(buriedLoot().slice(0, 2))
+  const finds = localBasins(run.seed, 0, 0).flatMap(camp).concat(buriedLoot())
+  const found = [...new Map(finds.map((f) => [f.id, f])).values()]
   assert.deepEqual(found.map((f) => f.id).sort(), Object.keys(supplies).sort())
   assert.equal(at(run, 'stillsuit'), null)
   assert.equal(at(well(burrows[0]), 'memory'), null)

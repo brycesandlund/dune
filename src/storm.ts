@@ -45,11 +45,11 @@ export function dustWeather(seed: number, seconds: number) {
   const band = Math.floor(seconds / 240)
   const at = seconds - band * 240
   const roll = (key: number) => (cellSeed(seed, band, key) >>> 0) / 4294967296
-  const start = 10 + roll(470) * 75
-  const duration = 65 + roll(471) * 78
+  const start = 8 + roll(470) * 58
+  const duration = 88 + roll(471) * 72
   const phase = clamp((at - start) / duration)
-  const peak = roll(472) < 0.27 ? 0 : 0.35 + 0.47 * roll(473)
-  const background = 0.12 + 0.04 * Math.sin(seconds * 0.025 + (seed % 61))
+  const peak = roll(472) < 0.14 ? 0 : 0.34 + 0.43 * roll(473)
+  const background = 0.16 + 0.045 * Math.sin(seconds * 0.025 + (seed % 61))
   return (
     background +
     peak * smooth(Math.min(1, phase * 3, (1 - phase) * 3)) * (0.94 + 0.06 * Math.cos(at * 0.13))

@@ -13,7 +13,6 @@ const places: Record<Glimpse, string> = {
 
 const traces: Record<Source, string> = {
   storm: 'Spice on the wind',
-  worm: 'Spice in the wake',
   wings: 'Spice beneath the wings',
   harvester: 'Spice from the harvest',
   blast: 'Spice in the dust',

@@ -13,13 +13,17 @@ export interface Stock {
   spent: ReadonlySet<string> | ReadonlyMap<string, number>
 }
 export function supply(stock: Stock, id: string, water = false) {
-  return slots(stock, id, stock.provisions + (water ? 2 : 0))
+  return slots(stock, id, stock.provisions + (water ? 3 : 0))
 }
-// A weapon case holds one weapon. Extra players open mixed cases elsewhere
+// Weapons and field notes have one copy per case. Crews open mixed cases elsewhere
 // in the yard. Ammo and fuel still have separate service stocks per crew.
 export function rackSupply(stock: Stock, id: string, item: string, service = false) {
   if (service) return supply(stock, refitId(id))
-  return slots(stock, id, Object.hasOwn(weapons, item) ? 1 : stock.provisions)
+  return slots(
+    stock,
+    id,
+    Object.hasOwn(weapons, item) || item === 'burner' || item === 'notes' ? 1 : stock.provisions,
+  )
 }
 function slots(stock: Stock, id: string, capacity: number) {
   let count = 0,

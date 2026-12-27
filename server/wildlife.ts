@@ -14,7 +14,7 @@ import type { Traveller } from './character.ts'
 
 // Integrate a rate per second. Drum sand carries farther, but a group
 // should not roll once per listener for every footfall in the group.
-const encounterRate = 0.36
+const encounterRate = 0.18
 export function attraction(delta: number, dt: number, nearby: number) {
   const rate = Math.max(0, delta) / dt
   const signal = Math.min(rate, 0.12) + 0.12 * Math.max(0, rate - 0.12)

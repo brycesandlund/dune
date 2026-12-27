@@ -9,6 +9,8 @@ vec3 sandRoll(vec3 behind, vec3 rd, float end, float slot){
   bool ring=eruption.z>.5;
   if(eruption.y<.001 || (ring && (eruption.w<=-.27 || eruption.w>=4.5)))return behind;
   float r=maw.w;
+  float distanceToHead=length(eye.xz-maw.xz)-5.*r;
+  if(distanceToHead>=1400.)return behind;
   vec3 origin=vec3(maw.x,eruption.x,maw.z);
   vec3 rayStart=(eye-origin)/r;
   vec3 along=vec3(course.x,0.,course.y);
@@ -24,14 +26,18 @@ vec3 sandRoll(vec3 behind, vec3 rd, float end, float slot){
   if(start>=stop || start*r>1900.)return behind;
   float clock=course.z*sqrt(24./r);
   float drift=clock*.66;
-  float stepSize=(stop-start)/17.;
+  int steps=17;
+#ifdef TERRAIN_WORMS
+  if(wormCount>1 && (screenSize.y<900. || distanceToHead>400.))steps=11;
+#endif
+  float stepSize=(stop-start)/float(steps);
   float seed=randomPixel(gl_FragCoord.xy);
   vec2 shearUV=rd.xy*21.+rd.yz*13.+vec2(clock*.27,0.);
   float rollOffset=eddies(shearUV).x;
   vec3 scattered=vec3(0.);
   float through=1.;
-  float scale=(.89+course.w*.26)*(1.-smoothstep(1050.,1400.,length(eye.xz-maw.xz)-r*5.));
-  for(int i=0;i<17;i++){
+  float scale=(.89+course.w*.26)*(1.-smoothstep(1050.,1400.,distanceToHead));
+  for(int i=0;i<steps;i++){
     float offset=.16+.37*fract(seed+float(i)*.618034)+.47*rollOffset;
     float t=start+(offset+float(i))*stepSize;
     vec3 p=q+dir*t;

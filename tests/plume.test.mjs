@@ -4,6 +4,29 @@ import { DustLight, Plume, dustResolution } from '../src/plume.ts'
 import { Wake } from '../src/wake.ts'
 import { maxWormRadius } from '../src/worm.ts'
 
+test('a moving splat rectangle leaves no stale shadow and preserves the back of every ray', () => {
+  const light = new DustLight()
+  const n = dustResolution
+  for (const [u, v, w, r] of [
+    [5, 17.4, 0, 1.9],
+    [60.2, 4.3, 47.5, 1.65],
+    [24.7, 62.7, 17.9, 2.8],
+    [-1.1, 15, 6.4, 1.4],
+    [30, 30, 6, 50],
+  ]) {
+    light.reset({ x: 0, y: 1, z: 0 })
+    light.deposit(u, v, w, r, 0.87)
+    const field = light.field.slice(),
+      expected = new Uint8Array(field.length)
+    for (let i = 0; i < field.length; i++) {
+      if (i >= n * n) field[i] += field[i - n * n]
+      expected[i] = Math.min(255, field[i] * 50 + 0.5)
+    }
+    light.integrate()
+    assert.deepEqual(light.volume, expected)
+  }
+})
+
 test('suspended sand shadows only the rays behind it, including overhead light', () => {
   const lamp = new DustLight()
   const n = dustResolution

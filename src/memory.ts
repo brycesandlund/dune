@@ -11,6 +11,13 @@ import { maxWorms, disturbance } from './worm.ts'
 // references select source snippets for the hosted and local readers.
 export function recall(line: string) {
   const asks = (t: RegExp) => t.test(line.toLowerCase())
+  if (asks(/\bfield notes\b|surveyor.s journal/))
+    return {
+      source: 'landmarks.ts',
+      symbol: 'function buriedLoot',
+      words:
+        'A surveyor left field notes in Sietch Rih. You can sometimes find a copy in the salvage yards beyond the first ridges. Once you have one, read it from your pack.',
+    }
   if (
     asks(
       /\bvisions?\b|prescien|spiced? (food|bread|meal|lentils|dates)|food.*sietch|keeper.*(offer|food)/,
@@ -20,7 +27,7 @@ export function recall(line: string) {
       source: 'spice.ts',
       symbol: 'function disturbance',
       words:
-        'Stand on spice where a storm, a worm, low wings, a harvester or a blast lifts sand. In a sietch, linger near a water keeper. Press B to accept food or to leave a vision. Time keeps moving while you see it.',
+        'Stand on spice where a storm, low wings, a harvester or a blast lifts sand. In a sietch, linger near a water keeper. Press B to accept food or to leave a vision. Time keeps moving while you see it.',
     }
   if (
     asks(
@@ -31,7 +38,7 @@ export function recall(line: string) {
       source: 'campaign/people.ts',
       symbol: 'function reliefSize',
       words:
-        'During occupation, you can free the north without calling the tribes. Clear every garrison, field crew and patrol, including troops still aboard transports. Tab shows remaining positions. Atomics can clear several at once. More troops land at dawn.',
+        'During occupation, you can free the north without calling the tribes. Clear every garrison, field crew and patrol, including troops still aboard transports. Field notes, if you have them, show the remaining positions. Atomics can clear several at once. More troops land at dawn.',
     }
   if (
     asks(
@@ -60,21 +67,21 @@ export function recall(line: string) {
       source: 'online/protocol.ts',
       symbol: 'const REVIVE_MS',
       words:
-        'Follow the rescue cross on the paracompass, or press Tab for a bearing. Get within three metres with a clear view and press E. A fallen traveller has thirty minutes of connected time to be revived.',
+        'Follow the rescue cross towards your fallen companion. Get within three metres with a clear view and press E. A fallen traveller has thirty minutes of connected time to be revived.',
     }
   if (asks(/suspens|harness|fuel/))
     return {
       source: 'stores.ts',
       symbol: 'function burnFuel',
       words:
-        'Toggle the harness with V. A full tank lasts about two minutes in level flight. Hovering costs fuel too. Climbing and boosting burn it faster. Press Tab for a stocked harness case, then E to refuel there.',
+        'Toggle the harness with V. A full tank lasts about two minutes in level flight. Hovering costs fuel too. Climbing and boosting burn it faster. Find a stocked harness case in a salvage yard and press E there to refuel.',
     }
   if (asks(/reload|ammo|ammunition|magazines?|\bclips?\b/))
     return {
       source: 'stores.ts',
       symbol: 'const magazines',
       words:
-        'Press R to reload early. An empty gun reloads itself while you have rounds in reserve. Press Tab to find a matching weapon case and E to restock. Land at an intact pad and have everyone disembark to rearm the aircraft.',
+        'Press R to reload early. An empty gun reloads itself while you have rounds in reserve. Press E at a matching weapon case to restock. Land at an intact pad and have everyone disembark to rearm the aircraft.',
     }
   if (
     asks(/alarm|retaliat|(?:locals|people|guards|villagers|npcs).*(?:angry|pursu|chas|after me|attack)/)
@@ -211,7 +218,7 @@ export function recall(line: string) {
         minutes(SPRINT_SPEED) +
         ' running or ' +
         minutes(3.05, true) +
-        ' walking in a stillsuit. Press Tab to locate water. Pack up to three flasks at orange flags. They restore ' +
+        ' walking in a stillsuit. Pack up to three flasks at orange flags. They restore ' +
         Math.round(reserve * 100) +
         '% each automatically at 72% water. Refill for free at the blue lamp on your left as you enter a sietch. The far basin holds the Water of Life.',
     }
@@ -241,14 +248,14 @@ export function recall(line: string) {
       source: 'landmarks.ts',
       symbol: 'function mentors',
       words:
-        'Find Captain Gurney in the courtyard of Arrakeen and ask him about his family secret. Then check your field notes.',
+        'Find Captain Gurney in the courtyard of Arrakeen and ask him about his family secret. He knows the approach to the reserve.',
     }
   if (asks(/sietch|shelter|tabr|rih|teacher|where.*learn/))
     return {
       source: 'landmarks.ts',
       symbol: 'function mentors',
       words:
-        'Open Tab for the Tabr foothills. Search the southern rock face for a narrow cleft and follow the ramp down. Jessica teaches the Voice to the left of the central aisle and Stilgar teaches worm riding on the right.',
+        'Travel east of the first spice field to the Tabr foothills. Search the southern rock face for a narrow cleft and follow the ramp down. Jessica teaches the Voice to the left of the central aisle and Stilgar teaches worm riding on the right.',
     }
   return {
     source: 'landmarks.ts',

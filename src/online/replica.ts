@@ -49,6 +49,7 @@ export function replica(
   const flashes = new Playback()
   const predicted = new Player(terrain, collide)
   const pending: Input[] = []
+  let lifeId = channel.identity.id
   let revision = -1,
     epoch = 0,
     previous: Frame | undefined
@@ -68,6 +69,7 @@ export function replica(
       j.ammo = inventory.ammo
       j.alarms = inventory.alarms
       j.flasks = inventory.flasks
+      j.solari = inventory.solari
       world.lockers.drops = ledger.drops ?? []
       j.marks = [...inventory.marks, ...ledger.marks]
       j.damage = { ...ledger.damage }
@@ -205,6 +207,11 @@ export function replica(
     const s = latest.self
     const fresh = epoch !== channel.epoch
     if (fresh) {
+      if (lifeId !== channel.identity.id) {
+        route.cells.clear()
+        route.route.length = 0
+        lifeId = channel.identity.id
+      }
       pending.length = 0
       charges.clear()
       flashes.reset()

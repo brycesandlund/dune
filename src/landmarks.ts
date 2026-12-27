@@ -36,6 +36,7 @@ export function slopeFloor(b: Burrow, z: number) {
 }
 export const supplies = {
   handbook: 'Atreides handbook',
+  notes: 'Field notes',
   burner: 'Stone burner',
   suspensor: 'Suspensor harness',
   stillsuit: 'Stillsuit',
@@ -55,16 +56,24 @@ export function camp(site: Basin): Find[] {
       cache('shield', 54, -56),
       cache('lasgun', 68, -58),
       cache('launcher', -47, 51),
-      cache('burner', -42, 51),
+      cache('maula', -42, 51),
     ]
-  return [
+  const items = [
     cache('handbook', 10, -51),
     cache('maula', 29, -51),
     cache('extractor', -13, -14),
     cache('sword', 29, -13),
-    cache('cutter', 44, 18),
+    cache('shield', 44, 18),
     cache('suspensor', 39, 18),
   ]
+  // A surveyor's journal sometimes survives in an outlying salvage yard.
+  // Use the yard, not its visitor count, so every traveller sees the same case.
+  if (
+    Math.hypot(site.x, site.z) > 1000 &&
+    (cellSeed(0x6e6f7465, Math.round(site.x), Math.round(site.z)) >>> 0) % 5 === 0
+  )
+    items.push(cache('notes', 22, -58))
+  return items
 }
 // Extra crew bring mixed cases to the perimeter of the yard. The order is
 // fixed per site, so joining never moves a case or refills a looted slot.
@@ -88,7 +97,7 @@ const spareCases = [
 export function crewCamp(site: Basin, players: number): Find[] {
   const items = camp(site)
   const roll = rand(cellSeed(0x8cac, Math.round(site.x), Math.round(site.z)))
-  const types: Weapon[] = ['maula', 'sword', 'lasgun', 'launcher', 'cutter']
+  const types: Weapon[] = ['maula', 'sword', 'lasgun', 'launcher']
   const stock = new Set(items.map((item) => item.id))
   let bag = types.filter((type) => !stock.has(type))
   for (let i = 0; i < Math.min(spareCases.length, players - 1); i++) {
@@ -102,12 +111,17 @@ export function crewCamp(site: Basin, players: number): Find[] {
 }
 
 export function buriedLoot(): Find[] {
-  return burrows
-    .filter((b) => !b.vault)
-    .flatMap((b) => [
-      { id: 'stillsuit' as const, ...under(b, -7.8, -16) },
-      { id: 'crysknife' as const, ...under(b, 10, -14) },
-    ])
+  return burrows.flatMap<Find>((b) =>
+    b.vault
+      ? [{ id: 'burner', ...under(b, 9, -15) }]
+      : [
+          { id: 'stillsuit', ...under(b, -7.8, -16) },
+          { id: 'crysknife', ...under(b, 10, -14) },
+          { id: 'cutter', ...under(b, -10, -9) },
+          // Keep one reliable copy in the Rih archive, even in a sparse world.
+          ...(b === burrows[1] ? [{ id: 'notes' as const, ...under(b, 13, -21) }] : []),
+        ],
+  )
 }
 export function localBasins(seed: number, x: number, z: number) {
   return basinsIn(seed, x, z, 486, noiseSeed(seed)).filter((b) => Math.hypot(x - b.x, z - b.z) < 402)

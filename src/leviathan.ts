@@ -149,6 +149,7 @@ export function carapace() {
 
 // A single draw for the heavy sheets, rim spills and individual grains.
 // The forward charge has a separate depth-sorted plume in plume.ts.
+export const gritCount = 4670
 export function ejecta() {
   const mesh = buffers(),
     random = rand(973)
@@ -186,7 +187,7 @@ export function ejecta() {
   for (const side of [-1, 1]) sheet(7, side, 0, 28, 80)
   particles(6, 680) // fine sand stripped off the rolling sheets
   particles(5, 18000) // spray breaking free
-  particles(2, 4670) // grit and grains at the eye
+  particles(2, gritCount) // grit and grains at the eye
   return mesh
 }
 function randomSeed(index: number) {

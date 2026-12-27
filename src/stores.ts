@@ -4,6 +4,8 @@ import { reserve } from './sites.ts'
 // A full flask is never rounded off against the water cap. Retain the
 // fraction lost in the tick that crossed the threshold.
 export const maxFlasks = 3
+// Never give away the last ten percent or waste an overflow at the receiver.
+export const shareAmount = (from: number, to: number) => Math.max(0, Math.min(0.2, from - 0.1, 1 - to))
 type Water = { water: number }
 export function drinkStored(j: Journey, life: Water) {
   let used = 0

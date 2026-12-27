@@ -80,6 +80,9 @@ export function fieldTools(
       if (held && !mode) select('rifle')
       if (!held && mode === 'rifle') select()
     },
+    get mode() {
+      return mode
+    },
     get rifleZoom() {
       return mode === 'rifle' ? powers[rifle] : 1
     },
@@ -102,22 +105,6 @@ export function fieldTools(
       return true
     },
     update(yaw: number, playing: boolean) {
-      if (touch) {
-        el('fieldKeys').hidden = !playing
-        const item = held()
-        el('touchNext').hidden = el('touchUse').hidden = !item
-        const label =
-          mode === 'scope'
-            ? 'Lower'
-            : mode === 'thumper'
-              ? 'Cancel'
-              : item === 'scope'
-                ? 'Look'
-                : item === 'thumper'
-                  ? 'Tune'
-                  : 'Use'
-        if (el('touchUse').textContent !== label) el('touchUse').textContent = label
-      }
       if (!mode) return
       if (!playing || (mode !== 'rifle' && held() !== mode)) {
         select()

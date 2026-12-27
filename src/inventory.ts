@@ -32,17 +32,21 @@ const glyph: Record<HandItem, string> = {
 const el = (id: string) => document.getElementById(id)!
 // Inventory is a view of the hand order. There is no menu cursor or
 // independent choice that can diverge from the grip in the world.
-export function inventory(j: Journey, kit: Equipment, p: Player, shared: boolean) {
+export function inventory(j: Journey, kit: Equipment, p: Player, shared: boolean, touch: boolean) {
   const list = el('packList')
   const rows = loadout(j, kit, shared)
   const active = inHand(j)
   const enabled = switchable(p)
-  const worn = [flaskCount(j), ...passiveKit(j, kit)]
-  if (has(j, 'shield')) worn.push('Shield belt  [H]  ' + (j.shield ? 'on' : 'off'))
+  const worn = shared ? passiveKit(j, kit) : [flaskCount(j), ...passiveKit(j, kit)]
+  if (has(j, 'shield'))
+    worn.push((touch ? 'Shield belt ' : 'Shield belt  [H]  ') + (j.shield ? 'on' : 'off'))
   if (shared && has(j, 'suspensor'))
-    worn.push('Suspensor  [V]  ' + Math.ceil((j.fuel ?? 1) * 100) + '% fuel')
-  const state = JSON.stringify([rows, active, enabled, worn, p.airborne])
+    worn.push((touch ? 'Suspensor ' : 'Suspensor  [V]  ') + Math.ceil((j.fuel ?? 1) * 100) + '% fuel')
+  el('packNotes').hidden = !has(j, 'notes')
+  el('packMemory').hidden = !enabled || !has(j, 'memory')
+  const state = JSON.stringify([rows, active, enabled, worn, p.airborne, p.floating])
   if (list.dataset.state === state) return
+  const opening = !list.dataset.state
   list.dataset.state = state
   list.replaceChildren()
   for (const row of rows) {
@@ -79,7 +83,11 @@ export function inventory(j: Journey, kit: Equipment, p: Player, shared: boolean
   hint.hidden = !hint.textContent
   el('packWorn').hidden = !worn.length
   el('packGear').textContent = worn.join('   ·   ')
-  ;(el('packNext') as HTMLButtonElement).disabled = !enabled || rows.length < 2
-  ;(el('packDrop') as HTMLButtonElement).disabled = !enabled || !active || p.airborne || p.floating
-  list.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
+  const next = el('packNext') as HTMLButtonElement
+  const drop = el('packDrop') as HTMLButtonElement
+  next.hidden = rows.length < 2
+  drop.hidden = !active
+  next.disabled = !enabled || next.hidden
+  drop.disabled = !enabled || drop.hidden || p.airborne || !!p.floating
+  if (!opening) list.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
 }

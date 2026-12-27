@@ -25,16 +25,18 @@ import {
 import type { Desert } from './desert.ts'
 import type { Worm } from '../src/worm.ts'
 
+import { purse } from '../src/market.ts'
 import { givenName } from '../src/people/names.ts'
 
-// Names and colours are assigned once per life. Network IDs are unrelated
-// to the secret browser credential and change with every new character.
+// Use a generated appearance until the lobby chooses one. A life has a
+// fresh network ID unrelated to its browser credential or appearance.
 export function identity(sex: Sex, used: Set<string>): Identity {
   const random = crypto.getRandomValues(new Uint32Array(2))
+  const reserved = new Set(Array.from(used, (word) => word.toLowerCase()))
   let name = ''
   for (let i = 0; i <= used.size; i++) {
     name = givenName(sex, random[0] + i)
-    if (!used.has(name)) break
+    if (!reserved.has(name.toLowerCase())) break
   }
   // Diagnostic visits run Room in the browser. A plain HTTP LAN origin
   // has getRandomValues but lacks the secure-context randomUUID method.
@@ -50,7 +52,10 @@ export function pose(p: Player): Pose {
   const { x, y, z, vx, vz, yaw, pitch, airborne, mounted, stance, phase } = p
   return { x, y, z, vx, vz, yaw, pitch, airborne, mounted, stance, phase }
 }
+export type Origin = Pick<Pose, 'x' | 'z' | 'yaw' | 'pitch'>
 export interface SavedCharacter {
+  origin?: Origin
+  salvaged?: string[]
   identity: Identity
   spice?: SpiceMemory
   trial?: Trial
@@ -88,10 +93,12 @@ class Opponent extends Person {
 }
 export class Traveller {
   readonly identity: Identity
+  origin?: Origin
   spice: Spice
   readonly p: Player
   readonly life = new Survival()
   readonly j: Journey
+  readonly salvaged: Set<string>
   readonly found: string[]
   readonly route: Exploration
   craft?: import('../src/flight.ts').Flight
@@ -135,9 +142,12 @@ export class Traveller {
   history = new Map<string, string>()
   constructor(field: Desert, worm: Worm, identity: Identity, now: number, saved?: SavedCharacter) {
     this.identity = identity
+    this.origin = saved?.origin
     this.spice = new Spice(saved?.spice)
     const p = (this.p = new Player(field.ground, (q) => field.collide(q)))
     this.j = saved?.inventory ?? newJourney()
+    this.j.solari ??= purse
+    this.salvaged = new Set(saved?.salvaged)
     this.found = saved?.found ?? []
     this.route = new Exploration(saved?.route)
     this.life.stillsuit = has(this.j, 'stillsuit')
@@ -297,6 +307,8 @@ export class Traveller {
     const { injury, recovery, cooldown, rockets } = this.battle
     return {
       identity: this.identity,
+      origin: this.origin,
+      salvaged: [...this.salvaged],
       spice: this.spice.memory,
       trial: this.trial,
       threads: this.threads,

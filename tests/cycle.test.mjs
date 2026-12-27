@@ -1,6 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { DAY, START, Survival, airTemperature, heavens, timeLabel, waterRate } from '../src/cycle.ts'
+import {
+  DAY,
+  START,
+  Survival,
+  airTemperature,
+  heavens,
+  timeLabel,
+  waterRate,
+  openingTime,
+} from '../src/cycle.ts'
+import { newWar } from '../src/campaign/state.ts'
 import { projection } from '../src/shadow.ts'
 import { Terrain, N, STEP } from '../src/terrain.ts'
 
@@ -157,9 +167,15 @@ test('an exposed crossing now demands water, especially at a sprint', () => {
   assert.ok(life.rate < walk * 0.5)
 })
 
-import { openingTime } from '../src/cycle.ts'
-test('fresh seeds vary the hour of arrival within the first daylight period', () => {
+test('fresh worlds open throughout the first morning with at least nine hours of daylight', () => {
   const times = Array.from({ length: 100 }, (_, seed) => openingTime(seed))
   assert.ok(new Set(times).size > 70)
-  for (const time of times) assert.ok(time >= DAY / 4 && time < (DAY * 16) / 24)
+  for (const [seed, time] of times.entries()) {
+    assert.equal(time, openingTime(seed))
+    const { invasion } = newWar(seed, time)
+    assert.ok(invasion >= (19.5 * DAY) / 24 && invasion < (26.5 * DAY) / 24)
+    assert.ok(heavens(invasion, seed).solar.y < 0)
+    assert.ok(time >= DAY / 4 && time < (DAY * 9) / 24)
+  }
+  assert.ok(Math.min(...times) < (DAY * 6.25) / 24 && Math.max(...times) > (DAY * 8.75) / 24)
 })

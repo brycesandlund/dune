@@ -55,13 +55,17 @@ test('spice needs moving sand at the player, not just a storm anywhere in the ro
   assert.equal(back.breathe(115, 3, p, 1, 1, dust)?.source, 'storm')
 })
 
-test('spice responds to an actual worm wake, low flight, cutting and ground impacts', () => {
+test('worm wakes leave the view clear while low flight, storms, cutting and ground impacts still give visions', () => {
   const wave = { ...p, r: 26, dx: 1, dz: 0, lift: 0.5, fade: 1, elapsed: 0 }
   const check = (effect, source) => assert.equal(disturbance(p, { ...still, ...effect }), source)
   check({ waves: [{ ...wave, x: 2000 }] }, undefined)
   check({ waves: [{ ...wave, fade: 0 }] }, undefined)
-  check({ waves: [wave] }, 'worm')
-  check({ waves: [{ ...wave, radial: true, x: p.x + 26 }] }, 'worm')
+  check({ waves: [wave] }, undefined)
+  check({ waves: [wave], wind: 1 }, 'storm')
+  const s = new Spice()
+  assert.equal(s.breathe(110, 3, p, 1, 1, { ...still, waves: [wave] }), undefined)
+  assert.equal(s.breathe(113, 3, p, 1, 1, { ...still, wind: 1 })?.source, 'storm')
+  check({ waves: [{ ...wave, radial: true, x: p.x + 26 }] }, undefined)
   const ship = { ...p, piloted: true }
   check({ flight: { ...still.flight, ship } }, 'wings')
   check({ flight: { ...still.flight, ship, wrecked: true } }, undefined)

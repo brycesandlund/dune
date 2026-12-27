@@ -68,10 +68,14 @@ export function groundRise(waves: WormView[], ground: Ground, x: number, z: numb
 export const wakeInterval = 0.25
 export const wakeSamples = 97
 export class Wake {
+  // Largest distance to an active emission. This survives a rapid stop
+  // or turn, when head speed alone would underestimate the visible path.
+  span = 0
   private track: WormView[] = []
   private offsets = new Array<number>(wakeSamples * 4)
   clear() {
     this.track.length = 0
+    this.span = 0
   }
   sample(view: WormView) {
     const { x, z, height, age, r } = view
@@ -82,6 +86,8 @@ export class Wake {
       while (history.length > 2 && history[1].age <= age - wakeInterval * (wakeSamples - 1))
         history.shift()
     }
+    const oldest = Math.ceil((16 * (0.36 + 0.64 * Math.sqrt(r / 75))) / wakeInterval)
+    let reach2 = 0
     let j = history.length - 1
     let next = view
     for (let i = 0; i < wakeSamples; i++) {
@@ -89,15 +95,20 @@ export class Wake {
       while (j > 0 && history[j].age > t) next = history[j--]
       const prev = history[j]
       const f = next.age > prev.age ? Math.max(0, (t - prev.age) / (next.age - prev.age)) : 0
-      this.offsets[i * 4] = (prev.x - x + f * (next.x - prev.x)) / r
-      this.offsets[i * 4 + 1] = (prev.z - z + f * (next.z - prev.z)) / r
-      this.offsets[i * 4 + 2] = (prev.height - height + f * (next.height - prev.height)) / r
+      const dx = prev.x - x + f * (next.x - prev.x)
+      const dz = prev.z - z + f * (next.z - prev.z)
+      const dy = prev.height - height + f * (next.height - prev.height)
+      if (i <= oldest) reach2 = Math.max(reach2, dx * dx + dz * dz + dy * dy)
+      this.offsets[i * 4] = dx / r
+      this.offsets[i * 4 + 1] = dz / r
+      this.offsets[i * 4 + 2] = dy / r
       // Negative while buried, positive on impact. Plumes that have
       // already left the ground don't shrink when the head surfaces.
       const a = prev.impact + prev.lift - 1
       const b = next.impact + next.lift - 1
       this.offsets[i * 4 + 3] = a + f * (b - a)
     }
+    this.span = Math.sqrt(reach2)
     return this.offsets
   }
 }

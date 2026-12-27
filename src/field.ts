@@ -1,5 +1,7 @@
 import { groups, enemyPositions } from './campaign/resistance.ts'
-import { occupied, enlisted, speaker, prefect, writ } from './campaign/house.ts'
+import { trade } from './trade.ts'
+import { merchant, salvagePay } from './market.ts'
+import { occupied, enlisted, speaker, prefect, writ, opposes } from './campaign/house.ts'
 import type { Thread } from '../server/parley.ts'
 import { practiceProvider, practiceVoice } from './online/practice.ts'
 import type { Channel } from './online/channel.ts'
@@ -47,7 +49,17 @@ import {
   type Journey,
   type Skill,
 } from './journey.ts'
-import { crewCamp, supplies, burrows, city, under, chamber, pad, type Supply } from './landmarks.ts'
+import {
+  buriedLoot,
+  crewCamp,
+  supplies,
+  burrows,
+  city,
+  under,
+  chamber,
+  pad,
+  type Supply,
+} from './landmarks.ts'
 import { respond, compel, greeting, type Partner, type Lesson } from './people/lessons.ts'
 import type { Person, Point } from './people/patrol.ts'
 import type { Player } from './player.ts'
@@ -81,12 +93,23 @@ export function field(
   account?: Channel,
   flags?: () => import('./sites.ts').Site[],
 ) {
+  const touch = matchMedia('(pointer: coarse)').matches
   const form = $('talk') as HTMLFormElement
   const words = $('words') as HTMLInputElement
   const log = $('exchange')
   const status = $('replyStatus')
   const sheet = $('field')
   const pack = $('inventory')
+  const counter = trade(j, send)
+  const { market } = counter
+  $('marketClose').onclick = () => close()
+  $('marketTalk').onclick = () => {
+    const trader = company.focus
+    close(false)
+    if (trader?.hp && trader.hp > 0) talk(trader, true)
+    else resume()
+  }
+  let owner = account?.identity.id
   let readerPosition: Player
   const threads = new Map<string, HTMLElement[]>()
   let partner: Partner = 'memory'
@@ -129,7 +152,7 @@ export function field(
     log.scrollTop = log.scrollHeight
     if (!cls) prior = text
   }
-  const visible = () => !sheet.hidden || !form.hidden || !bay.hidden || !pack.hidden
+  const visible = () => !sheet.hidden || !form.hidden || !bay.hidden || !pack.hidden || !market.hidden
   function close(relock = true) {
     if (!visible()) return
     generation++
@@ -142,7 +165,7 @@ export function field(
     finish()
     words.blur()
     company.focus = undefined
-    sheet.hidden = form.hidden = bay.hidden = pack.hidden = true
+    sheet.hidden = form.hidden = bay.hidden = pack.hidden = market.hidden = true
     if (relock) resume()
   }
   const bay = $('reserve')
@@ -196,14 +219,40 @@ export function field(
     close()
     ignite(armed)
   }
+  function receipt(text: string) {
+    if (!pack.hidden) $('waterReceipt').textContent = text
+    if (!market.hidden) $('marketReceipt').textContent = text
+  }
   function refreshInventory() {
-    if (!pack.hidden) inventory(j, equipment(), readerPosition, !!send)
+    if (owner !== account?.identity.id) {
+      owner = account?.identity.id
+      close(false)
+      threads.clear()
+      prior = ''
+    }
+    if (!pack.hidden) {
+      const kit = equipment()
+      inventory(j, kit, readerPosition, !!send, touch)
+      if (account) counter.share(account.latest.self, kit)
+    }
+    if (!market.hidden) {
+      if (
+        !company.focus ||
+        company.focus.hp <= 0 ||
+        company.focus.footing.down ||
+        opposes(j, company.focus)
+      )
+        close()
+      else counter.shop(equipment())
+    }
   }
   function inspect(p: Player) {
     if (visible()) close(false)
     readerPosition = p
     pack.hidden = false
     quiet()
+    $('waterReceipt').textContent = ''
+    pack.querySelector('.packScroll')!.scrollTop = 0
     delete $('packList').dataset.state
     refreshInventory()
     $('packClose').focus({ preventScroll: true })
@@ -213,7 +262,13 @@ export function field(
   $('packClose').onclick = () => close()
   $('openPack').onclick = () => inspect(readerPosition)
   $('packNotes').onclick = () => notes(readerPosition)
+  $('packMemory').onclick = () => {
+    if (!has(j, 'memory') || !switchable(readerPosition)) return
+    close(false)
+    talk()
+  }
   function notes(p: Player) {
+    if (!has(j, 'notes')) return
     if (visible()) close(false)
     readerPosition = p
     sheet.hidden = false
@@ -246,7 +301,7 @@ export function field(
     sheet.scrollTop = 0
     const beacons = account?.ledger.beacons
     if (beacons?.length) {
-      title('Rescue  ·  E to revive')
+      title(touch ? 'Rescue  ·  Tap Revive' : 'Rescue  ·  E to revive')
       for (const b of beacons) {
         if (inSouth(b) !== inSouth(p)) {
           route(
@@ -309,13 +364,13 @@ export function field(
             if (inSouth(g.point) === inSouth(p)) route(label, g.point)
             else add(out, 'p', label)
           }
-          if (inSouth(p)) add(out, 'p', 'Press E at the cistern to return to South Pass.')
+          if (inSouth(p)) add(out, 'p', 'Use the cistern to return to South Pass.')
           else if (w.resistance?.[1]) {
             route('South Pass', trail)
             add(
               out,
               'p',
-              'Press E at the cache for hooks and a thumper. Ride a worm through the storm belt to reach the southern council.',
+              'Open the cache for hooks and a thumper. Ride a worm through the storm belt to reach the southern council.',
             )
           }
         }
@@ -352,8 +407,7 @@ export function field(
           occupation: councilLost(w)
             ? 'The council has fallen. Defeat every remaining occupier to free the north.'
             : 'Rally the tribes beyond the storm or eliminate every Harkonnen and Sardaukar. Wreck their harvesters to delay the sieges.',
-          liberation:
-            'Advance with your troops. Press E at each desert standard to give the next order.',
+          liberation: 'Advance with your troops. Use each desert standard to give the next order.',
           free:
             w.rallyAt === undefined
               ? 'The occupation is over. No further troops will land.'
@@ -378,7 +432,7 @@ export function field(
             out,
             'p',
             j.marks.includes(writ)
-              ? 'Ordan has offered you a place. Return to him and press E to enter. Defeat ends this life.'
+              ? 'Ordan has offered you a place. Return to him to enter. Defeat ends this life.'
               : 'Approach the prefect beyond the eastern gate without a weapon in hand and with your shield down. Persuade him to sponsor you on Giedi Prime.',
           )
         }
@@ -405,7 +459,9 @@ export function field(
           add(
             out,
             'p',
-            'At South Pass, press E by the cache to draw your hooks. Press Q for the thumper. Face the arrow, click to tune to 60 m and plant with Enter. Your hooks return to hand. Move to the flank, jump as the head passes, then press E to cast. Balance with A and D. W breaches and S dives.',
+            touch
+              ? 'At South Pass, tap the cache to draw your hooks. Tap Next for the thumper. Face the arrow, tune to 60 m and plant. Leap beside the flank as the mouth passes, then tap Cast. Steer with the stick and use Leap and Dive.'
+              : 'At South Pass, press E by the cache to draw your hooks. Press Q for the thumper. Face the arrow, click to tune to 60 m and plant with Enter. Your hooks return to hand. Move to the flank, jump as the head passes, then press E to cast. Balance with A and D. W breaches and S dives.',
           )
         }
       }
@@ -426,6 +482,12 @@ export function field(
         const range = (q: Point) => Math.hypot(p.x - q.x, p.z - q.z)
         const stores = terrain.sites
           .flatMap((b) => crewCamp(b, lockers?.provisions ?? 1))
+          .concat(
+            buriedLoot().filter((q) => {
+              const b = chamber(q.x, q.z)
+              return b && !b.vault && mapped(j, b) && !j.war?.lost.includes(burrows.indexOf(b))
+            }),
+          )
           .filter(
             (q) =>
               (!lockers || rackSupply(lockers, rackId(q), q.id, has(j, q.id)).count > 0) &&
@@ -458,11 +520,12 @@ export function field(
             i === 0 ? northGate : under(b, 0, -148),
           )
       route('Arrakeen', { x: city.x + 520, z: city.z })
+      if (send) route('Arrakeen market', { x: city.x + 338.5, z: city.z + (p.z >= city.z ? 39 : -39) })
       if (mapped(j, burrows[2])) route('Family reserve', reserveGate)
     }
     title('Equipment')
     const items = (Object.keys(supplies) as Supply[]).filter(
-      (k) => has(j, k) && !Object.hasOwn(weapons, k),
+      (k) => k !== 'notes' && has(j, k) && !Object.hasOwn(weapons, k),
     )
     add(
       out,
@@ -486,24 +549,51 @@ export function field(
     add(
       out,
       'p',
-      'Find water at settlements, works and the survey ridge. Press E at an orange flag to pack up to three flasks. You drink automatically at 72% water. Blue lamps in sietches refill your water and flasks. Use R to reload and return to matching cases for more ammo or fuel.',
+      'Find water at settlements, works and the survey ridge. Pack up to three flasks at orange flags. You drink automatically at 72% water. Blue lamps in sietches refill your water and flasks. Return to matching cases for more ammo or fuel.',
     )
+    if (send)
+      add(
+        out,
+        'p',
+        'Open inventory beside a traveller to share water. Salvage equipment cases for ' +
+          salvagePay +
+          ' solaris each. Trade at the stalls lining the main avenue in Arrakeen.',
+      )
     if (has(j, 'step'))
-      add(out, 'p', 'Hold X to break your rhythm. Jumping and shields still draw worms.')
-    if (has(j, 'shield')) add(out, 'p', 'H switches the shield. Keep it off on deep sand.')
+      add(
+        out,
+        'p',
+        (touch ? 'Tap Sandwalk' : 'Hold X') +
+          ' to break your rhythm. Jumping and shields still draw worms.',
+      )
+    if (has(j, 'shield'))
+      add(
+        out,
+        'p',
+        touch
+          ? 'Tap Shield to toggle it. Keep it off on deep sand.'
+          : 'H switches the shield. Keep it off on deep sand.',
+      )
     if (has(j, 'memory') && canDraw) {
       const row = add(out, 'div', '', 'loadout')
       const ask = add(row, 'button', '')
       add(ask, 'span', 'Ancestral memory')
-      add(ask, 'small', 'Ask  ·  Shift + Enter')
+      add(ask, 'small', touch ? 'Ask' : 'Ask  ·  Shift + Enter')
       ask.onclick = () => {
         close(false)
         talk()
       }
     }
   }
-  function talk(person?: Person) {
+  function talk(person?: Person, chatOnly = false) {
     if (visible()) return
+    if (send && !chatOnly && person && merchant(person.post) && !opposes(j, person)) {
+      company.focus = person
+      company.acknowledge()
+      quiet()
+      counter.open(person.post.id, equipment())
+      return
+    }
     // Standalone field diagnostics have no Room. Prefer the same
     // hosted memory on the host, with the optional local reader offline.
     if (!account && !person && !reader) {
@@ -533,7 +623,7 @@ export function field(
     form.classList.toggle('in-person', !!person)
     words.placeholder = named
       ? 'Speak freely…'
-      : partner === 'guard' && !person?.allied
+      : partner === 'guard' && !person?.allied && has(j, 'voice')
         ? 'V: Drop your weapon'
         : 'Speak…'
     if (!threads.has(key)) threads.set(key, [])
@@ -608,17 +698,14 @@ export function field(
           'Three captives. Any defeat ends this life. Keep your shield and win to return free. Drop it and win to join House Harkonnen.',
         )
         line(
-          'Invitation secured   ·   ' +
-            (matchMedia('(pointer: coarse)').matches
-              ? 'Close to enter the Trial'
-              : 'Esc then E to enter'),
+          'Invitation secured   ·   ' + (touch ? 'Close to enter the Trial' : 'Esc then E to enter'),
           'lesson',
         )
       }
       if (response.seal === 'oath')
         line(
           'Pledge secured   ·   ' +
-            (matchMedia('(pointer: coarse)').matches
+            (touch
               ? 'Close and rally the tribes at the cistern'
               : 'Esc then E at the cistern to rally the tribes'),
           'lesson',
@@ -694,12 +781,40 @@ export function field(
     notes,
     inspect,
     refreshInventory,
+    receipt,
     talk,
     reply,
     reserve,
     key: (e: KeyboardEvent) => {
       if (!visible()) return false
+      // Until a journal is found, Tab cycles the visible buttons like the arrows.
+      if (
+        (!pack.hidden || !market.hidden) &&
+        (e.code.startsWith('Arrow') || ((!market.hidden || !has(j, 'notes')) && e.code === 'Tab'))
+      ) {
+        e.preventDefault()
+        const panel = pack.hidden ? market : pack
+        const choices = Array.from(panel.querySelectorAll<HTMLButtonElement>('button:enabled')).filter(
+          (b) => b.getClientRects().length,
+        )
+        const prev = e.code === 'ArrowUp' || e.code === 'ArrowLeft' || (e.code === 'Tab' && e.shiftKey)
+        const index = choices.findIndex((b) => b === document.activeElement)
+        if (choices.length)
+          choices[
+            ((index < 0 && prev ? 0 : index) + (prev ? -1 : 1) + choices.length) % choices.length
+          ].focus()
+        return true
+      }
+      if (!market.hidden) {
+        if (e.code === 'Escape' || e.code === 'KeyE') {
+          e.preventDefault()
+          if (!e.repeat) close()
+        }
+        return true
+      }
       if (!pack.hidden) {
+        if ((e.code === 'Enter' || e.code === 'Space') && e.target instanceof HTMLButtonElement)
+          return true
         e.preventDefault()
         if (!e.repeat && (e.code === 'Escape' || e.code === 'KeyI')) close()
         else if (!e.repeat && e.code === 'Tab') notes(readerPosition)

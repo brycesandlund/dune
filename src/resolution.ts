@@ -1,6 +1,14 @@
 // Preserve aspect ratio. Presets name the 16:9 resolution; Native follows
 // the current window in backing pixels. Only Auto changes with frame time.
 export const MAX_HEIGHT = 4320
+// A fixed render height more than quadruples the work on a wide phone
+// when it rotates. Keep Auto's pixel budget steady in either orientation.
+export function autoLimits(touch: boolean, width: number, height: number) {
+  if (!touch) return { min: 540, initial: 1440, max: MAX_HEIGHT }
+  const rows = (pixels: number) =>
+    Math.max(1, Math.round(Math.sqrt((pixels * Math.max(height, 1)) / Math.max(width, 1))))
+  return { min: rows(390000), initial: rows(890000), max: rows(1550000) }
+}
 export function renderSize(
   mode: string,
   width: number,

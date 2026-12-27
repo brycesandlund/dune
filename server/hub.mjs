@@ -2,6 +2,7 @@ import { PartyScore } from './score.ts'
 import { catalog } from './music.mjs'
 import { randomInt } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
+import { restoredName, travellerName, validAppearance } from '../src/people/names.ts'
 import { meeting } from './meeting.ts'
 import { dialogue } from './voices.mjs'
 import { Room } from './room.ts'
@@ -28,7 +29,7 @@ const cookie = (req) => req.headers.cookie?.match(/(?:^|;\s*)sirocco=([a-f0-9]{6
 function sameSite(req) {
   if (req.headers['sec-fetch-site'] === 'cross-site') return false
   const origin = req.headers.origin
-  if (!origin) return req.method === 'GET' && !req.headers.upgrade
+  if (!origin) return (req.method === 'GET' || req.method === 'HEAD') && !req.headers.upgrade
   try {
     const url = new URL(origin)
     return (
@@ -41,10 +42,20 @@ function sameSite(req) {
   }
 }
 
-const loopback = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
-// Practice scenes simulate a disposable Room in the host browser. Only
-// loopback may ask for their dialogue. This route has no live world state
-// or authority to award anything, and shares the host's inference limits.
+// A browser on the host can use localhost or the same LAN link as the
+// party. A matching Host header alone says nothing about the peer. Never
+// grant practice access through a forwarding proxy.
+export function onHost(req) {
+  const { headers, socket } = req
+  if ('forwarded' in headers || 'x-forwarded-for' in headers || 'x-real-ip' in headers) return false
+  const ip = (addr) => addr?.replace(/^::ffff:/, '')
+  const peer = ip(socket.remoteAddress)
+  const host = (headers.host ?? '').replace(/:\d+$/, '')
+  if (peer === '127.0.0.1' || peer === '::1') return ['localhost', '127.0.0.1', '[::1]'].includes(host)
+  return !!peer && peer === ip(socket.localAddress) && (host === peer || host === '[' + peer + ']')
+}
+
+// Practice scenes simulate a disposable Room in the host browser.
 async function rehearsal(req, res, voices) {
   const end = (code, result = {}) => {
     res.setHeader('Cache-Control', 'no-store')
@@ -52,12 +63,7 @@ async function rehearsal(req, res, voices) {
     res.statusCode = code
     res.end(JSON.stringify(result))
   }
-  if (
-    !loopback(req) ||
-    !sameSite(req) ||
-    !/^((localhost|127\.0\.0\.1)|\[::1\])(:\d+)?$/.test(req.headers.host)
-  )
-    return end(403)
+  if (!onHost(req) || !sameSite(req)) return end(403)
   if (!voices) return end(204)
   if (req.method === 'GET') return end(200, { provider: voices.provider })
   if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json') return end(403)
@@ -96,8 +102,23 @@ async function rehearsal(req, res, voices) {
   }
 }
 
+// A life created before generated-only names can be resumed without a
+// wardrobe packet. Never publish its former free-form label.
+const savedName = ({ sex, name }) => travellerName(sex, restoredName(sex, name))
+
 function accounts(store, worlds, voices, local) {
   return async (req, res, next) => {
+    if (req.url === '/api/access') {
+      res.setHeader('Cache-Control', 'private, no-store')
+      res.setHeader('Content-Type', 'application/json')
+      return res.end(
+        JSON.stringify({ diagnostics: req.method === 'GET' && sameSite(req) && onHost(req) }),
+      )
+    }
+    if (req.url === '/api/dialogue' && (!onHost(req) || !sameSite(req))) {
+      res.statusCode = 403
+      return res.end()
+    }
     if (req.url === '/api/rehearsal') return rehearsal(req, res, voices)
     if (
       !['/api/traveller', '/api/traveller/key', '/api/traveller/recover', '/api/traveller/new'].includes(
@@ -154,6 +175,7 @@ function accounts(store, worlds, voices, local) {
       // Never round their remaining revival time back up to the last save.
       const entries = store.list(owner).filter((w) => !local || w.seed === local.seed)
       for (const entry of entries) {
+        entry.name = savedName(entry)
         const live = worlds.get(entry.seed)?.room.party.get(owner)
         if (live) {
           entry.down = !!live.down
@@ -338,7 +360,7 @@ export function multiplayer(
       }
     }
   }
-  function connect(ws, owner, isLoopback) {
+  function connect(ws, owner, canVisit) {
     let host, traveller, waiting
     let count = 0,
       start = clock()
@@ -390,6 +412,23 @@ export function multiplayer(
       }
       if (host) {
         if (host.peers.get(owner)?.ws !== ws) return
+        if (packet?.type === 'respawn') {
+          const next = !host.visit && host.room.respawn(owner, packet.id, now)
+          if (!next) return send(ws, { type: 'respawned' })
+          sessions.set(next, sessions.get(traveller))
+          traveller = next
+          const cursor = new Snapshot()
+          host.peers.set(owner, { ws, cursor })
+          regroup(host)
+          try {
+            save(host, now)
+            send(ws, { type: 'respawned', life: welcome(host.room, cursor) })
+          } catch (error) {
+            console.error('Could not save the new life', error)
+            reject(ws, 'Could not save this life. Return to the lobby and reconnect.')
+          }
+          return
+        }
         if (!host.room.input(traveller, packet, now)) return reject(ws, 'Invalid input')
         return
       }
@@ -407,6 +446,8 @@ export function multiplayer(
         return reject(ws, 'Choose a valid world seed and traveller.')
       if (packet.protocol !== PROTOCOL)
         return reject(ws, 'Dune World has been updated. Refresh this tab to play the latest version.')
+      if (packet.appearance !== undefined && !validAppearance(packet.appearance, sex))
+        return reject(ws, 'Generate a Fremen name and choose clothing before joining.')
       if (local && packet.visit === undefined && seed !== local.seed)
         return reject(ws, 'The party moved to a new world. Refresh to join.')
       if (packet.visit === undefined && !worlds.has(seed) && !store.exists(seed)) {
@@ -424,6 +465,21 @@ export function multiplayer(
       }
       admit(packet, now)
     })
+    function welcome(room, cursor) {
+      return {
+        type: 'joined',
+        seed: room.seed,
+        identity: traveller.identity,
+        calendar: room.calendar,
+        dialogue: !!voices,
+        provider: voices?.provider,
+        conversations: Object.entries(traveller.threads).map(([name, thread]) => [
+          name,
+          thread.turns.slice(-5),
+        ]),
+        frame: cursor.frame(room, traveller),
+      }
+    }
     function admit(packet, now) {
       const { seed, sex } = packet
       waiting = undefined
@@ -432,7 +488,7 @@ export function multiplayer(
       try {
         if (
           packet.visit !== undefined &&
-          (!isLoopback || !meetings.includes(packet.visit) || packet.resume !== undefined)
+          (!canVisit || !meetings.includes(packet.visit) || packet.resume !== undefined)
         )
           return reject(ws, 'Unknown visit.')
         const visit = packet.visit ? Symbol(packet.visit) : undefined
@@ -478,15 +534,28 @@ export function multiplayer(
           if (active && sessions.has(active) && sessions.get(active) !== packet.session)
             return reject(ws, 'This traveller continued on another device.')
         }
+        // The lobby may edit cosmetics only. Reconnects never restore an
+        // obsolete name or let a client supply an identity or inventory.
+        const look = packet.resume === undefined && !visit ? packet.appearance : undefined
+        const returning = (active ?? saved)?.identity
+        if (look && returning && returning.sex !== sex)
+          return reject(ws, 'Refresh to restore this traveller.')
+        const name = look ? travellerName(sex, look.nameCode) : saved && savedName(saved.identity)
+        const changed = name && name !== returning?.name
+        const names = !visit && (!returning || changed) ? store.names(seed) : undefined
+        if (
+          changed &&
+          Array.from(names).some((n) => n !== returning?.name && n.toLowerCase() === name.toLowerCase())
+        )
+          return reject(ws, 'That name is taken. Generate another Fremen name.')
         entry.retired.get(owner)?.close(4002, 'New life started')
         entry.retired.delete(owner)
-        traveller = room.join(
-          owner,
-          sex,
-          now,
-          saved,
-          active || saved || visit ? undefined : store.names(seed),
-        )
+        traveller = room.join(owner, sex, now, saved, names)
+        if (look || changed) {
+          traveller.identity.name = name
+          if (look) traveller.identity.outfit = look.outfit
+          room.dirty = true
+        }
         if (visit) meeting(room, traveller, packet.visit)
         regroup(entry)
         sessions.set(traveller, packet.session)
@@ -497,19 +566,7 @@ export function multiplayer(
         peers.set(owner, { ws, cursor })
         if (prior) reject(prior.ws, 'This traveller continued on another device.')
         ws.joined = true
-        send(ws, {
-          type: 'joined',
-          seed,
-          identity: traveller.identity,
-          calendar: room.calendar,
-          dialogue: !!voices,
-          provider: voices?.provider,
-          conversations: Object.entries(traveller.threads).map(([name, thread]) => [
-            name,
-            thread.turns.slice(-5),
-          ]),
-          frame: cursor.frame(room, traveller),
-        })
+        send(ws, welcome(room, cursor))
       } catch (error) {
         if (error instanceof WorldBusy) {
           // After a crash the previous lease can still have a few seconds
@@ -532,7 +589,7 @@ export function multiplayer(
     }
     sockets.handleUpgrade(req, socket, head, (ws) => {
       devices.set(ws, cookie(req))
-      connect(ws, owner, loopback(req))
+      connect(ws, owner, onHost(req))
     })
   }
   server.on('upgrade', upgrade)

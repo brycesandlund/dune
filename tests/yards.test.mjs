@@ -27,14 +27,39 @@ test('each extra traveller opens a different case before any duplicate weapon, w
         assert.equal(new Set(camp.map(rackId)).size, camp.length)
       }
       const guns = camp.filter((p) => p.id in weapons).map((p) => p.id)
-      const count = ['maula', 'sword', 'lasgun', 'launcher', 'cutter'].map(
+      const count = ['maula', 'sword', 'lasgun', 'launcher'].map(
         (id) => guns.filter((g) => g === id).length,
       )
-      assert.equal(guns.length, (b.rich ? 2 : 3) + players - 1)
+      assert.equal(guns.length, (b.rich ? 3 : 2) + players - 1)
       assert.ok(Math.max(...count) - Math.min(...count) <= 1)
       previous = camp
     }
   }
+})
+
+test('field notes occasionally appear at remote works and never in the starting yards or harvesters', () => {
+  let eligible = 0,
+    journals = 0
+  for (let seed = 0; seed < 30; seed++) {
+    const terrainNoise = noiseSeed(seed)
+    for (const site of basinsIn(seed, 0, 0, 5000, terrainNoise)) {
+      const book = crewCamp(site, 1).find((it) => it.id === 'notes')
+      if (site.rich || Math.hypot(site.x, site.z) < 1000) {
+        assert.ok(!book)
+        continue
+      }
+      eligible++
+      assert.deepEqual(
+        crewCamp(site, 16).filter((it) => it.id === 'notes'),
+        book ? [book] : [],
+      )
+      if (!book) continue
+      journals++
+      const at = { ...book, y: floorHeight(terrainNoise, book.x, book.z, site) }
+      assert.equal(resolve(at, works(site), 1.5), false)
+    }
+  }
+  assert.ok(eligible > 300 && journals / eligible > 0.12 && journals / eligible < 0.28)
 })
 
 test('the original works, stripped wind traps and wrecked freight fan stream independently', () => {

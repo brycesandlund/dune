@@ -84,7 +84,7 @@ test('joining opens real gear slots even at a previously empty case, reconnectin
   restored.join('two', 'man', 0)
   restored.join('three', 'woman', 0)
   assert.equal(supply(restored, id).count, 1)
-  assert.equal(supply(restored, 'faraway', true).count, 5)
+  assert.equal(supply(restored, 'faraway', true).count, 6)
   const legacy = { ...saved, provisions: undefined, fieldLife: undefined }
   assert.equal(new Room(7109, legacy).provisions, 1)
 })
@@ -106,7 +106,7 @@ test('survey instruments, full reservoirs and individually replenishing water co
   assert.equal(t.j.flasks, 0)
   assert.ok(Math.abs(t.life.water - 0.4) < 0.001)
   r.time += 12
-  for (let i = 2; i > 0; i--) {
+  for (let i = 3; i > 0; i--) {
     assert.equal(supply(r, water.id, true).count, i)
     drink()
     r.time += 12
@@ -115,7 +115,7 @@ test('survey instruments, full reservoirs and individually replenishing water co
   assert.ok(Math.abs(t.life.water - 0.96) < 0.001)
   drink()
   assert.ok(t.life.water < 0.97)
-  r.time += 144
+  r.time += 132
   r.tick(40)
   assert.equal(supply(r, water.id, true).count, 1)
   place(r, t, tool.x - 1.4, tool.z)
@@ -159,7 +159,7 @@ test('water in every inhabited hall, by workplaces and along the streets can be 
     t.life.water = 0.31
     act(r, t, { kind: 'take', id })
     assert.ok(t.life.water > 0.58, id)
-    assert.equal(supply(r, id, true).count, 2)
+    assert.equal(supply(r, id, true).count, 3)
   }
 })
 

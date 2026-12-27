@@ -7,6 +7,7 @@ const shelf = {
   'src/provisions.ts': 'water stores, flask counts and group supply slots',
   'src/stores.ts': 'drinkStored, maxFlasks, burnFuel, magazines, ammunition and refills',
   'src/people/alarm.ts': 'witnesses, personal pursuit, alarms and local retaliation',
+  'src/controls.ts': 'controlGuide, keyboard and touch controls by item, skill and seat',
   'src/loadout.ts': 'inventory, held tools, weapons and passive gear',
   'src/sites.ts': 'districts, orange water flags, survey instruments and caches',
   'src/landmarks.ts': 'burrows, drinkingWater, locations of gear and mentors',

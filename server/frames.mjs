@@ -28,5 +28,29 @@ export function frameIndex(data) {
   }
   if (!frames.length) return
   const offsets = Uint32Array.from(frames)
-  return (ms) => offsets[Math.round((ms * rate) / (1000 * 1152))]
+  const frame = (ms) => Math.round((ms * rate) / (1000 * 1152))
+  const seek = (ms) => offsets[frame(ms)]
+
+  // Short, equally spaced blocks for scheduling a common loop. Decode a
+  // few extra frames on either side for the MP3 bit reservoir and fades.
+  // Every range is relative to the same permitted suffix as the player.
+  seek.loop = (ms) => {
+    const first = frame(ms)
+    const count = offsets.length - first
+    if (count <= 0) return
+    const seconds = 1152 / rate
+    const duration = count * seconds
+    const step = Math.ceil(count / Math.max(1, Math.round(duration / 9)))
+    const parts = []
+    for (let i = 0; i < count; i += step) {
+      const lead = Math.min(i, 10)
+      parts.push({
+        from: offsets[first + i - lead] - offsets[first],
+        to: (offsets[first + i + step + 4] ?? offset) - offsets[first] - 1,
+        skip: lead * seconds,
+      })
+    }
+    return { duration, stride: step * seconds, parts }
+  }
+  return seek
 }

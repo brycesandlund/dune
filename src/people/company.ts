@@ -158,6 +158,7 @@ export class Company {
       }
       const look = p.traveller!
       if (
+        look.outfit !== outfit ||
         look.suited !== suited ||
         look.hooks !== !!peer.hooks ||
         look.tool !== peer.tool ||
@@ -165,9 +166,12 @@ export class Company {
       ) {
         this.models.get(p)?.dispose()
         this.models.delete(p)
+        look.outfit = outfit
+        p.post.variant = outfit % 4
         look.suited = suited
         if (equipped) p.post.weapon = equipped
       }
+      look.name = peer.name
       look.tool = peer.tool
       look.shield = shield
       look.hooks = !!peer.hooks

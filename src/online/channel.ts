@@ -40,12 +40,28 @@ export class Channel {
   online = false
   received = 0
   seq = 0
+  private appearance?: Join['appearance']
   private sex: Sex
   private ws?: WebSocket
   // An automatic retry must never replace a newer tab or start a new life.
   private readonly session = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
   private closed = false
   private pending: Action[] = []
+  respawning = false
+  respawn() {
+    if (
+      !this.online ||
+      this.respawning ||
+      !this.latest.self.down ||
+      this.visit ||
+      this.practice ||
+      this.ws?.readyState !== WebSocket.OPEN
+    )
+      return
+    this.respawning = true
+    this.pending.length = 0
+    this.ws.send(JSON.stringify({ type: 'respawn', id: this.identity.id }))
+  }
   private sent = -Infinity
   private retry = 0
   private backoff = 350
@@ -60,7 +76,7 @@ export class Channel {
   practice?: ReturnType<typeof import('../campaign/rehearsal.ts').rehearsal>
   static async visit(name: string, params: URLSearchParams) {
     const visit = meetings.find((k) => k === name)
-    if (visit && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+    if (visit) {
       const r = await fetch('/api/traveller', { cache: 'no-store' })
       if (!r.ok) throw Error('Could not enter the visit.')
       const c = new Channel(7109, 'woman')
@@ -97,9 +113,15 @@ export class Channel {
     }
   }
   private waiting?: (packet: Gathering, start: () => void, leave: () => void) => void
-  static async open(seed: number, sex: Sex, waiting?: Channel['waiting']) {
+  static async open(
+    seed: number,
+    sex: Sex,
+    waiting?: Channel['waiting'],
+    appearance?: Join['appearance'],
+  ) {
     const c = new Channel(seed, sex)
     c.waiting = waiting
+    c.appearance = appearance
     await new Promise<void>((resolve, reject) => c.connect(resolve, reject))
     window.addEventListener('pagehide', () => c.close(), { once: true })
     window.addEventListener('pageshow', (e) => {
@@ -117,6 +139,7 @@ export class Channel {
       ammo: this.inventory.ammo,
       alarms: this.inventory.alarms,
       flasks: this.inventory.flasks,
+      solari: this.inventory.solari,
       fuel: self.fuel,
       ordnance: self.ordnance,
       shield,
@@ -155,6 +178,7 @@ export class Channel {
     if (this.frames.length > 8) this.frames.shift()
   }
   private accept(packet: Welcome) {
+    this.respawning = false
     this.epoch++
     this.online = true
     this.identity = packet.identity
@@ -191,6 +215,7 @@ export class Channel {
         visit: this.visit,
         seed: this.seed,
         sex: this.sex,
+        appearance: this.identity ? undefined : this.appearance,
         session: this.session,
         resume: this.identity?.id,
       }
@@ -225,6 +250,13 @@ export class Channel {
         }
         this.accept(packet)
         ready?.()
+      } else if (packet.type === 'respawned') {
+        if (!this.respawning) return
+        this.respawning = false
+        if (packet.life) {
+          this.pending.length = 0
+          this.accept(packet.life)
+        }
       } else if (packet.type === 'frame') this.receive(packet)
       else if (packet.type === 'regroup') {
         this.ended ||= 'Your party is gathering in the new world.'
@@ -276,7 +308,7 @@ export class Channel {
     if (this.online && this.pending.length < 8) this.pending.push(action)
   }
   input(mask: number, yaw: number, pitch: number, now: number, aboard = false, arena = false) {
-    if (arena !== !!this.latest.self.trial) return
+    if (this.respawning || arena !== !!this.latest.self.trial) return
     const ws = this.ws
     if (
       !this.online ||

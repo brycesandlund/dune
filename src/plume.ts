@@ -16,11 +16,18 @@ const n = dustResolution,
 export class DustLight {
   readonly volume = new Uint8Array(n * plane)
   private field = new Float32Array(n * plane)
+  private left = n
+  private top = n
+  private rightEdge = 0
+  private bottom = 0
+  private first = n
   private right = { x: 0, y: 0, z: 0 }
   private up = { x: 0, y: 0, z: 0 }
   private sun!: Point
   reset(sun: Point) {
     this.field.fill(0)
+    this.first = this.left = this.top = n
+    this.rightEdge = this.bottom = 0
     this.sun = sun
     const len = Math.hypot(sun.x, sun.z)
     const x = len ? sun.z / len : 1,
@@ -42,9 +49,17 @@ export class DustLight {
       blend = w - z
     const endX = Math.min(n - 1, u + r),
       endY = Math.min(n - 1, v + r)
-    for (let y = Math.max(0, Math.ceil(v - r)); y <= endY; y++) {
+    const firstX = Math.max(0, Math.ceil(u - r)),
+      firstY = Math.max(0, Math.ceil(v - r))
+    if (firstX > endX || firstY > endY) return
+    this.left = Math.min(this.left, firstX)
+    this.top = Math.min(this.top, firstY)
+    this.bottom = Math.max(this.bottom, Math.floor(endY) + 1)
+    this.rightEdge = Math.max(this.rightEdge, Math.floor(endX) + 1)
+    this.first = Math.min(this.first, z)
+    for (let y = firstY; y <= endY; y++) {
       const row = 1 - ((y - v) / r) ** 2
-      for (let x = Math.max(0, Math.ceil(u - r)); x <= endX; x++) {
+      for (let x = firstX; x <= endX; x++) {
         const f = row - ((x - u) / r) ** 2
         if (f <= 0) continue
         const k = x + n * y + plane * z
@@ -57,9 +72,18 @@ export class DustLight {
     const grid = this.field
     // R8 stores 0..5.1 optical depths. At saturation less than 1%
     // of the direct beam remains, so more precision buys very little.
-    for (let i = 0; i < grid.length; i++) {
-      if (i >= plane) grid[i] += grid[i - plane]
-      this.volume[i] = Math.min(255, grid[i] * 50 + 0.5)
+    // No ray outside the splat rectangle can acquire a shadow. Inside
+    // it continue all the way to the far face, even beyond the last eddy.
+    this.volume.fill(0)
+    for (let z = this.first; z < n; z++) {
+      for (let y = this.top; y < this.bottom; y++) {
+        const row = z * plane + y * n
+        const end = row + this.rightEdge
+        for (let i = row + this.left; i < end; i++) {
+          if (z > this.first) grid[i] += grid[i - plane]
+          this.volume[i] = Math.min(255, grid[i] * 50 + 0.5)
+        }
+      }
     }
   }
 }
@@ -144,8 +168,9 @@ export class Plume {
     eye: Point,
     wind: number,
     gust: number,
+    relight = true,
   ) {
-    this.light.reset(sun)
+    if (relight) this.light.reset(sun)
     const { x, height, z, r, age, dx, dz } = view
     const scale = Math.sqrt(r / 75)
     const alignment =
@@ -301,7 +326,7 @@ export class Plume {
         dx * forward +
         drift * u * u * (high ? 4.4 * spread : low ? 0.17 : 0.51)
       p.z = sz * carried + dx * lateral + dz * forward
-      const floor = ground.sample(x + r * p.x, z + r * p.z)
+      const floor = ground.sample(x + r * p.x, z + r * p.z, false)
       const local = (floor - height) / r
       p.y = alt + mix(local, sy, low ? 0 : high ? loft : 0.5 * loft)
       // A buried worm lifts the dune itself. Keep the lowest material
@@ -330,8 +355,10 @@ export class Plume {
       p.opacity *= view.fade * ramp(u / 0.14) * (1 - ramp((u - 0.52) / 0.48))
       const dist = Math.hypot(x + r * p.x - eye.x, height + r * p.y - eye.y, z + r * p.z - eye.z)
       p.depth = dist
-      const q = this.light.project(p)
-      this.light.deposit(q.u, q.v, q.w, p.size, p.opacity)
+      if (relight) {
+        const q = this.light.project(p)
+        this.light.deposit(q.u, q.v, q.w, p.size, p.opacity)
+      }
       const keep = 1 - near * (spray ? 0.1 : burst ? 0.38 : low ? 0.54 : 0.66)
       // Keep loose sand at eye level as the front reaches the viewer.
       const clearance = spray
@@ -341,7 +368,7 @@ export class Plume {
           : ramp((dist / r - 0.06) / 0.62)
       p.opacity *= (clearance * ramp((keep - p.seed + 0.07) / 0.14)) / keep
     }
-    this.light.integrate()
+    if (relight) this.light.integrate()
     this.cells.sort((a, b) => b.depth - a.depth)
     for (let i = 0; i < count; i++) {
       const p = this.cells[i]

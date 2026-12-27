@@ -1,4 +1,5 @@
 import './online.css'
+import { wardrobe } from './wardrobe.ts'
 import { lobbyMusic } from '../music/lobby.ts'
 import { Channel } from './channel.ts'
 import { CAPACITY, type Profile, type Sex } from './protocol.ts'
@@ -52,6 +53,7 @@ export function lobby(params: URLSearchParams, level: number) {
   return new Promise<Channel>((resolve) => {
     const root = get('lobby'),
       form = get<HTMLFormElement>('joinWorld')
+    const clothes = wardrobe(form)
     let seed: number
     const join = get<HTMLButtonElement>('join')
     if (params.has('seed')) history.replaceState(null, '', location.pathname)
@@ -76,14 +78,15 @@ export function lobby(params: URLSearchParams, level: number) {
     function refresh() {
       status.textContent = ''
       const old = worlds[0]
+      clothes.restore(old)
       get('chooseTraveller').hidden = !!old
       past.hidden = !old
       join.querySelector('span')!.textContent = old ? 'Continue' : 'Join world'
       if (old) {
-        past.querySelector('strong')!.textContent = old.name
+        past.querySelector('strong')!.textContent = old.sex === 'woman' ? 'Woman' : 'Man'
         past.querySelector('small')!.textContent = old.down
           ? 'Awaiting revival  ·  ' + countdown(old.left)
-          : old.sex
+          : 'Returning'
       }
     }
     function show(data: Profile) {
@@ -175,36 +178,43 @@ export function lobby(params: URLSearchParams, level: number) {
       status.textContent = 'Joining world…'
       try {
         launching = false
-        const channel = await Channel.open(seed, sex, ({ host, count }, begin, leave) => {
-          if (launching) return
-          form.hidden = true
-          gathering.hidden = false
-          get('groupSeed').textContent = 'Dune World'
-          get('groupTitle').textContent = host ? 'Start world?' : 'Gathering'
-          get('groupMessage').textContent = host
-            ? 'Invite your group or set out alone. Day 1 begins at a random daylight hour.'
-            : 'Waiting for the host to start Day 1. Everyone here will enter together.'
-          get('groupCount').textContent = count + (count === 1 ? ' traveller' : ' travellers') + ' ready'
-          const seats = get('partySeats')
-          seats.replaceChildren()
-          for (let i = 0; i < CAPACITY; i++) {
-            const point = document.createElement('i')
-            point.classList.toggle('filled', i < count)
-            seats.append(point)
-          }
-          start.hidden = !host
-          start.onclick = () => {
+        const channel = await Channel.open(
+          seed,
+          sex,
+          ({ host, count }, begin, leave) => {
             if (launching) return
-            launching = true
-            get('groupMessage').textContent = 'Opening the desert…'
-            gathering.inert = true
-            begin()
-          }
-          get('backSeed').onclick = leave
-          invite.onclick = async () => {
-            invite.textContent = (await copyLink()) || 'Copy invite'
-          }
-        })
+            form.hidden = true
+            gathering.hidden = false
+            get('groupSeed').textContent = 'Dune World'
+            get('groupTitle').textContent = host ? 'Start world?' : 'Gathering'
+            get('groupMessage').textContent = host
+              ? 'Invite your group or set out alone. Day 1 begins in the morning.'
+              : 'Waiting for the host to start Day 1. Everyone here will enter together.'
+            get('groupCount').textContent =
+              count + (count === 1 ? ' traveller' : ' travellers') + ' ready'
+            const seats = get('partySeats')
+            seats.replaceChildren()
+            for (let i = 0; i < CAPACITY; i++) {
+              const point = document.createElement('i')
+              point.classList.toggle('filled', i < count)
+              seats.append(point)
+            }
+            start.hidden = !host
+            start.onclick = () => {
+              if (launching) return
+              launching = true
+              get('groupMessage').textContent = 'Opening the desert…'
+              gathering.inert = true
+              begin()
+            }
+            get('backSeed').onclick = leave
+            invite.onclick = async () => {
+              invite.textContent = (await copyLink()) || 'Copy invite'
+            }
+          },
+          clothes.choose(),
+        )
+        clothes.remember()
         theme?.stop()
         root.remove()
         resolve(channel)
